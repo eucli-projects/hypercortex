@@ -23,6 +23,7 @@ const SCREENSHOT_FILE = 'desktop-silent-verified.png'
 const SCREENSHOT_MIN_BYTES = 1024
 const APP_EXE_NAME = 'hypercortex-app.exe'
 const BACKEND_EXE_NAME = 'hypercortex-backend.exe'
+const POISON_WEBVIEW2_DIR_NAME = 'poison-webview2-env'
 const SESSION_PREFIX = 'hc-desktop'
 const INNER_REPORT_MARKER = '[verify-desktop-silent] inner report:'
 const APP_PACKAGE_CANDIDATES = [
@@ -150,12 +151,24 @@ $visibleAppWindows = @($windows | Where-Object { $_.visible -and ($infraClasses 
 const WEBVIEW2_SCRIPT = String.raw`[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
 $marker = $env:HC_VERIFY_DATA_MARKER
-$matches = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object {
+$poisonMarker = $env:HC_VERIFY_POISON_MARKER
+$all = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'")
+$matches = @($all | Where-Object {
     $_.CommandLine -and $_.CommandLine.IndexOf($marker, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
 } | ForEach-Object {
     [pscustomobject]@{ pid = [int]$_.ProcessId; commandLine = $_.CommandLine }
 })
-[pscustomobject]@{ count = $matches.Count; processes = $matches } | ConvertTo-Json -Depth 4 -Compress`
+$poisonMatches = @($all | Where-Object {
+    $poisonMarker -and $_.CommandLine -and $_.CommandLine.IndexOf($poisonMarker, [System.StringComparison]::OrdinalIgnoreCase) -ge 0
+} | ForEach-Object {
+    [pscustomobject]@{ pid = [int]$_.ProcessId; commandLine = $_.CommandLine }
+})
+[pscustomobject]@{
+    count = $matches.Count
+    processes = $matches
+    poisonCount = $poisonMatches.Count
+    poisonProcesses = $poisonMatches
+} | ConvertTo-Json -Depth 4 -Compress`
 
 const RESIDUAL_PROCESS_SCRIPT = String.raw`[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $ErrorActionPreference = 'Stop'
@@ -404,13 +417,32 @@ async function verifySilentWindows(appDir) {
   }
 }
 
-async function verifyWebview2DataDir(dataDir) {
-  const result = await runPowerShellJson(WEBVIEW2_SCRIPT, { HC_VERIFY_DATA_MARKER: dataDir })
+async function verifyWebview2DataDir(dataDir, tempDir) {
+  const expectedWebview2Dir = path.join(dataDir, 'webview2')
+  const poisonWebview2Dir = path.join(tempDir, POISON_WEBVIEW2_DIR_NAME)
+  const result = await runPowerShellJson(WEBVIEW2_SCRIPT, {
+    HC_VERIFY_DATA_MARKER: expectedWebview2Dir,
+    HC_VERIFY_POISON_MARKER: poisonWebview2Dir,
+  })
   const count = Number(result?.count)
   if (!Number.isInteger(count) || count < 1) {
-    fail(`未找到命令行指向租约数据目录的 msedgewebview2.exe：${dataDir}`)
+    fail(`未找到命令行指向租约 WebView2 目录的 msedgewebview2.exe：${expectedWebview2Dir}`)
   }
-  return { count, processes: Array.isArray(result?.processes) ? result.processes : [] }
+  const poisonCount = Number(result?.poisonCount)
+  if (!Number.isInteger(poisonCount) || poisonCount !== 0) {
+    fail(`检测到 msedgewebview2.exe 使用了被污染的 WEBVIEW2_USER_DATA_FOLDER：${poisonWebview2Dir}（${JSON.stringify(result?.poisonProcesses)}）`)
+  }
+  if (fs.existsSync(poisonWebview2Dir)) {
+    fail(`检测到被污染的 WEBVIEW2_USER_DATA_FOLDER 目录被创建：${poisonWebview2Dir}`)
+  }
+  return {
+    expectedDir: expectedWebview2Dir,
+    poisonDir: poisonWebview2Dir,
+    poisonDirExists: false,
+    count,
+    poisonCount: 0,
+    processes: Array.isArray(result?.processes) ? result.processes : [],
+  }
 }
 
 async function runPlaywrightCli(session, args, options = {}) {
@@ -683,8 +715,11 @@ async function runInner() {
 
   const target = await waitForCdpTargets(cdpPort)
   const win32 = await verifySilentWindows(appDir)
-  const webview2 = await verifyWebview2DataDir(dataDir)
+  const webview2 = await verifyWebview2DataDir(dataDir, tempDir)
   const runtime = await runDesktopRuntime(cdpPort, evidenceDir, leaseId)
+  if (fs.existsSync(webview2.poisonDir)) {
+    fail(`运行期检测到被污染的 WEBVIEW2_USER_DATA_FOLDER 目录被创建：${webview2.poisonDir}`)
+  }
 
   const report = {
     ok: true,
@@ -704,7 +739,7 @@ async function runInner() {
       'CDP /json/version 与 /json/list 就绪',
       'Win32 可见应用窗口为 0',
       'Tauri Window 不可见',
-      `WebView2 进程命令行指向租约数据目录（${webview2.count} 个）`,
+      `WebView2 进程命令行指向隔离目录（${webview2.count} 个：${webview2.expectedDir}），且未创建 ${POISON_WEBVIEW2_DIR_NAME}`,
       ...(runtime.checks || []),
     ],
   }

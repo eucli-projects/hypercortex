@@ -11,6 +11,7 @@ import { spawn, spawnSync } from 'node:child_process'
 const LOG_PREFIX = '[launch-desktop-silent]'
 const APP_EXE_NAME = 'hypercortex-app.exe'
 const LAUNCH_CONFIG_FILE = 'launch.local.json'
+const POISON_WEBVIEW2_DIR_NAME = 'poison-webview2-env'
 
 function fail(message) {
   throw new Error(message)
@@ -100,10 +101,14 @@ function main() {
   process.on('SIGINT', () => shutdown(0, '收到 SIGINT，回收桌面进程树'))
   process.on('SIGTERM', () => shutdown(0, '收到 SIGTERM，回收桌面进程树'))
 
+  const poisonWebview2Dir = path.join(tempDir, POISON_WEBVIEW2_DIR_NAME)
+  fs.rmSync(poisonWebview2Dir, { recursive: true, force: true })
+
   child = spawn(exePath, ['--fw-launched', '--fw-action', 'hide'], {
     cwd: appDir,
     env: {
       ...process.env,
+      WEBVIEW2_USER_DATA_FOLDER: poisonWebview2Dir,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${cdpPort}`,
     },
     stdio: ['ignore', 'inherit', 'inherit'],
