@@ -26,18 +26,21 @@ pnpm run face:new            # 生成新笔记面脚手架
 | --- | --- |
 | `node scripts/run-eucli-actions.mjs --list` | 查看全部可用动作名 |
 | `node scripts/run-eucli-actions.mjs verify-static` | 静态门禁：TS/ESLint/双 Go 模块 Lint/Clippy + 密钥扫描 + 版本一致性 |
-| `node scripts/run-eucli-actions.mjs verify-unit` | 全量单测与属性测试（构建脚本、前端、双 Go 模块、Rust、属性、工具与自隔离库自测） |
+| `node scripts/run-eucli-actions.mjs verify-unit` | 全量单测与属性测试（构建脚本、前端、双 Go 模块、Rust、属性、工具、`localinst` 与 `ci-route` 自测） |
 | `node scripts/run-eucli-actions.mjs package` | 正式编译并装配 Windows 商店基础成品包（zip） |
-| `node scripts/run-eucli-actions.mjs verify-instances` | 全量实机自隔离验收（多实例并发隔离、测试数据 RPC、两档原生 CDP 界面与静默真机桌面） |
+| `node scripts/run-eucli-actions.mjs verify-instances` | 默认路由到云端 CI 执行全量真机自隔离验收（未提交/未推送时拦截并提示） |
+| `node scripts/run-eucli-actions.mjs verify-instances-local` | 本机兜底：全量实机自隔离验收（多实例并发隔离、测试数据 RPC、两档原生 CDP 界面与静默真机桌面） |
 | `node scripts/run-eucli-actions.mjs ci-status` | 查看最近 5 次云端 CI 运行状态（`gh run list --limit 5`） |
 | `node scripts/run-eucli-actions.mjs ci-watch` | 以 30 秒间隔跟踪云端 CI 并透传退出码（`gh run watch --interval 30 --exit-status`） |
 | `eucli-run run hypercortex verify-fast` | 本地快速闭环：静态检查 + 属性单测 + 轻量界面验收 |
-| `eucli-run run hypercortex verify-all` | 本地整仓全量验收：静态 + 全部单测 + 界面快检 + 测试数据真机 + 桌面静默实机 |
+| `eucli-run run hypercortex verify-all` | 默认路由到云端 CI 执行整仓全量验收（复用已有结果或按 30 秒间隔接管） |
+| `eucli-run run hypercortex verify-all-local` | 本机兜底：整仓全量验收（`verify-static` → `verify-unit` → `verify-instances-local`） |
 | `eucli-run run hypercortex testdata-list` | 查看测试数据生成器预设与主题清单 |
 
 底层 `atom-*` 原子与上层 `verify-*` 自由叠层封装的真实契约以 `eucli-run.json` 为准；各原子职责、参数与测试数据生成器的完整用法见：
 
 - [开发工具入口](../.dev-tools/README.md)
+- [默认云端 CI 路由器](../.dev-tools/ci-route/README.md)
 - [长期验证原子](../.dev-tools/general-verification-tools/README.md)
 - [测试数据生成器](../.dev-tools/eucli-testdata/README.md)
 
@@ -45,7 +48,7 @@ pnpm run face:new            # 生成新笔记面脚手架
 
 仓库通过 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 在 GitHub Actions `windows-latest` 上运行薄外壳云端验证（直接调用 `node scripts/run-eucli-actions.mjs`）：
 
-- **云端自动执行**：`verify-static`（静态检查、密钥扫描、版本校验）→ `verify-unit`（全量单测与属性测试，含 `backend-go` 与 `hyp-cli` 双 Go 模块与 `localinst` 单测）→ `package`（Windows 正式编译、元数据核验与成品 zip 打包）→ `verify-instances`（真机自隔离双实例并发、锁/端口冲突、`verify-testdata`、`verify-ui-light`、`verify-ui-property`、`verify-desktop-silent` 全量验收）→ 上传 14 天构建产物。
+- **云端自动执行**：`verify-static`（静态检查、密钥扫描、版本校验）→ `verify-unit`（全量单测与属性测试，含 `backend-go` 与 `hyp-cli` 双 Go 模块、`localinst` 与 `ci-route` 单测）→ `package`（Windows 正式编译、元数据核验与成品 zip 打包）→ `verify-instances-local`（真机自隔离双实例并发、锁/端口冲突、`verify-testdata`、`verify-ui-light`、`verify-ui-property`、`verify-desktop-silent` 全量验收，避免触发 `ci-route` 防递归守卫）→ 上传 14 天构建产物。
 - **零外部租约依赖**：全部实例验收均由仓内零依赖 `.dev-tools/common/localinst/` 与应用自身 CLI/Env 参数化（`CLI > Env > launch.local.json > 默认值`）完成，本地与云端行为完全一致。
 
 推荐日常协作流程：

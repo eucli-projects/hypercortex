@@ -23,11 +23,13 @@
 | 封装 | 串行动作 | 用途 |
 | --- | --- | --- |
 | `verify-static` | `atom-static-lint` → `atom-secret-scan` → `atom-version-check` | 静态检查、密钥扫描与版本一致性 |
-| `verify-unit` | `atom-test-build` → `atom-test-unit` → `atom-test-cli` → `atom-test-go` → `atom-test-rust` → `atom-test-property` → `atom-test-secret-scan` → `atom-test-testdata` → `atom-test-localinst` | 构建脚本单测、前端单测、双 Go 模块单测、Rust 单测、属性测试、密钥扫描单测、测试数据生成器单测与自隔离库单测 |
+| `verify-unit` | `atom-test-build` → `atom-test-unit` → `atom-test-cli` → `atom-test-go` → `atom-test-rust` → `atom-test-property` → `atom-test-secret-scan` → `atom-test-testdata` → `atom-test-localinst` → `atom-test-ci-route` | 构建脚本单测、前端单测、双 Go 模块单测、Rust 单测、属性测试、密钥扫描单测、测试数据生成器单测、自隔离库单测与云端路由自测 |
 | `verify-ui-fast` | `atom-ui-light` → `atom-ui-property` | 轻量快检档界面验收与界面级随机属性探索 |
-| `verify-instances` | `atom-verify-isolation` → `atom-inst-testdata` → `verify-ui-fast` → `atom-desktop-silent` | 全量实机自隔离验收：多实例并发与锁/端口冲突自检、测试数据端到端、两档界面验收与完整静默实机档 |
+| `verify-instances` | `ci-route`（默认路由至云端 CI） | 默认接管/触发云端 CI 全量真机自隔离验收 |
+| `verify-instances-local` | `atom-verify-isolation` → `atom-inst-testdata` → `verify-ui-fast` → `atom-desktop-silent` | 本机兜底与 Windows 云端 CI 实际执行的实机自隔离验收：多实例并发与锁/端口冲突自检、测试数据端到端、两档界面验收与完整静默实机档 |
 | `verify-fast` | `verify-static` → `atom-test-property` → `atom-ui-light` | 静态检查、代码级属性测试与轻量界面验收的快速组合 |
-| `verify-all` | `verify-static` → `verify-unit` → `verify-instances` | 顶层全量闭环：静态检查、全部单测与全部实机自隔离验收 |
+| `verify-all` | `ci-route`（默认路由至云端 CI） | 默认接管/触发云端 CI 整仓全量验收 |
+| `verify-all-local` | `verify-static` → `verify-unit` → `verify-instances-local` | 本机兜底的顶层全量闭环：静态检查、全部单测与全部实机自隔离验收 |
 
 属性测试与随机探索相关动作：
 
@@ -56,6 +58,6 @@ node scripts/run-eucli-actions.mjs verify-unit
 eucli-run run hypercortex verify-fast
 ```
 
-封装统一由仓库内置零依赖执行器 `scripts/run-eucli-actions.mjs` 驱动：按动作名读取仓根 `eucli-run.json` 并串行执行，任一失败立即透传退出码，并以环境变量调用栈阻止循环引用与超深嵌套；云端 Windows CI（`.github/workflows/ci.yml`）全量执行 `verify-static`、`verify-unit`、`package` 与 `verify-instances`。
+封装统一由仓库内置零依赖执行器 `scripts/run-eucli-actions.mjs` 驱动：按动作名读取仓根 `eucli-run.json` 并串行执行，任一失败立即透传退出码，并以环境变量调用栈阻止循环引用与超深嵌套；云端 Windows CI（`.github/workflows/ci.yml`）全量执行 `verify-static`、`verify-unit`、`package` 与 `verify-instances-local`（避免触发 `ci-route` 防递归守卫）。
 
 <!-- edm-dep: eucli-run.json @ 3e3d0f948abe -->
