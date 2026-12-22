@@ -1,183 +1,244 @@
 #!/usr/bin/env node
-/**
- * 轻量快检档托管入口：先用租约数据目录拉起真实 hypercortex-backend.exe，
- * 解析其 ready 帧后再拉起 Vite 开发服务器，并注入开发期只读桥接所需的地址与凭据。
- * 纯 Node ESM，零第三方依赖；所有路径均由 eucli-inst 注入的环境变量提供。
- */
+// 轻量快检档开发桥接：拉起 Go 侧车，解析就绪帧后启动 Vite 开发服务器。
+//
+// 纯 Node ESM、零第三方依赖；支持 CLI 参数与环境变量（优先级 CLI > Env），
+// 所有运行数据与 Vite 缓存收口在调用方传入的隔离目录内，绝不污染源码仓。
+import { spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import readline from 'node:readline'
-import { spawn, spawnSync } from 'node:child_process'
+import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
-const LOG_PREFIX = '[dev-web-harness]'
-const READY_TIMEOUT_MS = 30_000
-const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const VITE_ENTRY = path.join(ROOT_DIR, 'node_modules', 'vite', 'bin', 'vite.js')
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
-function fail(message) {
-  throw new Error(message)
+function parseCliArgs(argv) {
+  const out = {}
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i]
+    const readVal = (flag) => {
+      if (i + 1 >= argv.length) throw new Error(`参数 ${flag} 缺少取值`)
+      i += 1
+      return argv[i]
+    }
+    if (token === '--web-port') out.webPort = readVal('--web-port')
+    else if (token.startsWith('--web-port=')) out.webPort = token.slice('--web-port='.length)
+    else if (token === '--data-dir') out.dataDir = readVal('--data-dir')
+    else if (token.startsWith('--data-dir=')) out.dataDir = token.slice('--data-dir='.length)
+    else if (token === '--temp-dir') out.tempDir = readVal('--temp-dir')
+    else if (token.startsWith('--temp-dir=')) out.tempDir = token.slice('--temp-dir='.length)
+    else if (token === '--backend-exe') out.backendExe = readVal('--backend-exe')
+    else if (token.startsWith('--backend-exe=')) out.backendExe = token.slice('--backend-exe='.length)
+    else if (token === '--vite-cache-dir') out.viteCacheDir = readVal('--vite-cache-dir')
+    else if (token.startsWith('--vite-cache-dir=')) out.viteCacheDir = token.slice('--vite-cache-dir='.length)
+    else if (token === '--backend-port') out.backendPort = readVal('--backend-port')
+    else if (token.startsWith('--backend-port=')) out.backendPort = token.slice('--backend-port='.length)
+    else throw new Error(`未知参数：${token}`)
+  }
+  return out
 }
 
-function readRequiredEnv(name) {
-  const value = String(process.env[name] || '').trim()
-  if (!value) fail(`缺少环境变量 ${name}`)
-  return value
+function readRequired(cliVal, envName) {
+  const raw = cliVal !== undefined ? String(cliVal).trim() : String(process.env[envName] ?? '').trim()
+  if (!raw) throw new Error(`缺少必需配置（CLI 或环境变量 ${envName}）`)
+  return raw
 }
 
-function readPort(name) {
-  const raw = readRequiredEnv(name)
+function readPort(cliVal, envName, { allowZero = false, optional = false } = {}) {
+  const raw = cliVal !== undefined ? String(cliVal).trim() : String(process.env[envName] ?? '').trim()
+  if (!raw) {
+    if (optional) return null
+    throw new Error(`缺少必需端口配置（CLI 或环境变量 ${envName}）`)
+  }
   const port = Number(raw)
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    fail(`环境变量 ${name} 不是合法端口：${raw}`)
+  const valid = Number.isInteger(port) && ((port >= 1 && port <= 65535) || (allowZero && port === 0))
+  if (!valid) {
+    throw new Error(`端口配置不合法（${envName}）：${raw}`)
   }
   return port
 }
 
 function log(message) {
-  process.stdout.write(`${LOG_PREFIX} ${message}\n`)
+  process.stderr.write(`[dev-web-harness] ${message}\n`)
 }
 
-function logError(message) {
-  process.stderr.write(`${LOG_PREFIX} ${message}\n`)
+const cli = parseCliArgs(process.argv.slice(2))
+const webPort = readPort(cli.webPort, 'HYPERCORTEX_HARNESS_WEB_PORT')
+const dataDir = path.resolve(readRequired(cli.dataDir, 'HYPERCORTEX_HARNESS_DATA_DIR'))
+const tempDir = path.resolve(readRequired(cli.tempDir, 'HYPERCORTEX_HARNESS_TEMP_DIR'))
+const backendExe = path.resolve(readRequired(cli.backendExe, 'HYPERCORTEX_HARNESS_BACKEND_EXE'))
+const backendPort = readPort(cli.backendPort, 'HYPERCORTEX_HARNESS_BACKEND_PORT', {
+  allowZero: true,
+  optional: true,
+})
+const viteCacheDir = path.resolve(
+  cli.viteCacheDir !== undefined && String(cli.viteCacheDir).trim() !== ''
+    ? String(cli.viteCacheDir).trim()
+    : (process.env.HYPERCORTEX_VITE_CACHE_DIR || path.join(tempDir, 'vite-cache')),
+)
+
+if (!fs.existsSync(backendExe) || !fs.statSync(backendExe).isFile()) {
+  throw new Error(`侧车可执行文件不存在：${backendExe}`)
+}
+fs.mkdirSync(dataDir, { recursive: true })
+fs.mkdirSync(tempDir, { recursive: true })
+
+const sessionToken = crypto.randomBytes(32).toString('hex')
+const viteEntry = path.join(REPO_ROOT, 'node_modules', 'vite', 'bin', 'vite.js')
+if (!fs.existsSync(viteEntry)) {
+  throw new Error(`Vite 入口不存在：${viteEntry}；请先运行 pnpm install`)
 }
 
-function killProcessTree(pid) {
-  if (!pid) return
+let backend = null
+let vite = null
+let backendReady = false
+let shuttingDown = false
+
+function killProcessTree(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return
   if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+      stdio: 'ignore',
+      windowsHide: true,
+    })
     return
   }
   try {
-    process.kill(pid, 'SIGTERM')
+    child.kill('SIGTERM')
   } catch {
-    /* 进程已退出 */
+    // 子进程已退出时无需处理。
   }
 }
 
-function createHarness() {
-  const webPort = readPort('HYPERCORTEX_HARNESS_WEB_PORT')
-  const dataDir = path.resolve(readRequiredEnv('HYPERCORTEX_HARNESS_DATA_DIR'))
-  const tempDir = path.resolve(readRequiredEnv('HYPERCORTEX_HARNESS_TEMP_DIR'))
-  const backendExe = path.resolve(readRequiredEnv('HYPERCORTEX_HARNESS_BACKEND_EXE'))
-
-  if (!fs.existsSync(backendExe)) fail(`后台可执行文件不存在：${backendExe}`)
-  if (!fs.existsSync(VITE_ENTRY)) fail(`Vite 入口不存在，请先安装依赖：${VITE_ENTRY}`)
-  fs.mkdirSync(dataDir, { recursive: true })
-  fs.mkdirSync(tempDir, { recursive: true })
-
-  return { webPort, dataDir, tempDir, backendExe }
+function shutdown(exitCode) {
+  if (shuttingDown) return
+  shuttingDown = true
+  killProcessTree(vite)
+  killProcessTree(backend)
+  process.exit(exitCode)
 }
 
-function waitForBackendReady(child) {
-  return new Promise((resolve, reject) => {
-    const recentLines = []
-    const keepRecent = line => {
-      recentLines.push(line)
-      if (recentLines.length > 40) recentLines.shift()
-    }
-    const timer = setTimeout(() => {
-      reject(new Error(`等待后台 ready 帧超时（${READY_TIMEOUT_MS}ms）\n${recentLines.join('\n')}`))
-    }, READY_TIMEOUT_MS)
-
-    child.once('error', error => {
-      clearTimeout(timer)
-      reject(new Error(`启动后台失败：${error.message}`))
-    })
-    child.once('exit', (code, signal) => {
-      clearTimeout(timer)
-      reject(new Error(`后台在就绪前退出（code=${code ?? 'null'} signal=${signal ?? 'null'}）\n${recentLines.join('\n')}`))
-    })
-
-    const reader = readline.createInterface({ input: child.stdout })
-    reader.on('line', line => {
-      keepRecent(line)
-      let frame = null
-      try {
-        frame = JSON.parse(line)
-      } catch {
-        frame = null
-      }
-      if (frame && frame.type === 'ready' && typeof frame.ipc?.url === 'string' && frame.ipc.url.startsWith('ws://127.0.0.1:')) {
-        clearTimeout(timer)
-        resolve(frame.ipc.url)
-        return
-      }
-      process.stdout.write(`${LOG_PREFIX} backend | ${line}\n`)
-    })
+function startVite(backendUrl) {
+  if (vite || shuttingDown) return
+  log(`侧车就绪：${backendUrl}；启动 Vite（端口 ${webPort}）`)
+  vite = spawn(
+    process.execPath,
+    [
+      viteEntry,
+      '--host',
+      '127.0.0.1',
+      '--port',
+      String(webPort),
+      '--strictPort',
+    ],
+    {
+      cwd: REPO_ROOT,
+      env: {
+        ...process.env,
+        HYPERCORTEX_DEV_BACKEND_URL: backendUrl,
+        HYPERCORTEX_DEV_BACKEND_TOKEN: sessionToken,
+        HYPERCORTEX_DEV_DATA_DIR: dataDir,
+        HYPERCORTEX_VITE_CACHE_DIR: viteCacheDir,
+      },
+      stdio: 'inherit',
+      windowsHide: true,
+    },
+  )
+  vite.on('error', (error) => {
+    log(`Vite 启动失败：${error.message}`)
+    shutdown(1)
+  })
+  vite.on('exit', (code, signal) => {
+    if (shuttingDown) return
+    log(`Vite 已退出（code=${code ?? 'null'}, signal=${signal ?? 'null'}）`)
+    shutdown(code && code > 0 ? code : 1)
   })
 }
 
-function main() {
-  const { webPort, dataDir, tempDir, backendExe } = createHarness()
-  const token = crypto.randomBytes(32).toString('hex')
-  let backend = null
-  let vite = null
-  let shuttingDown = false
-
-  const shutdown = (code, reason) => {
-    if (shuttingDown) return
-    shuttingDown = true
-    if (reason) logError(reason)
-    killProcessTree(vite?.pid)
-    killProcessTree(backend?.pid)
-    process.exit(code)
+function handleBackendLine(line) {
+  if (!line) return
+  let frame = null
+  try {
+    frame = JSON.parse(line)
+  } catch {
+    log(`侧车输出：${line}`)
+    return
   }
+  if (frame?.type !== 'ready') {
+    log(`侧车输出：${line}`)
+    return
+  }
+  const url = String(frame?.ipc?.url ?? '')
+  if (!url.startsWith('ws://127.0.0.1:')) {
+    log(`侧车就绪帧的 url 不合法：${url || '(空)'}`)
+    shutdown(1)
+    return
+  }
+  backendReady = true
+  startVite(url)
+}
 
-  process.on('SIGINT', () => shutdown(0, '收到 SIGINT，回收 Vite 与后台进程树'))
-  process.on('SIGTERM', () => shutdown(0, '收到 SIGTERM，回收 Vite 与后台进程树'))
-
-  backend = spawn(backendExe, [], {
-    cwd: ROOT_DIR,
+function startBackend() {
+  log(`启动侧车：${backendExe}`)
+  log(`隔离数据目录：${dataDir}`)
+  log(`隔离临时目录：${tempDir}`)
+  const backendArgs = ['-data-dir', dataDir, '-token', sessionToken]
+  if (backendPort !== null) {
+    backendArgs.push('-port', String(backendPort))
+  }
+  backend = spawn(backendExe, backendArgs, {
+    cwd: REPO_ROOT,
     env: {
       ...process.env,
-      FW_APP_SESSION_TOKEN: token,
+      FW_APP_SESSION_TOKEN: sessionToken,
       FW_APP_DATA_DIR: dataDir,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
   })
-  backend.stderr.on('data', chunk => process.stderr.write(`${LOG_PREFIX} backend | ${chunk}`))
 
-  waitForBackendReady(backend)
-    .then(backendUrl => {
-      if (shuttingDown) return
-      log(`后台就绪：${backendUrl}`)
-      vite = spawn(process.execPath, [
-        VITE_ENTRY,
-        '--host', '127.0.0.1',
-        '--port', String(webPort),
-        '--strictPort',
-      ], {
-        cwd: ROOT_DIR,
-        env: {
-          ...process.env,
-          HYPERCORTEX_DEV_BACKEND_URL: backendUrl,
-          HYPERCORTEX_DEV_BACKEND_TOKEN: token,
-          HYPERCORTEX_DEV_DATA_DIR: dataDir,
-        },
-        stdio: ['ignore', 'inherit', 'inherit'],
-        windowsHide: true,
-      })
-      vite.once('error', error => shutdown(1, `启动 Vite 失败：${error.message}`))
-      vite.once('exit', (code, signal) => {
-        if (shuttingDown) return
-        shutdown(1, `Vite 意外退出（code=${code ?? 'null'} signal=${signal ?? 'null'}）`)
-      })
-      log(`Vite 已拉起：http://127.0.0.1:${webPort}/`)
-    })
-    .catch(error => shutdown(1, error.message))
-
-  backend.once('exit', (code, signal) => {
+  let buffer = ''
+  backend.stdout.setEncoding('utf8')
+  backend.stdout.on('data', (chunk) => {
+    buffer += chunk
+    let newlineIndex = buffer.indexOf('\n')
+    while (newlineIndex >= 0) {
+      const line = buffer.slice(0, newlineIndex).trim()
+      buffer = buffer.slice(newlineIndex + 1)
+      handleBackendLine(line)
+      newlineIndex = buffer.indexOf('\n')
+    }
+  })
+  backend.stderr.setEncoding('utf8')
+  backend.stderr.on('data', (chunk) => {
+    process.stderr.write(chunk)
+  })
+  backend.on('error', (error) => {
+    log(`侧车启动失败：${error.message}`)
+    shutdown(1)
+  })
+  backend.on('exit', (code, signal) => {
     if (shuttingDown) return
-    shutdown(1, `后台意外退出（code=${code ?? 'null'} signal=${signal ?? 'null'}）`)
+    if (buffer.trim()) handleBackendLine(buffer.trim())
+    log(
+      `${backendReady ? '侧车意外退出' : '侧车启动阶段退出'}（code=${code ?? 'null'}, signal=${signal ?? 'null'}）`,
+    )
+    shutdown(code && code > 0 ? code : 1)
   })
 }
 
+process.on('SIGINT', () => {
+  log('收到 SIGINT，回收进程树')
+  shutdown(0)
+})
+process.on('SIGTERM', () => {
+  log('收到 SIGTERM，回收进程树')
+  shutdown(0)
+})
+
 try {
-  main()
+  startBackend()
 } catch (error) {
-  logError(`启动失败：${error.message}`)
-  process.exit(1)
+  log(String(error?.message || error))
+  shutdown(1)
 }

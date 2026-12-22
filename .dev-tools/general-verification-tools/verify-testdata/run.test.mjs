@@ -9,7 +9,6 @@ import {
   assertCorruptMigrationsRejected,
   assertFavoritesPayload,
   assertFutureVersionRejected,
-  assertLeaseAbsent,
   assertNoteIndexPayload,
   assertRefsPayload,
   assertReposPayload,
@@ -257,14 +256,4 @@ test('冻结异常反证断言校验退出码、文案与原始字节不变', ()
     () => assertCorruptMigrationsRejected(1, 'other', before, after),
     /未报告账本解析失败/u,
   )
-})
-
-test('assertLeaseAbsent 拒绝残留租约', () => {
-  const leases = [{ leaseId: 'other', name: 'other' }]
-  assert.deepEqual(assertLeaseAbsent(leases, 'lease-1', 'verify-testdata-1'), { activeLeases: 1 })
-  assert.throws(
-    () => assertLeaseAbsent([{ leaseId: 'lease-1', name: 'verify-testdata-1' }], 'lease-1', 'verify-testdata-1'),
-    /仍残留/u,
-  )
-  assert.throws(() => assertLeaseAbsent(null, 'lease-1', 'name'), /不是数组/u)
 })

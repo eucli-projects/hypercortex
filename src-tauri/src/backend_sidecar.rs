@@ -76,6 +76,9 @@ fn spawn_backend_child(
     cmd.env("FW_APP_SESSION_TOKEN", session_token);
     cmd.env("FW_APP_DATA_DIR", &data_dir);
     cmd.env("FW_HYPERCORTEX_LIBRARY_DIR", data_dir.join("library"));
+    if let Some(port) = crate::launch_config::current().backend_port() {
+        cmd.arg("-port").arg(port.to_string());
+    }
     if let Some(ffmpeg_path) = resolve_bundled_ffmpeg(app) {
         cmd.env("FW_HYPERCORTEX_FFMPEG", ffmpeg_path);
     }

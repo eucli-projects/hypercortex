@@ -26,8 +26,9 @@ pnpm run face:new            # 生成新笔记面脚手架
 | --- | --- |
 | `node scripts/run-eucli-actions.mjs --list` | 查看全部可用动作名 |
 | `node scripts/run-eucli-actions.mjs verify-static` | 静态门禁：TS/ESLint/双 Go 模块 Lint/Clippy + 密钥扫描 + 版本一致性 |
-| `node scripts/run-eucli-actions.mjs verify-unit` | 全量单测与属性测试（构建脚本、前端、双 Go 模块、Rust、属性、工具自测） |
+| `node scripts/run-eucli-actions.mjs verify-unit` | 全量单测与属性测试（构建脚本、前端、双 Go 模块、Rust、属性、工具与自隔离库自测） |
 | `node scripts/run-eucli-actions.mjs package` | 正式编译并装配 Windows 商店基础成品包（zip） |
+| `node scripts/run-eucli-actions.mjs verify-instances` | 全量实机自隔离验收（多实例并发隔离、测试数据 RPC、两档原生 CDP 界面与静默真机桌面） |
 | `node scripts/run-eucli-actions.mjs ci-status` | 查看最近 5 次云端 CI 运行状态（`gh run list --limit 5`） |
 | `node scripts/run-eucli-actions.mjs ci-watch` | 以 30 秒间隔跟踪云端 CI 并透传退出码（`gh run watch --interval 30 --exit-status`） |
 | `eucli-run run hypercortex verify-fast` | 本地快速闭环：静态检查 + 属性单测 + 轻量界面验收 |
@@ -44,8 +45,8 @@ pnpm run face:new            # 生成新笔记面脚手架
 
 仓库通过 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 在 GitHub Actions `windows-latest` 上运行薄外壳云端验证（直接调用 `node scripts/run-eucli-actions.mjs`）：
 
-- **云端自动执行**：`verify-static`（静态检查、密钥扫描、版本校验）→ `verify-unit`（全量单测与属性测试，含 `backend-go` 与 `hyp-cli` 双 Go 模块）→ `package`（Windows 正式编译、元数据核验与成品 zip 打包，并上传 14 天构建产物）。
-- **暂留本地边界**：依赖 `eucli-inst` 租约的界面与静默实机验收（`verify-ui-fast`、`atom-inst-testdata`、`atom-desktop-silent`）暂维持本地执行，不强塞进云端 CI。
+- **云端自动执行**：`verify-static`（静态检查、密钥扫描、版本校验）→ `verify-unit`（全量单测与属性测试，含 `backend-go` 与 `hyp-cli` 双 Go 模块与 `localinst` 单测）→ `package`（Windows 正式编译、元数据核验与成品 zip 打包）→ `verify-instances`（真机自隔离双实例并发、锁/端口冲突、`verify-testdata`、`verify-ui-light`、`verify-ui-property`、`verify-desktop-silent` 全量验收）→ 上传 14 天构建产物。
+- **零外部租约依赖**：全部实例验收均由仓内零依赖 `.dev-tools/common/localinst/` 与应用自身 CLI/Env 参数化（`CLI > Env > launch.local.json > 默认值`）完成，本地与云端行为完全一致。
 
 推荐日常协作流程：
 
@@ -69,4 +70,4 @@ gh pr create --base main --head feat/your-feature
 
 <!-- edm-dep: package.json @ 2d398a15294e -->
 <!-- edm-dep: fw-app.json @ 17432eb05d6a -->
-<!-- edm-dep: eucli-run.json @ e96228cd6a54 -->
+<!-- edm-dep: eucli-run.json @ 3e3d0f948abe -->

@@ -1,135 +1,149 @@
 #!/usr/bin/env node
-/**
- * 完整静默实机档托管入口：把已装配的桌面应用包完整复制到租约临时目录，
- * 注入指向租约数据目录的 launch.local.json，再以隐藏窗口方式拉起真实 Tauri 客户端。
- * 纯 Node ESM，零第三方依赖；源应用目录只读，绝不修改。
- */
+// 完整静默实机档启动器：把源应用目录复制到隔离临时目录，通过 CLI 参数静默拉起桌面客户端。
+//
+// 纯 Node ESM、零第三方依赖；支持 CLI 参数与环境变量（优先级 CLI > Env），绝不改写源应用目录。
+import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawn, spawnSync } from 'node:child_process'
+import process from 'node:process'
 
-const LOG_PREFIX = '[launch-desktop-silent]'
 const APP_EXE_NAME = 'hypercortex-app.exe'
-const LAUNCH_CONFIG_FILE = 'launch.local.json'
-const POISON_WEBVIEW2_DIR_NAME = 'poison-webview2-env'
 
-function fail(message) {
-  throw new Error(message)
+function parseCliArgs(argv) {
+  const out = {}
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i]
+    const readVal = (flag) => {
+      if (i + 1 >= argv.length) throw new Error(`参数 ${flag} 缺少取值`)
+      i += 1
+      return argv[i]
+    }
+    if (token === '--app-dir') out.appDir = readVal('--app-dir')
+    else if (token.startsWith('--app-dir=')) out.appDir = token.slice('--app-dir='.length)
+    else if (token === '--temp-dir') out.tempDir = readVal('--temp-dir')
+    else if (token.startsWith('--temp-dir=')) out.tempDir = token.slice('--temp-dir='.length)
+    else if (token === '--data-dir') out.dataDir = readVal('--data-dir')
+    else if (token.startsWith('--data-dir=')) out.dataDir = token.slice('--data-dir='.length)
+    else if (token === '--instance') out.instance = readVal('--instance')
+    else if (token.startsWith('--instance=')) out.instance = token.slice('--instance='.length)
+    else if (token === '--cdp-port') out.cdpPort = readVal('--cdp-port')
+    else if (token.startsWith('--cdp-port=')) out.cdpPort = token.slice('--cdp-port='.length)
+    else throw new Error(`未知参数：${token}`)
+  }
+  return out
 }
 
-function readRequiredEnv(name) {
-  const value = String(process.env[name] || '').trim()
-  if (!value) fail(`缺少环境变量 ${name}`)
+function readRequired(cliVal, envName) {
+  const value = cliVal !== undefined ? String(cliVal).trim() : String(process.env[envName] ?? '').trim()
+  if (!value) throw new Error(`缺少必需配置（CLI 或环境变量 ${envName}）`)
   return value
 }
 
-function readPort(name) {
-  const raw = readRequiredEnv(name)
+function readPort(cliVal, envName) {
+  const raw = readRequired(cliVal, envName)
   const port = Number(raw)
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    fail(`环境变量 ${name} 不是合法端口：${raw}`)
+    throw new Error(`端口配置不合法（${envName}）：${raw}`)
   }
   return port
 }
 
 function log(message) {
-  process.stdout.write(`${LOG_PREFIX} ${message}\n`)
+  process.stderr.write(`[launch-desktop-silent] ${message}\n`)
 }
 
-function logError(message) {
-  process.stderr.write(`${LOG_PREFIX} ${message}\n`)
+const cli = parseCliArgs(process.argv.slice(2))
+const sourceAppDir = path.resolve(readRequired(cli.appDir, 'HYPERCORTEX_SILENT_APP_DIR'))
+const tempDir = path.resolve(readRequired(cli.tempDir, 'HYPERCORTEX_SILENT_TEMP_DIR'))
+const cdpPort = readPort(cli.cdpPort, 'HYPERCORTEX_SILENT_CDP_PORT')
+const instance = readRequired(cli.instance, 'HYPERCORTEX_SILENT_INSTANCE')
+const dataDir = path.resolve(readRequired(cli.dataDir, 'HYPERCORTEX_SILENT_DATA_DIR'))
+
+const sourceExe = path.join(sourceAppDir, APP_EXE_NAME)
+if (!fs.existsSync(sourceExe) || !fs.statSync(sourceExe).isFile()) {
+  throw new Error(`源应用目录缺少 ${APP_EXE_NAME}：${sourceAppDir}`)
 }
 
-function killProcessTree(pid) {
-  if (!pid) return
+const runDir = path.join(tempDir, 'app')
+const targetExe = path.join(runDir, APP_EXE_NAME)
+const poisonWebviewDir = path.join(tempDir, 'poison-webview2-env')
+
+fs.rmSync(runDir, { recursive: true, force: true })
+fs.rmSync(poisonWebviewDir, { recursive: true, force: true })
+fs.mkdirSync(runDir, { recursive: true })
+fs.cpSync(sourceAppDir, runDir, { recursive: true })
+
+log(`源应用目录：${sourceAppDir}`)
+log(`隔离应用目录：${runDir}`)
+log(`隔离数据目录：${dataDir}`)
+log(`毒化 WEBVIEW2_USER_DATA_FOLDER：${poisonWebviewDir}`)
+log(`CDP 端口：${cdpPort}`)
+
+let child = null
+let shuttingDown = false
+
+function killProcessTree(target) {
+  if (!target || target.exitCode !== null || target.signalCode !== null) return
   if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+    spawnSync('taskkill', ['/pid', String(target.pid), '/T', '/F'], {
+      stdio: 'ignore',
+      windowsHide: true,
+    })
     return
   }
   try {
-    process.kill(pid, 'SIGTERM')
+    target.kill('SIGTERM')
   } catch {
-    /* 进程已退出 */
+    // 子进程已退出时无需处理。
   }
 }
 
-function prepareAppCopy(sourceAppDir, tempDir, instance, dataDir) {
-  if (!fs.existsSync(sourceAppDir) || !fs.statSync(sourceAppDir).isDirectory()) {
-    fail(`源应用目录不存在：${sourceAppDir}`)
-  }
-  const sourceExe = path.join(sourceAppDir, APP_EXE_NAME)
-  if (!fs.existsSync(sourceExe)) fail(`源应用缺少 ${APP_EXE_NAME}：${sourceAppDir}`)
-
-  fs.mkdirSync(tempDir, { recursive: true })
-  const appDir = path.join(tempDir, 'app')
-  fs.rmSync(appDir, { recursive: true, force: true })
-  fs.cpSync(sourceAppDir, appDir, { recursive: true })
-
-  const exePath = path.join(appDir, APP_EXE_NAME)
-  if (!fs.existsSync(exePath)) fail(`复制后缺少 ${APP_EXE_NAME}：${appDir}`)
-
-  // 必须用 JSON.stringify 生成：Windows 反斜杠由序列化器正确转义，避免模板替换破坏 JSON。
-  fs.writeFileSync(
-    path.join(appDir, LAUNCH_CONFIG_FILE),
-    `${JSON.stringify({ instance, dataDir }, null, 2)}\n`,
-    'utf8',
-  )
-  return { appDir, exePath }
+function shutdown(exitCode) {
+  if (shuttingDown) return
+  shuttingDown = true
+  killProcessTree(child)
+  process.exit(exitCode)
 }
 
-function main() {
-  const sourceAppDir = path.resolve(readRequiredEnv('HYPERCORTEX_SILENT_APP_DIR'))
-  const tempDir = path.resolve(readRequiredEnv('HYPERCORTEX_SILENT_TEMP_DIR'))
-  const cdpPort = readPort('HYPERCORTEX_SILENT_CDP_PORT')
-  const instance = readRequiredEnv('HYPERCORTEX_SILENT_INSTANCE')
-  const dataDir = path.resolve(readRequiredEnv('HYPERCORTEX_SILENT_DATA_DIR'))
+process.on('SIGINT', () => {
+  log('收到 SIGINT，回收桌面进程树')
+  shutdown(0)
+})
+process.on('SIGTERM', () => {
+  log('收到 SIGTERM，回收桌面进程树')
+  shutdown(0)
+})
 
-  const { appDir, exePath } = prepareAppCopy(sourceAppDir, tempDir, instance, dataDir)
-  log(`应用副本：${appDir}`)
-  log(`租约数据目录：${dataDir}`)
-
-  let child = null
-  let shuttingDown = false
-  const shutdown = (code, reason) => {
-    if (shuttingDown) return
-    shuttingDown = true
-    if (reason) logError(reason)
-    killProcessTree(child?.pid)
-    process.exit(code)
-  }
-
-  process.on('SIGINT', () => shutdown(0, '收到 SIGINT，回收桌面进程树'))
-  process.on('SIGTERM', () => shutdown(0, '收到 SIGTERM，回收桌面进程树'))
-
-  const poisonWebview2Dir = path.join(tempDir, POISON_WEBVIEW2_DIR_NAME)
-  fs.rmSync(poisonWebview2Dir, { recursive: true, force: true })
-
-  child = spawn(exePath, ['--fw-launched', '--fw-action', 'hide'], {
-    cwd: appDir,
+child = spawn(
+  targetExe,
+  [
+    '--instance',
+    instance,
+    '--data-dir',
+    dataDir,
+    '--cdp-port',
+    String(cdpPort),
+    '--fw-launched',
+    '--fw-action',
+    'hide',
+  ],
+  {
+    cwd: runDir,
     env: {
       ...process.env,
-      WEBVIEW2_USER_DATA_FOLDER: poisonWebview2Dir,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${cdpPort}`,
+      WEBVIEW2_USER_DATA_FOLDER: poisonWebviewDir,
     },
-    stdio: ['ignore', 'inherit', 'inherit'],
+    stdio: 'inherit',
     windowsHide: true,
-  })
-  child.once('error', error => shutdown(1, `启动桌面客户端失败：${error.message}`))
-  child.once('exit', (code, signal) => {
-    if (shuttingDown) return
-    const detail = `桌面客户端退出（code=${code ?? 'null'} signal=${signal ?? 'null'}）`
-    if (code === 0) {
-      log(detail)
-      process.exit(0)
-    }
-    shutdown(1, detail)
-  })
-  log(`桌面客户端已拉起：pid=${child.pid} cdp=${cdpPort}`)
-}
+  },
+)
 
-try {
-  main()
-} catch (error) {
-  logError(`启动失败：${error.message}`)
-  process.exit(1)
-}
+child.on('error', (error) => {
+  log(`桌面客户端启动失败：${error.message}`)
+  shutdown(1)
+})
+child.on('exit', (code, signal) => {
+  if (shuttingDown) return
+  log(`桌面客户端已退出（code=${code ?? 'null'}, signal=${signal ?? 'null'}）`)
+  shutdown(code && code > 0 ? code : 1)
+})

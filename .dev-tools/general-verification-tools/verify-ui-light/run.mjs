@@ -1,446 +1,418 @@
 #!/usr/bin/env node
-/**
- * 轻量快检档界面自动化验收原子。
- *
- * 外层：编译或使用指定的后台可执行文件，交给 eucli-inst 托管拉起真实后台与 Vite，
- * 运行内层无头浏览器流程，并在结束后核验零污染、租约回收与证据文件。
- * 内层（--inner）：在租约证据目录中以 playwright-cli 驱动真实页面完成仓库创建与持久化回环。
- *
- * 纯 Node ESM，零第三方依赖。
- */
+// 轻量快检档界面自动化验收原子（零外部依赖原生 CDP + 仓内自隔离会话）。
+//
+// 在临时隔离会话内编译（或复用）Go 侧车并拉起 dev-web-harness，用无头 Chromium/Edge
+// 经原生 CDP 驱动真实页面完成仓库创建与刷新持久化回环；结束后硬核验端口关闭、
+// 哨兵用户主目录零越界、截图报告完整与源码工作区零污染。
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { spawn, spawnSync } from 'node:child_process'
+import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import {
+  addInitScript,
+  attachPageTarget,
+  captureScreenshot,
+  clickSelector,
+  collectDiagnostics,
+  createSession,
+  evaluate,
+  launchHeadlessBrowser,
+  navigate,
+  pressKey,
+  reload,
+  reserveLoopbackPort,
+  resolveBrowserExecutable,
+  samePath,
+  setViewport,
+  waitForCondition,
+  waitForPageTarget,
+} from '../../common/localinst/index.mjs'
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..', '..', '..')
-const SCRIPT_PATH = fileURLToPath(import.meta.url)
-const MANIFEST = 'launch/eucli-inst.toml'
+const HARNESS_SCRIPT = path.join(REPO_ROOT, 'scripts', 'dev-web-harness.mjs')
+const IS_WINDOWS = process.platform === 'win32'
+
+const DEV_ENDPOINT_ROUTE = '/__hypercortex_dev_endpoint'
+const SIDECAR_EXE_NAME = IS_WINDOWS ? 'hypercortex-backend.exe' : 'hypercortex-backend'
 const REPORT_FILE = 'verify-ui-light.report.json'
 const SCREENSHOT_FILE = 'ui-light-verified.png'
 const SCREENSHOT_MIN_BYTES = 1024
 const EXPECTED_REPO_TITLE = '烟测仓库-01'
-const SESSION_PREFIX = 'hc-ui-light'
-const PLAYWRIGHT_CLI_ENTRY = path.join('node_modules', '@playwright', 'cli', 'playwright-cli.js')
 
-const USAGE = `用法：node run.mjs [选项]
+const HELP_TEXT = `轻量快检档界面自动化验收（verify-ui-light）
+
+用法：
+  node .dev-tools/general-verification-tools/verify-ui-light/run.mjs [选项]
 
 选项：
-  --backend-exe <path>  使用指定的 hypercortex-backend.exe，缺省现场 go build 到临时目录
-  --inner               内层模式：由 eucli-inst 托管调用，驱动无头浏览器完成验收
+  --backend-exe <path>  复用指定 ${SIDECAR_EXE_NAME}；缺省在临时隔离会话内现场编译
   -h, --help            显示本帮助
-
-外层核验：eucli-inst 退出码 0、protect: clean、租约回收、截图与报告齐全。`
-
-function fail(message) {
-  throw new Error(message)
-}
+`
 
 function parseArgs(argv) {
-  const options = { backendExe: '', inner: false, help: false }
+  const options = { backendExe: '', help: false }
   for (let index = 0; index < argv.length; index += 1) {
-    const token = argv[index]
-    if (token === '--backend-exe') {
-      const value = String(argv[index + 1] || '').trim()
-      if (!value) fail('--backend-exe 需要非空路径')
+    const arg = argv[index]
+    if (arg === '--backend-exe') {
+      const value = argv[index + 1]
+      if (!value || value.startsWith('-')) throw new Error('参数 --backend-exe 缺少取值')
       options.backendExe = value
       index += 1
       continue
     }
-    if (token === '--inner') {
-      options.inner = true
-      continue
-    }
-    if (token === '-h' || token === '--help') {
+    if (arg === '-h' || arg === '--help') {
       options.help = true
       continue
     }
-    fail(`未知参数：${token}`)
+    throw new Error(`未知参数：${arg}；使用 --help 查看用法`)
   }
   return options
 }
 
-function readRequiredEnv(name) {
-  const value = String(process.env[name] || '').trim()
-  if (!value) fail(`缺少环境变量 ${name}`)
-  return value
-}
-
-function readPort(name) {
-  const raw = readRequiredEnv(name)
-  const port = Number(raw)
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    fail(`环境变量 ${name} 不是合法端口：${raw}`)
-  }
-  return port
-}
-
-// Windows 下 playwright-cli 是 .cmd 垫片，spawn 无法直接执行；
-// 这里从 PATH 上的垫片位置定位真实的 Node 入口，绕开 shell 引号处理。
-function resolvePlaywrightCliEntry() {
-  if (process.platform !== 'win32') return ''
-  const which = spawnSync('where.exe', ['playwright-cli'], { encoding: 'utf8', windowsHide: true })
-  if (which.status !== 0) return ''
-  for (const line of String(which.stdout || '').split(/\r?\n/).map(value => value.trim()).filter(Boolean)) {
-    const candidate = path.join(path.dirname(line), PLAYWRIGHT_CLI_ENTRY)
-    if (fs.existsSync(candidate)) return candidate
-  }
-  return ''
-}
-
-function playwrightCliSpec(args) {
-  const entry = resolvePlaywrightCliEntry()
-  if (entry) return { command: process.execPath, args: [entry, ...args] }
-  return { command: 'playwright-cli', args }
-}
-
-function runCaptured(command, args, options = {}) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
-      cwd: options.cwd || REPO_ROOT,
-      env: options.env || process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    })
-    let stdout = ''
-    let stderr = ''
-    child.stdout.on('data', chunk => {
-      const text = chunk.toString('utf8')
-      stdout += text
-      if (options.tee) process.stdout.write(text)
-    })
-    child.stderr.on('data', chunk => {
-      const text = chunk.toString('utf8')
-      stderr += text
-      if (options.tee) process.stderr.write(text)
-    })
-    child.once('error', error => reject(new Error(`无法执行 ${command}：${error.message}`)))
-    child.once('exit', code => resolve({ status: code ?? 1, stdout, stderr, output: `${stdout}${stderr}` }))
+function buildBackend(tempDir) {
+  const backendExe = path.join(tempDir, SIDECAR_EXE_NAME)
+  process.stdout.write(`[verify-ui-light] 编译最新 Go 侧车到临时目录：${backendExe}\n`)
+  const result = spawnSync('go', ['-C', 'backend-go', 'build', '-trimpath', '-o', backendExe, '.'], {
+    cwd: REPO_ROOT,
+    stdio: 'inherit',
+    windowsHide: true,
+    timeout: 180_000,
   })
+  if (result.error) throw new Error(`无法启动 go build：${result.error.message}`)
+  if (result.status !== 0) throw new Error(`go build 失败（退出码 ${result.status}）`)
+  if (!fs.existsSync(backendExe)) throw new Error(`go build 未产出侧车：${backendExe}`)
+  return backendExe
 }
 
-function toComparablePath(value) {
-  const resolved = path.resolve(String(value || ''))
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+const INIT_ERROR_CAPTURE_SCRIPT = `
+window.__hypercortexVerifyErrors = []
+window.addEventListener('error', (event) => {
+  window.__hypercortexVerifyErrors.push('error: ' + String(event.message || event.type))
+})
+window.addEventListener('unhandledrejection', (event) => {
+  window.__hypercortexVerifyErrors.push('unhandledrejection: ' + String(event.reason))
+})
+`
+
+const WORKSPACE_STATE_EXPRESSION = `(() => {
+  const initFailDialog = Array.from(document.querySelectorAll('[role="dialog"]'))
+    .find(el => (el.textContent || '').includes('初始化失败'))
+  if (initFailDialog) {
+    return { ready: false, initFailure: (initFailDialog.textContent || '').trim() || '初始化失败弹窗' }
+  }
+  const btn = document.querySelector('button[aria-label="切换仓库"]')
+  if (!btn) return { ready: false, initFailure: null, title: '' }
+  const cs = getComputedStyle(btn)
+  const visible = cs.display !== 'none' && cs.visibility !== 'hidden' && btn.getBoundingClientRect().width > 0
+  return {
+    ready: visible && !btn.disabled,
+    initFailure: null,
+    title: (btn.textContent || '').trim(),
+  }
+})()`
+
+async function waitForDevEndpoint(webPort, dataDir, harness) {
+  const url = `http://127.0.0.1:${webPort}${DEV_ENDPOINT_ROUTE}`
+  return waitForCondition(
+    'dev-web 开发桥接端点',
+    async () => {
+      if (harness.exited()) {
+        throw new Error(`dev-web-harness 提前退出：\n${harness.stderr() || harness.stdout()}`)
+      }
+      let response
+      try {
+        response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(5_000) })
+      } catch {
+        return null
+      }
+      if (!response.ok) return null
+      const cacheControl = String(response.headers.get('cache-control') ?? '')
+      const endpoint = await response.json()
+      const endpointUrl = String(endpoint?.url ?? '')
+      const endpointToken = String(endpoint?.token ?? '')
+      const endpointDataDir = String(endpoint?.dataDir ?? '')
+      const valid =
+        cacheControl.toLowerCase().includes('no-store') &&
+        endpointUrl.startsWith('ws://127.0.0.1:') &&
+        endpointToken.length > 0 &&
+        endpointDataDir.length > 0 &&
+        samePath(endpointDataDir, dataDir)
+      if (!valid) {
+        throw new Error(`开发桥接端点校验失败：${JSON.stringify({ status: response.status, cacheControl, endpoint })}`)
+      }
+      return {
+        status: response.status,
+        cacheControl,
+        url: endpointUrl,
+        dataDir: endpointDataDir,
+        tokenPresent: true,
+      }
+    },
+    { timeoutMs: 60_000, intervalMs: 250 },
+  )
 }
 
-function parseEvidenceDir(output) {
-  const match = /^\s*evidence:\s*(.+?)\s*$/m.exec(output)
-  return match ? match[1] : ''
+async function waitForWorkspaceReady(connection, label) {
+  const state = await waitForCondition(
+    `${label}：默认仓库工作区就绪`,
+    async () => {
+      const s = await evaluate(connection, WORKSPACE_STATE_EXPRESSION)
+      if (s?.initFailure) return { initFailure: s.initFailure }
+      return s?.ready ? s : null
+    },
+    { timeoutMs: 60_000, intervalMs: 150 },
+  )
+  if (state.initFailure) throw new Error(`出现初始化失败弹窗：${state.initFailure}`)
+  return state
 }
 
-function assertEvidenceFiles(evidenceDir, report) {
-  if (!fs.existsSync(evidenceDir) || !fs.statSync(evidenceDir).isDirectory()) {
-    fail(`证据目录不存在：${evidenceDir}`)
-  }
-  const screenshotPath = path.join(evidenceDir, SCREENSHOT_FILE)
-  if (!fs.existsSync(screenshotPath)) fail(`缺少截图：${screenshotPath}`)
-  const screenshotSize = fs.statSync(screenshotPath).size
-  if (screenshotSize <= SCREENSHOT_MIN_BYTES) {
-    fail(`截图过小（${screenshotSize} 字节）：${screenshotPath}`)
-  }
-  if (report?.ok !== true) fail(`${REPORT_FILE} 未标记 ok: true`)
-}
+async function runVerification(options) {
+  const session = createSession('hc-ui-light', { repoRoot: REPO_ROOT })
+  let browser = null
+  let connection = null
+  let diagnostics = null
+  let keepOnFailure = false
 
-async function verifyEndpoint(webPort, dataDir) {
-  const endpointUrl = `http://127.0.0.1:${webPort}/__hypercortex_dev_endpoint`
-  let response
-  try {
-    response = await fetch(endpointUrl, { cache: 'no-store' })
-  } catch (error) {
-    fail(`开发桥接端点不可达：${endpointUrl}（${error.message}）`)
+  const report = {
+    ok: false,
+    suite: 'verify-ui-light',
+    sessionId: session.id,
+    pageUrl: null,
+    dataDir: session.dataDir,
+    expectedRepoTitle: EXPECTED_REPO_TITLE,
+    activeRepoTitle: '',
+    endpoint: null,
+    checks: [],
+    consoleErrors: [],
+    pageErrors: [],
+    inPageErrors: [],
+    screenshot: SCREENSHOT_FILE,
+    generatedAt: null,
+    error: null,
   }
-  if (response.status !== 200) fail(`开发桥接端点 HTTP ${response.status}：${endpointUrl}`)
-  if (response.headers.get('cache-control') !== 'no-store') {
-    fail(`开发桥接端点 Cache-Control 不是 no-store：${response.headers.get('cache-control')}`)
-  }
-  const payload = await response.json()
-  if (typeof payload?.url !== 'string' || !payload.url.startsWith('ws://127.0.0.1:')) {
-    fail(`开发桥接端点 url 不合法：${payload?.url}`)
-  }
-  if (typeof payload?.token !== 'string' || payload.token.trim() === '') {
-    fail('开发桥接端点 token 为空')
-  }
-  if (toComparablePath(payload?.dataDir) !== toComparablePath(dataDir)) {
-    fail(`开发桥接端点 dataDir 与租约不一致：${payload?.dataDir} != ${dataDir}`)
-  }
-  return payload
-}
 
-function deriveSessionName(leaseId) {
-  const safe = String(leaseId || '').replace(/[^A-Za-z0-9_-]/g, '-').replace(/-+/g, '-')
-  return `${SESSION_PREFIX}-${safe || 'lease'}`
-}
-
-async function runPlaywrightCli(session, args, options = {}) {
-  const spec = playwrightCliSpec([`-s=${session}`, ...args])
-  return runCaptured(spec.command, spec.args, {
-    cwd: options.cwd,
-    tee: options.tee,
-  })
-}
-
-/**
- * 无头浏览器主流程：以真实页面完成仓库创建与刷新持久化回环。
- * 该函数会被序列化后交给 playwright-cli run-code 执行，因此必须自包含。
- */
-async function uiLightFlow(page, config) {
-  const report = { checks: [], consoleErrors: [], pageErrors: [], inPageErrors: [], activeRepoTitle: '' }
   const check = (name, condition, detail) => {
     if (!condition) {
       throw new Error(`断言失败：${name}${detail ? `；${detail}` : ''}`)
     }
     report.checks.push(name)
   }
-  const waitFor = async (description, probe, timeoutMs = 30000) => {
-    const deadline = Date.now() + timeoutMs
-    let lastError = null
-    while (Date.now() < deadline) {
-      try {
-        const value = await probe()
-        if (value) return value
-      } catch (error) {
-        lastError = error
-      }
-      await page.waitForTimeout(100)
-    }
-    const detail = lastError ? `；最后错误：${lastError.message || lastError}` : ''
-    throw new Error(`条件等待超时（${timeoutMs}ms）：${description}${detail}`)
-  }
-  const installPageErrorListeners = async () => {
-    await page.evaluate(() => {
-      const state = { errors: [] }
-      window.__hypercortexVerifyErrors = state
-      window.addEventListener('error', event => {
-        state.errors.push(`error: ${String(event.message || event.type)}`)
-      })
-      window.addEventListener('unhandledrejection', event => {
-        state.errors.push(`unhandledrejection: ${String(event.reason)}`)
-      })
-    })
-  }
 
-  page.on('console', message => {
-    if (message.type() === 'error') report.consoleErrors.push(message.text())
-  })
-  page.on('pageerror', error => {
-    report.pageErrors.push(String(error && error.message ? error.message : error))
-  })
-
-  await page.setViewportSize({ width: 1280, height: 800 })
-  // 浏览器会自动探测 /favicon.ico；应用没有站点图标，Vite 开发服务器会回 404。
-  // 这是与业务无关的浏览器噪声，在测试侧直接回空响应，避免污染 console error 断言。
-  await page.route('**/favicon.ico', route => route.fulfill({ status: 204 }))
-  await installPageErrorListeners()
-  await page.goto(config.pageUrl, { waitUntil: 'domcontentloaded', timeout: 60000 })
-
-  const repoButton = page.locator('button[aria-label="切换仓库"]')
-  const initFailureDialog = page.getByRole('dialog').filter({ hasText: '初始化失败' })
-  const assertWorkspaceReady = async label => {
-    const state = await waitFor(`${label}：默认仓库工作区就绪`, async () => {
-      if ((await initFailureDialog.count()) > 0) {
-        return { initFailure: (await initFailureDialog.textContent()) || '初始化失败弹窗' }
-      }
-      const ready = (await repoButton.count()) === 1
-        && (await repoButton.isVisible())
-        && (await repoButton.isEnabled())
-      return ready ? { ready: true } : null
-    })
-    if (state.initFailure) throw new Error(`出现初始化失败弹窗：${state.initFailure}`)
-  }
-
-  await assertWorkspaceReady('首屏')
-  check('首屏默认仓库工作区就绪', true)
-
-  // 真实交互回环：切换仓库菜单 → 新建仓库弹窗 → 输入并提交。
-  await repoButton.click()
-  const createMenuItem = page.getByRole('menuitem', { name: '新建仓库…' })
-  await waitFor('仓库菜单出现新建仓库入口', async () => {
-    return (await createMenuItem.count()) === 1 && (await createMenuItem.isVisible()) ? { visible: true } : null
-  })
-  await createMenuItem.click()
-
-  const createDialog = page.getByRole('dialog').filter({ hasText: '新建仓库' })
-  await waitFor('新建仓库弹窗打开', async () => {
-    return (await createDialog.count()) === 1 && (await createDialog.isVisible()) ? { visible: true } : null
-  })
-  const nameInput = createDialog.getByLabel('仓库名称')
-  await nameInput.fill(config.expectedRepoTitle)
-  await createDialog.getByRole('button', { name: '创建', exact: true }).click()
-
-  await waitFor('仓库切换按钮文本更新为新仓库', async () => {
-    const title = String((await repoButton.textContent()) || '').trim()
-    return title === config.expectedRepoTitle ? { title } : null
-  }, 60000)
-  report.activeRepoTitle = String((await repoButton.textContent()) || '').trim()
-  check('新建仓库后切换按钮文本更新', report.activeRepoTitle === config.expectedRepoTitle)
-
-  // 刷新并重新安装页面异常监听，验证新建仓库已由真实后台写入租约数据目录。
-  await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 })
-  await installPageErrorListeners()
-  await assertWorkspaceReady('刷新后')
-  check('刷新后默认仓库工作区仍就绪', true)
-
-  let persisted = String((await repoButton.textContent()) || '').trim() === config.expectedRepoTitle
-  if (!persisted) {
-    await repoButton.click()
-    const repoMenuItem = page.getByRole('menuitem', { name: config.expectedRepoTitle })
-    persisted = Boolean(await waitFor('仓库菜单出现烟测仓库', async () => {
-      return (await repoMenuItem.count()) === 1 && (await repoMenuItem.isVisible()) ? { visible: true } : null
-    }))
-    await page.keyboard.press('Escape')
-  }
-  check('刷新后烟测仓库已持久化', persisted)
-
-  await page.screenshot({ path: config.screenshotPath })
-
-  const inPageErrors = await page.evaluate(() => {
-    const state = window.__hypercortexVerifyErrors
-    return state && Array.isArray(state.errors) ? state.errors.slice() : null
-  })
-  check('页面异常监听器已安装', Array.isArray(inPageErrors))
-  report.inPageErrors = Array.isArray(inPageErrors) ? inPageErrors : []
-  check('console error 为 0', report.consoleErrors.length === 0, JSON.stringify(report.consoleErrors.slice(0, 8)))
-  const uncaught = [...report.pageErrors, ...report.inPageErrors]
-  check('页面未捕获异常为 0', uncaught.length === 0, JSON.stringify(uncaught.slice(0, 8)))
-
-  return { ...report, ok: true }
-}
-
-async function runInner() {
-  const webPort = readPort('EUCLI_INST_PORT_WEB')
-  const dataDir = path.resolve(readRequiredEnv('EUCLI_INST_DATA_DIR'))
-  const evidenceDir = path.resolve(readRequiredEnv('EUCLI_INST_EVIDENCE_DIR'))
-  const leaseId = readRequiredEnv('EUCLI_INST_LEASE_ID')
-  if (!fs.existsSync(evidenceDir)) fs.mkdirSync(evidenceDir, { recursive: true })
-
-  await verifyEndpoint(webPort, dataDir)
-
-  const session = deriveSessionName(leaseId)
-  const screenshotPath = path.join(evidenceDir, SCREENSHOT_FILE)
-  const reportPath = path.join(evidenceDir, REPORT_FILE)
-  let opened = false
-  let flowError = null
-  try {
-    const openResult = await runPlaywrightCli(session, ['open', 'about:blank'], { cwd: evidenceDir })
-    if (openResult.status !== 0) fail(`playwright-cli open 失败：${openResult.output.trim()}`)
-    opened = true
-
-    const resizeResult = await runPlaywrightCli(session, ['resize', '1280', '800'], { cwd: evidenceDir })
-    if (resizeResult.status !== 0) fail(`playwright-cli resize 失败：${resizeResult.output.trim()}`)
-
-    const flowCode = `async page => (${uiLightFlow.toString()})(page, ${JSON.stringify({
-      pageUrl: `http://127.0.0.1:${webPort}/`,
-      screenshotPath,
-      expectedRepoTitle: EXPECTED_REPO_TITLE,
-    })})`
-    const flowResult = await runPlaywrightCli(session, ['--raw', 'run-code', flowCode], { cwd: evidenceDir })
-    if (flowResult.status !== 0) fail(`无头浏览器验收失败：${flowResult.output.trim()}`)
-
-    let flowReport
-    try {
-      flowReport = JSON.parse(flowResult.stdout.trim())
-    } catch (error) {
-      fail(`无法解析无头浏览器结果：${error.message}\n${flowResult.output.trim()}`)
-    }
-    if (flowReport?.ok !== true) fail('无头浏览器流程未返回 ok: true')
-
-    const report = {
-      ok: true,
-      suite: 'verify-ui-light',
-      leaseId,
-      webPort,
-      dataDir,
-      expectedRepoTitle: EXPECTED_REPO_TITLE,
-      screenshot: SCREENSHOT_FILE,
-      generatedAt: new Date().toISOString(),
-      ...flowReport,
-    }
-    fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8')
-    assertEvidenceFiles(evidenceDir, report)
-    console.log(`[verify-ui-light] inner report: ${reportPath}`)
-  } catch (error) {
-    flowError = error
-    throw error
-  } finally {
-    if (opened) {
-      const closeResult = await runPlaywrightCli(session, ['close'], { cwd: evidenceDir })
-      if (closeResult.status !== 0) {
-        const message = `playwright-cli close 失败（会话可能泄漏）：${closeResult.output.trim()}`
-        if (!flowError) throw new Error(message)
-        console.error(`[verify-ui-light] ${message}`)
-      }
-    }
-  }
-}
-
-async function buildBackendToTemp() {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'hypercortex-ui-light-'))
-  const backendExe = path.join(tempRoot, 'hypercortex-backend.exe')
-  console.log(`[verify-ui-light] 现场编译后台：${backendExe}`)
-  try {
-    const result = await runCaptured('go', ['-C', 'backend-go', 'build', '-trimpath', '-o', backendExe, '.'], { tee: true })
-    if (result.status !== 0) fail(`go build 失败（exit=${result.status}）`)
-    if (!fs.existsSync(backendExe)) fail(`go build 未产出可执行文件：${backendExe}`)
-    return { backendExe, tempRoot }
-  } catch (error) {
-    fs.rmSync(tempRoot, { recursive: true, force: true })
-    throw error
-  }
-}
-
-async function runOuter(options) {
-  let built = null
   try {
     let backendExe = options.backendExe ? path.resolve(options.backendExe) : ''
     if (backendExe) {
-      if (!fs.existsSync(backendExe)) fail(`--backend-exe 指向的文件不存在：${backendExe}`)
+      if (!fs.existsSync(backendExe) || !fs.statSync(backendExe).isFile()) {
+        throw new Error(`--backend-exe 指向的文件不存在：${backendExe}`)
+      }
+      process.stdout.write(`[verify-ui-light] 复用侧车：${backendExe}\n`)
     } else {
-      built = await buildBackendToTemp()
-      backendExe = built.backendExe
+      backendExe = buildBackend(session.tempDir)
     }
 
-    console.log('[verify-ui-light] 托管运行轻量快检档……')
-    const result = await runCaptured('eucli-inst', [
-      'run',
-      '--manifest', MANIFEST,
-      '--var', `backend_exe=${backendExe}`,
-      '--', process.execPath, SCRIPT_PATH, '--inner',
-    ], { tee: true })
-    if (result.status !== 0) fail(`eucli-inst run 失败（exit=${result.status}）`)
-    if (!result.output.includes('protect: clean')) fail('eucli-inst 输出缺少 protect: clean')
+    const webPort = session.trackPort(await reserveLoopbackPort())
+    const pageUrl = `http://127.0.0.1:${webPort}/`
+    report.pageUrl = pageUrl
 
-    const evidenceDir = parseEvidenceDir(result.output)
-    if (!evidenceDir) fail('无法从 eucli-inst 输出解析 evidence 目录')
-    const reportPath = path.join(evidenceDir, REPORT_FILE)
-    if (!fs.existsSync(reportPath)) fail(`缺少验收报告：${reportPath}`)
-    let report
-    try {
-      report = JSON.parse(fs.readFileSync(reportPath, 'utf8'))
-    } catch (error) {
-      fail(`验收报告不是合法 JSON：${error.message}`)
-    }
-    assertEvidenceFiles(evidenceDir, report)
+    const viteCacheDir = path.join(session.tempDir, 'vite-cache')
+    const harness = session.spawn(
+      'dev-web-harness',
+      process.execPath,
+      [
+        HARNESS_SCRIPT,
+        '--web-port',
+        String(webPort),
+        '--data-dir',
+        session.dataDir,
+        '--temp-dir',
+        session.tempDir,
+        '--backend-exe',
+        backendExe,
+        '--vite-cache-dir',
+        viteCacheDir,
+      ],
+      {
+        cwd: REPO_ROOT,
+        env: session.isolatedEnv(),
+      },
+    )
 
-    const lsResult = await runCaptured('eucli-inst', ['ls', '--json'])
-    if (lsResult.status !== 0) fail(`eucli-inst ls 失败（exit=${lsResult.status}）`)
-    let leases
-    try {
-      leases = JSON.parse(lsResult.stdout.trim())
-    } catch (error) {
-      fail(`eucli-inst ls 输出不是合法 JSON：${error.message}`)
-    }
-    if (leases?.ok !== true || !Array.isArray(leases.data)) fail('eucli-inst ls 返回结构不合法')
-    if (report.leaseId && leases.data.some(entry => entry?.leaseId === report.leaseId)) {
-      fail(`租约未回收：${report.leaseId}`)
-    }
+    const endpoint = await waitForDevEndpoint(webPort, session.dataDir, harness)
+    report.endpoint = endpoint
+    const backendPort = Number(new URL(endpoint.url).port)
+    if (Number.isInteger(backendPort) && backendPort > 0) session.trackPort(backendPort)
 
-    console.log(`[verify-ui-light] PASS | lease=${report.leaseId} | evidence=${evidenceDir}`)
-    console.log(`[verify-ui-light] checks=${report.checks?.length ?? 0} | protection=clean | lease-released`)
+    const executablePath = resolveBrowserExecutable()
+    browser = await launchHeadlessBrowser({
+      executablePath,
+      profileDir: path.join(session.tempDir, 'browser-profile'),
+    })
+    const targets = await waitForPageTarget(browser.port)
+    connection = await attachPageTarget(targets[0])
+    diagnostics = collectDiagnostics(connection)
+
+    await setViewport(connection, 1280, 800)
+    await addInitScript(connection, INIT_ERROR_CAPTURE_SCRIPT)
+    await navigate(connection, pageUrl, { timeoutMs: 60_000 })
+
+    await waitForWorkspaceReady(connection, '首屏')
+    check('首屏默认仓库工作区就绪', true)
+
+    // 真实交互回环：切换仓库菜单 → 新建仓库弹窗 → 输入并提交。
+    await clickSelector(connection, 'button[aria-label="切换仓库"]')
+    await waitForCondition(
+      '仓库菜单出现新建仓库入口',
+      () =>
+        evaluate(
+          connection,
+          `Array.from(document.querySelectorAll('[role="menuitem"]')).some(el => (el.textContent || '').includes('新建仓库…') && el.getBoundingClientRect().width > 0)`,
+        ),
+      { timeoutMs: 30_000, intervalMs: 100 },
+    )
+    await clickSelector(connection, '[role="menuitem"]:has-text("新建仓库…")')
+
+    await waitForCondition(
+      '新建仓库弹窗打开',
+      () =>
+        evaluate(
+          connection,
+          `(() => {
+            const dlg = Array.from(document.querySelectorAll('[role="dialog"]')).find(el => (el.textContent || '').includes('新建仓库'))
+            return Boolean(dlg && dlg.querySelector('input'))
+          })()`,
+        ),
+      { timeoutMs: 30_000, intervalMs: 100 },
+    )
+
+    const filled = await evaluate(
+      connection,
+      `(() => {
+        const dlg = Array.from(document.querySelectorAll('[role="dialog"]')).find(el => (el.textContent || '').includes('新建仓库'))
+        const input = dlg ? dlg.querySelector('input') : null
+        if (!input) return false
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+        input.focus()
+        if (setter) setter.call(input, ${JSON.stringify(EXPECTED_REPO_TITLE)})
+        else input.value = ${JSON.stringify(EXPECTED_REPO_TITLE)}
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+        return input.value === ${JSON.stringify(EXPECTED_REPO_TITLE)}
+      })()`,
+    )
+    check('新建仓库弹窗输入仓库名称', filled === true)
+
+    await waitForCondition(
+      '新建仓库弹窗创建按钮可用',
+      () =>
+        evaluate(
+          connection,
+          `(() => {
+            const dlg = Array.from(document.querySelectorAll('[role="dialog"]')).find(el => (el.textContent || '').includes('新建仓库'))
+            const btn = dlg ? Array.from(dlg.querySelectorAll('button')).find(b => (b.textContent || '').trim() === '创建') : null
+            return Boolean(btn && !btn.disabled)
+          })()`,
+        ),
+      { timeoutMs: 10_000, intervalMs: 100 },
+    )
+
+    const submitted = await evaluate(
+      connection,
+      `(() => {
+        const dlg = Array.from(document.querySelectorAll('[role="dialog"]')).find(el => (el.textContent || '').includes('新建仓库'))
+        const btn = dlg ? Array.from(dlg.querySelectorAll('button')).find(b => (b.textContent || '').trim() === '创建') : null
+        if (!btn) return false
+        btn.click()
+        return true
+      })()`,
+    )
+    check('点击新建仓库创建按钮', submitted === true)
+
+    const updatedTitle = await waitForCondition(
+      '仓库切换按钮文本更新为新仓库',
+      async () => {
+        const title = await evaluate(
+          connection,
+          `String(document.querySelector('button[aria-label="切换仓库"]')?.textContent || '').trim()`,
+        )
+        return title === EXPECTED_REPO_TITLE ? title : null
+      },
+      { timeoutMs: 60_000, intervalMs: 150 },
+    )
+    report.activeRepoTitle = updatedTitle
+    check('新建仓库后切换按钮文本更新', report.activeRepoTitle === EXPECTED_REPO_TITLE)
+
+    // 刷新页面，验证新建仓库已由真实后台写入隔离数据目录。
+    await reload(connection, { timeoutMs: 60_000 })
+    const afterReload = await waitForWorkspaceReady(connection, '刷新后')
+    check('刷新后默认仓库工作区仍就绪', true)
+
+    let persisted = afterReload.title === EXPECTED_REPO_TITLE
+    if (!persisted) {
+      await clickSelector(connection, 'button[aria-label="切换仓库"]')
+      persisted = Boolean(
+        await waitForCondition(
+          '仓库菜单出现烟测仓库',
+          () =>
+            evaluate(
+              connection,
+              `Array.from(document.querySelectorAll('[role="menuitem"]')).some(el => (el.textContent || '').includes(${JSON.stringify(EXPECTED_REPO_TITLE)}))`,
+            ),
+          { timeoutMs: 30_000, intervalMs: 100 },
+        ),
+      )
+      await pressKey(connection, 'Escape')
+    }
+    check('刷新后烟测仓库已持久化', persisted)
+
+    const screenshotPath = path.join(session.evidenceDir, SCREENSHOT_FILE)
+    const screenshotBytes = await captureScreenshot(connection, screenshotPath)
+    check('页面截图大于 1KB', screenshotBytes > SCREENSHOT_MIN_BYTES, `${screenshotBytes} 字节`)
+
+    const inPageErrors = await evaluate(
+      connection,
+      `Array.isArray(window.__hypercortexVerifyErrors) ? window.__hypercortexVerifyErrors.slice() : null`,
+    )
+    check('页面异常监听器已安装', Array.isArray(inPageErrors))
+    report.inPageErrors = Array.isArray(inPageErrors) ? inPageErrors : []
+    report.consoleErrors = diagnostics.consoleErrors.slice()
+    report.pageErrors = diagnostics.pageErrors.slice()
+    check('console error 为 0', report.consoleErrors.length === 0, JSON.stringify(report.consoleErrors.slice(0, 8)))
+    const uncaught = [...report.pageErrors, ...report.inPageErrors]
+    check('页面未捕获异常为 0', uncaught.length === 0, JSON.stringify(uncaught.slice(0, 8)))
+
+    diagnostics.dispose()
+    diagnostics = null
+    connection.close()
+    connection = null
+    await browser.close()
+    browser = null
+
+    await session.stopAll()
+    await session.assertTrackedPortsClosed()
+    session.assertSentinelClean('verify-ui-light')
+    session.assertWorkspaceClean('verify-ui-light')
+
+    report.ok = true
+    report.generatedAt = new Date().toISOString()
+    session.writeEvidenceJson(REPORT_FILE, report)
+    process.stdout.write(
+      `[verify-ui-light] PASS | session=${session.id} | checks=${report.checks.length} | screenshot=${screenshotBytes}B\n`,
+    )
+    return 0
+  } catch (error) {
+    keepOnFailure = true
+    report.error = String(error?.message || error)
+    report.generatedAt = new Date().toISOString()
+    const reportPath = session.writeEvidenceJson(REPORT_FILE, report)
+    process.stderr.write(`[verify-ui-light] FAIL：${report.error}\n`)
+    process.stderr.write(`[verify-ui-light] 留证报告：${reportPath}\n`)
+    return 1
   } finally {
-    if (built) fs.rmSync(built.tempRoot, { recursive: true, force: true })
+    diagnostics?.dispose()
+    connection?.close()
+    if (browser) await browser.close()
+    await session.close({ keepDir: keepOnFailure, verifyPorts: false })
   }
 }
 
@@ -449,25 +421,15 @@ async function main() {
   try {
     options = parseArgs(process.argv.slice(2))
   } catch (error) {
-    console.error(`[verify-ui-light] 参数错误：${error.message}`)
-    console.error(USAGE)
+    process.stderr.write(`[verify-ui-light] 参数错误：${error.message}\n${HELP_TEXT}`)
     process.exitCode = 2
     return
   }
   if (options.help) {
-    console.log(USAGE)
+    process.stdout.write(HELP_TEXT)
     return
   }
-  try {
-    if (options.inner) {
-      await runInner()
-    } else {
-      await runOuter(options)
-    }
-  } catch (error) {
-    console.error(`[verify-ui-light] FAIL：${error.message}`)
-    process.exitCode = 1
-  }
+  process.exitCode = await runVerification(options)
 }
 
 main()

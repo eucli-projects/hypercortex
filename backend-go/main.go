@@ -2,14 +2,12 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/gorilla/websocket"
@@ -38,12 +36,18 @@ func main() {
 }
 
 func run() error {
-	token := strings.TrimSpace(os.Getenv("FW_APP_SESSION_TOKEN"))
-	if token == "" {
-		return errors.New("hypercortex-backend missing FW_APP_SESSION_TOKEN")
+	cfg, err := parseRuntimeConfig(os.Args[1:], os.LookupEnv)
+	if err != nil {
+		return err
 	}
 
-	svc, err := newService()
+	dirLock, err := acquireDataDirLock(cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dirLock.Close() }()
+
+	svc, err := newService(cfg.DataDir)
 	if err != nil {
 		return err
 	}
@@ -54,14 +58,15 @@ func run() error {
 		log.Printf("外部访问服务未启动：%v", err)
 	}
 
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	bindAddr := fmt.Sprintf("127.0.0.1:%d", cfg.Port)
+	listener, err := net.Listen("tcp", bindAddr)
 	if err != nil {
-		return fmt.Errorf("failed to bind local websocket: %w", err)
+		return fmt.Errorf("failed to bind local websocket %s: %w", bindAddr, err)
 	}
 
 	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("token") != token {
+		if r.URL.Query().Get("token") != cfg.Token {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
@@ -79,11 +84,7 @@ func run() error {
 	return server.Serve(listener)
 }
 
-func newService() (*service, error) {
-	dataDir := strings.TrimSpace(os.Getenv("FW_APP_DATA_DIR"))
-	if dataDir == "" {
-		dataDir = filepath.Join(mustGetwd(), "data")
-	}
+func newService(dataDir string) (*service, error) {
 	dataDir, err := filepath.Abs(dataDir)
 	if err != nil {
 		return nil, fmt.Errorf("解析数据目录失败: %w", err)
@@ -122,14 +123,6 @@ func newService() (*service, error) {
 	svc.accessServer = newAccessServer(svc)
 	svc.changes = newChangeHub()
 	return svc, nil
-}
-
-func mustGetwd() string {
-	wd, err := os.Getwd()
-	if err != nil {
-		return "."
-	}
-	return wd
 }
 
 func handleConnection(conn *websocket.Conn, svc *service) {
