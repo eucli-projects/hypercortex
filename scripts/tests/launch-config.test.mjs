@@ -25,10 +25,14 @@ function withTempApp(localConfig, fn) {
   }
 }
 
-function devPortIn(root) {
+function devPortIn(root, env = {}) {
   const lib = new URL('file:///' + path.join(root, 'scripts', 'lib', 'launch-config.mjs').replaceAll('\\', '/')).href
+  const nextEnv = { ...process.env }
+  delete nextEnv.HYPERCORTEX_DEV_SERVER_PORT
+  Object.assign(nextEnv, env)
   return spawnSync(process.execPath, ['--input-type=module', '-e', `import { devServerPort } from ${JSON.stringify(lib)}; console.log(devServerPort())`], {
     encoding: 'utf8',
+    env: nextEnv,
   })
 }
 
@@ -45,6 +49,18 @@ test('本地启动配置的 devServerPort 生效', () => {
     const child = devPortIn(root)
     assert.equal(child.status, 0, child.stderr)
     assert.equal(child.stdout.trim(), '20001')
+  })
+})
+
+test('环境变量 HYPERCORTEX_DEV_SERVER_PORT 优先于 launch.local.json，且非法值直接报错', () => {
+  withTempApp('{ "instance": "012-fix", "devServerPort": 20001 }', root => {
+    const overridden = devPortIn(root, { HYPERCORTEX_DEV_SERVER_PORT: '21999' })
+    assert.equal(overridden.status, 0, overridden.stderr)
+    assert.equal(overridden.stdout.trim(), '21999')
+
+    const invalid = devPortIn(root, { HYPERCORTEX_DEV_SERVER_PORT: '0' })
+    assert.notEqual(invalid.status, 0)
+    assert.match(invalid.stderr, /HYPERCORTEX_DEV_SERVER_PORT/)
   })
 })
 

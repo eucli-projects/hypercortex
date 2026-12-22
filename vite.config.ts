@@ -1,10 +1,12 @@
 import path from 'node:path'
 import { readFile, cp } from 'node:fs/promises'
 import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { devServerPort } from './scripts/lib/launch-config.mjs'
 
+const ROOT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const require = createRequire(import.meta.url)
 const PDFJS_ASSET_ROUTE = '/pdfjs/'
 const PDFJS_ASSET_DIRS = ['cmaps', 'standard_fonts', 'wasm'] as const
@@ -38,7 +40,13 @@ function createDevEndpointPlugin(): Plugin {
       const dataDir = String(process.env.HYPERCORTEX_DEV_DATA_DIR || '').trim()
 
       server.middlewares.use((request, response, next) => {
-        if (request.method !== 'GET' || request.url?.split('?', 1)[0] !== DEV_ENDPOINT_ROUTE) {
+        const requestPath = request.url?.split('?', 1)[0]
+        if (request.method === 'GET' && requestPath === '/favicon.ico') {
+          response.statusCode = 204
+          response.end()
+          return
+        }
+        if (request.method !== 'GET' || requestPath !== DEV_ENDPOINT_ROUTE) {
           next()
           return
         }
@@ -101,6 +109,7 @@ function createPdfjsAssetsPlugin(): Plugin {
 }
 
 export default defineConfig({
+  cacheDir: process.env.HYPERCORTEX_VITE_CACHE_DIR || path.join(ROOT_DIR, 'node_modules/.vite'),
   clearScreen: false,
   plugins: [react(), createDevEndpointPlugin(), createPdfjsAssetsPlugin()],
   server: {
