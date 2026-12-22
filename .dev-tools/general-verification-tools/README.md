@@ -17,7 +17,7 @@
 
 ## `eucli-run` 封装入口
 
-底层原子统一由仓根 `eucli-run.json` 的 `atom-*` 动作声明，封装层只按动作名串行调用：
+底层原子统一由仓根 `eucli-run.json` 的 `atom-*` 动作声明，下列封装均通过 `node scripts/run-eucli-actions.mjs <动作名>` 直接驱动（与 GitHub Actions Windows 云端 CI 共享同一入口），也可通过 `eucli-run` 调用：
 
 | 封装 | 串行动作 | 用途 |
 | --- | --- | --- |
@@ -46,10 +46,12 @@
 在仓库根运行封装：
 
 ```text
-eucli-run run hypercortex verify-static
-eucli-run run hypercortex verify-unit
+node scripts/run-eucli-actions.mjs --list
+node scripts/run-eucli-actions.mjs verify-static
+node scripts/run-eucli-actions.mjs verify-unit
+eucli-run run hypercortex verify-fast
 ```
 
-封装统一使用 `ProcessStartInfo('cmd.exe')` `/d /c` 的无插值命令形态：只按动作名从 `eucli-run.json` 取值，不做 PowerShell 变量替换，失败立即透传退出码。因此任意封装都可以安全地嵌套引用其他封装；也可在仓库根直接以 `pwsh` 执行同名动作命令完成同样演练。
+封装统一由仓库内置零依赖执行器 `scripts/run-eucli-actions.mjs` 驱动：按动作名读取仓根 `eucli-run.json` 并串行执行，任一失败立即透传退出码，并以环境变量调用栈阻止循环引用与超深嵌套；云端 CI（`.github/workflows/ci.yml`）仅执行 `verify-static`、`verify-unit` 与 `package`，依赖 `eucli-inst` 租约的界面与静默实机验收暂留本地执行。
 
-<!-- edm-dep: eucli-run.json @ 2e681c29af0e -->
+<!-- edm-dep: eucli-run.json @ 215066aac677 -->
