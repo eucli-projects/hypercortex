@@ -175,18 +175,26 @@ const WORKSPACE_STATE_EXPRESSION = `(() => {
   if (initFailDialog) {
     return { ready: false, initFailure: (initFailDialog.textContent || '').trim() || '初始化失败弹窗' }
   }
-  const btn = document.querySelector('button[aria-label="切换仓库"]')
-  if (!btn) return { ready: false, initFailure: null }
-  const cs = getComputedStyle(btn)
-  const visible = cs.display !== 'none' && cs.visibility !== 'hidden' && btn.getBoundingClientRect().width > 0
-  return { ready: visible && !btn.disabled, initFailure: null }
+  const required = [
+    'button[aria-label="切换仓库"]',
+    'button[aria-label="搜索"]',
+    'button[aria-label="附件"]',
+    'button[aria-label="全部笔记"]',
+  ]
+  const allReady = required.every(selector => {
+    const btn = document.querySelector(selector)
+    if (!btn || btn.disabled) return false
+    const cs = getComputedStyle(btn)
+    return cs.display !== 'none' && cs.visibility !== 'hidden' && btn.getBoundingClientRect().width > 0
+  })
+  return { ready: allReady, initFailure: null }
 })()`
 
 function visibilityExpression(selector) {
   return `(() => {
     const nodes = Array.from(document.querySelectorAll(${JSON.stringify(selector)}))
     return nodes.some(el => {
-      if (el.getAttribute('aria-hidden') === 'true') return false
+      if (el.getAttribute('aria-hidden') === 'true' || el.closest('[aria-hidden="true"]')) return false
       const cs = getComputedStyle(el)
       if (cs.display === 'none' || cs.visibility === 'hidden') return false
       const r = el.getBoundingClientRect()
@@ -444,7 +452,9 @@ async function runVerification(options) {
       press_navigation_key: async (rng) => {
         await settleBaseState()
         const target = NAV_TARGETS[Math.floor(rng() * NAV_TARGETS.length)]
-        await clickSelector(connection, `button[aria-label="${target}"]`)
+        const navSelector = `button[aria-label="${target}"]`
+        await waitVisible(connection, `${target}导航按钮可见`, navSelector)
+        await clickSelector(connection, navSelector)
         await waitVisible(connection, `${target}页面浮层打开`, PAGE_OVERLAY)
         await pressKey(connection, 'Escape')
         await waitHidden(connection, `${target}页面浮层关闭`, PAGE_OVERLAY)
