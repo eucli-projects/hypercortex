@@ -10,6 +10,7 @@
 | --- | --- | --- |
 | [verify-static-lint](verify-static-lint/README.md) | 三语言统一静态检查：`tsc --noEmit`、`eslint .`、`backend-go` / `hyp-cli` 双 Go 模块 `golangci-lint`、Rust `cargo clippy -- -D warnings`；`--rust-test` 复用同一零污染保护执行 Rust 单测 | `node verify-static-lint/run.mjs` |
 | [verify-secret-scan](verify-secret-scan/README.md) | 基于 gitleaks 的静态密钥扫描，覆盖工作树、暂存区与全历史 | `node verify-secret-scan/run.mjs` |
+| [verify-doc-check](verify-doc-check/README.md) | 静态文档体检：基于 `edm` 校验死链、野文档、根 `README.md` 一跳直达硬门禁（`depth-exceeded`）与全部 Git 依赖锚点 | `node verify-doc-check/run.mjs` |
 | [verify-isolation](verify-isolation/README.md) | 完整自隔离自检器：同机双实例并发隔离、数据目录锁冲突、端口冲突、参数覆盖优先级（`CLI > Env > launch.local.json`）、哨兵主目录零越界与停机清零 | `node verify-isolation/run.mjs` |
 | [verify-ui-light](verify-ui-light/README.md) | 轻量快检档界面验收：`localinst` 隔离会话拉起真实 Go 后台与 Vite，无头 Chromium/Edge 原生 CDP 完成仓库创建与持久化回环 | `node verify-ui-light/run.mjs` |
 | [verify-ui-property](verify-ui-property/README.md) | 界面级随机属性探索：`localinst` 隔离会话拉起真实后台与 Vite，无头 Chromium/Edge 原生 CDP 按确定性伪随机序列执行多步加权交互并逐步校验硬不变量，失败留存最小复现信息 | `node verify-ui-property/run.mjs` |
@@ -23,8 +24,8 @@
 
 | 封装 | 串行动作 | 用途 |
 | --- | --- | --- |
-| `verify-static` | `atom-static-lint` → `atom-secret-scan` → `atom-version-check` | 静态检查、密钥扫描与版本一致性 |
-| `verify-unit` | `atom-test-build` → `atom-test-unit` → `atom-test-cli` → `atom-test-go` → `atom-test-rust` → `atom-test-property` → `atom-test-secret-scan` → `atom-test-testdata` → `atom-test-localinst` → `atom-test-ci-route` → `atom-test-dev-preview` | 构建脚本单测、前端单测、双 Go 模块单测、Rust 单测、属性测试、密钥扫描单测、测试数据生成器单测、自隔离库、云端路由与 `dev-preview` 离线自测 |
+| `verify-static` | `atom-static-lint` → `atom-secret-scan` → `atom-doc-check` → `atom-version-check` | 静态检查、密钥扫描、文档一跳门禁与版本一致性 |
+| `verify-unit` | `atom-test-build` → `atom-test-unit` → `atom-test-cli` → `atom-test-go` → `atom-test-rust` → `atom-test-property` → `atom-test-secret-scan` → `atom-test-doc-check` → `atom-test-testdata` → `atom-test-localinst` → `atom-test-ci-route` → `atom-test-dev-preview` | 构建脚本单测、前端单测、双 Go 模块单测、Rust 单测、属性测试、密钥扫描与文档体检单测、测试数据生成器单测、自隔离库、云端路由与 `dev-preview` 离线自测 |
 | `verify-ui-fast` | `atom-ui-light` → `atom-ui-property` | 轻量快检档界面验收与界面级随机属性探索 |
 | `verify-instances` | `ci-route`（默认路由至云端 CI） | 默认接管/触发云端 CI 全量真机自隔离验收 |
 | `verify-instances-local` | `atom-verify-isolation` → `atom-inst-testdata` → `verify-ui-fast` → `atom-external-sync` → `atom-desktop-silent` | 本机兜底与 Windows 云端 CI 实际执行的实机自隔离验收：多实例并发与锁/端口冲突自检、测试数据端到端、两档界面验收、外部 CLI 同步防误冲突实机验收与完整静默实机档 |
@@ -37,10 +38,12 @@
 - `atom-test-property`：`pnpm run test:property`，以 `vitest.property.config.ts` 执行 `src/**/*.property.test.ts`；
 - `atom-ui-property`：`node .dev-tools/general-verification-tools/verify-ui-property/run.mjs`，界面级随机属性探索的默认 24 步入口。
 
-密钥扫描相关动作：
+密钥扫描与文档体检相关动作：
 
 - `atom-secret-scan`：以仓根 `.gitleaks.toml` 依次执行 `dir`、`staged`、`git` 三种范围的静态密钥扫描（默认 `all`）；
-- `atom-test-secret-scan`：密钥扫描原子的参数解析、三级定位与真实 `gitleaks` 负向反证单测。
+- `atom-test-secret-scan`：密钥扫描原子的参数解析、三级定位与真实 `gitleaks` 负向反证单测；
+- `atom-doc-check`：调用本机 `edm` 执行全仓严格文档体检与一跳直达硬门禁；
+- `atom-test-doc-check`：文档体检原子的参数解析、三级定位与真实 `edm` 两跳/死链负向反证单测。
 
 测试数据生成器相关动作：
 
@@ -61,4 +64,4 @@ eucli-run run hypercortex verify-fast
 
 封装统一由仓库内置零依赖执行器 `scripts/run-eucli-actions.mjs` 驱动：按动作名读取仓根 `eucli-run.json` 并串行执行，任一失败立即透传退出码，并以环境变量调用栈阻止循环引用与超深嵌套；云端 Windows CI（`.github/workflows/ci.yml`）全量执行 `verify-static`、`verify-unit`、`package` 与 `verify-instances-local`（避免触发 `ci-route` 防递归守卫）。
 
-<!-- edm-dep: eucli-run.json @ 28235991ac5a -->
+<!-- edm-dep: eucli-run.json @ 5f8b6b52587d -->
