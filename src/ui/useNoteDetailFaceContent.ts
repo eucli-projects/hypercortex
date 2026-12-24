@@ -324,6 +324,9 @@ export function useNoteDetailFaceContent(input: UseNoteDetailFaceContentInput): 
 
       const nextBaseFields: NoteBaseFields = { title, description, tags: tags.slice(), resources: editResources }
       setBaseFields(nextBaseFields)
+      setEditTitle(title)
+      setEditDescription(description)
+      setEditTags(tags.slice())
       const nextUpdatedAtMs = finalMeta.updatedAtMs
       setNoteTimes(prev => ({ createdAtMs: prev.createdAtMs, updatedAtMs: nextUpdatedAtMs }))
 

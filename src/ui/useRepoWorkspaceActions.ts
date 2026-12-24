@@ -306,8 +306,8 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     persistRepoStatePatch,
   })
 
-  const handleUpdateNoteInfo = useNoteInfoUpdate({ gateway, setNoteIndex, refreshNoteCardInfo })
-  const handleUpdateNoteIcon = useNoteIconUpdate({ setNoteIndex, refreshNoteCardInfo })
+  const handleUpdateNoteInfo = useNoteInfoUpdate({ gateway, setNoteIndex, refreshNoteCardInfo, noteSessionHandlesRef })
+  const handleUpdateNoteIcon = useNoteIconUpdate({ setNoteIndex, refreshNoteCardInfo, noteSessionHandlesRef })
 
   const handleRepoRestored = useRepoRestore({ gateway, refreshRepos })
 

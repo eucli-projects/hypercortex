@@ -1,6 +1,6 @@
 import * as React from 'react'
 
-import { parseMindmapForRender, serializeMindmap } from './mindmapContent'
+import { areMindmapDataEquivalent, parseMindmapForRender, serializeMindmap, type MindmapNode } from './mindmapContent'
 import { MindMap } from './mindmapEngine'
 import { buildMindmapNodeContent } from './mindmapNodeRefs'
 import { mindmapThemeConfig } from './mindmapTheme'
@@ -35,6 +35,8 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
   const containerRef = React.useRef<HTMLDivElement>(null)
   const mindRef = React.useRef<MindMap | null>(null)
   const lastSentRef = React.useRef('')
+  // 外部 setData 后的语义基线：用于识别导图引擎延迟 100ms 发出的水合回声，避免无改动标脏。
+  const pendingSyncBaselineRef = React.useRef<MindmapNode | null>(null)
   const propsRef = React.useRef(props)
   propsRef.current = props
   const [viewScale, setViewScale] = React.useState(props.scale)
@@ -69,6 +71,9 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           el,
           data: parseMindmapForRender(initial.content),
           readonly,
+          // 关闭构造期延迟入栈，改为绑定 data_change 前同步写入初始历史，
+          // 既保证首次编辑即可撤销，又彻底避免初始化 100ms 后误发 data_change。
+          addHistoryOnInit: false,
           layout: initial.layout,
           theme: 'default',
           themeConfig: mindmapThemeConfig(initial.theme),
@@ -91,9 +96,21 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       }
       mindRef.current = mind
       lastSentRef.current = initial.content
+      pendingSyncBaselineRef.current = null
+
+      if (!readonly) {
+        mind.command?.originAddHistory?.()
+      }
 
       mind.on('data_change', (data: unknown) => {
         if (propsRef.current.readonly) return
+        const baseline = pendingSyncBaselineRef.current
+        if (baseline) {
+          pendingSyncBaselineRef.current = null
+          if (data && typeof data === 'object' && areMindmapDataEquivalent(baseline, data as MindmapNode)) {
+            return
+          }
+        }
         const next = serializeMindmap(data)
         lastSentRef.current = next
         propsRef.current.onContentChange?.(next)
@@ -151,8 +168,16 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     const mind = mindRef.current
     if (!mind) return
     if (props.content === lastSentRef.current) return
+    const parsed = parseMindmapForRender(props.content)
     lastSentRef.current = props.content
-    mind.setData(parseMindmapForRender(props.content))
+    mind.setData(parsed)
+    if (propsRef.current.readonly) {
+      pendingSyncBaselineRef.current = null
+      return
+    }
+    // 取 setData 后引擎/布局插件（如 MindMapLayoutPro 补齐 dir）水合完毕的树作为回声基线。
+    const hydrated = mind.getData?.()
+    pendingSyncBaselineRef.current = (hydrated && typeof hydrated === 'object' ? hydrated : parsed) as MindmapNode
   }, [props.content])
 
   React.useEffect(() => {

@@ -4,6 +4,7 @@ import { isDraftNoteId } from '../drafts'
 import type { EntityIcon } from '../entityIcon'
 import type { HyperCortexGateway } from '../gateway'
 import type { HyperCortexNoteManifestV1 } from '../noteSchema'
+import type { NoteDetailSessionHandle } from './NoteDetailSession'
 
 // 笔记信息更新：草稿暂无所在目录时拒绝；真实笔记读 manifest 后经统一通道提交笔记级元数据，内容不动。
 // 由中心编排的动作组合段在笔记会话之后、收藏夹动作之前接线。
@@ -11,8 +12,9 @@ export function useNoteInfoUpdate(opts: {
   gateway: HyperCortexGateway
   setNoteIndex: React.Dispatch<React.SetStateAction<HyperCortexIndexV1 | null>>
   refreshNoteCardInfo: (meta: NoteMeta) => Promise<void>
+  noteSessionHandlesRef?: React.MutableRefObject<Record<string, NoteDetailSessionHandle | null>>
 }) {
-  const { gateway, setNoteIndex, refreshNoteCardInfo } = opts
+  const { gateway, setNoteIndex, refreshNoteCardInfo, noteSessionHandlesRef } = opts
 
   return React.useCallback(
     async (note: NoteMeta, patch: { title: string; description: string }) => {
@@ -39,13 +41,18 @@ export function useNoteInfoUpdate(opts: {
           const current = prev || { version: 1, notes: {} }
           return { ...current, notes: { ...(current.notes || {}), [note.id]: result.meta } }
         })
+        noteSessionHandlesRef?.current[note.id]?.syncPersistedMeta({
+          title: result.manifest.title,
+          description: result.manifest.description,
+          updatedAtMs: result.manifest.updatedAtMs,
+        })
         void refreshNoteCardInfo(result.meta).catch(() => {})
         void gateway.host.toast('笔记信息已更新')
       } catch (err: any) {
         void gateway.host.toast(`更新笔记信息失败：${String(err?.message || err || '未知错误')}`)
       }
     },
-    [gateway, refreshNoteCardInfo],
+    [gateway, noteSessionHandlesRef, refreshNoteCardInfo, setNoteIndex],
   )
 }
 
@@ -53,8 +60,9 @@ export function useNoteInfoUpdate(opts: {
 export function useNoteIconUpdate(opts: {
   setNoteIndex: React.Dispatch<React.SetStateAction<HyperCortexIndexV1 | null>>
   refreshNoteCardInfo: (meta: NoteMeta) => Promise<void>
+  noteSessionHandlesRef?: React.MutableRefObject<Record<string, NoteDetailSessionHandle | null>>
 }) {
-  const { setNoteIndex, refreshNoteCardInfo } = opts
+  const { setNoteIndex, refreshNoteCardInfo, noteSessionHandlesRef } = opts
 
   return React.useCallback(
     (note: NoteMeta, payload: { icon?: EntityIcon; manifest?: HyperCortexNoteManifestV1 }) => {
@@ -65,8 +73,13 @@ export function useNoteIconUpdate(opts: {
         const existing = current.notes?.[note.id] || note
         return { ...current, notes: { ...(current.notes || {}), [note.id]: { ...existing, icon, updatedAtMs } } }
       })
+      noteSessionHandlesRef?.current[note.id]?.syncPersistedMeta({
+        icon,
+        hasIcon: true,
+        updatedAtMs,
+      })
       void refreshNoteCardInfo({ ...note, icon, updatedAtMs }).catch(() => {})
     },
-    [refreshNoteCardInfo, setNoteIndex],
+    [noteSessionHandlesRef, refreshNoteCardInfo, setNoteIndex],
   )
 }

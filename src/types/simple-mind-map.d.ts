@@ -26,6 +26,9 @@ declare module 'simple-mind-map' {
     render(callback?: (() => void) | null, source?: string): void
     resize(): void
     destroy(): void
+    command?: {
+      originAddHistory?: () => void
+    }
     renderer: SimpleMindMapRenderer
     view: {
       setScale(scale: number, cx?: number, cy?: number): void
