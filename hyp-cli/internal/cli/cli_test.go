@@ -519,7 +519,7 @@ func TestPortableExecutableNextToDataDir(t *testing.T) {
 		return env
 	}
 
-	// 1. 版本探测（与 eucli-cli-release-protocol 一致）。
+	// 1. 版本探测（与 Eucli CLI 发布通道规范一致）。
 	verCmd := exec.Command(binPath, "--version")
 	verCmd.Env = cleanEnv()
 	verOut, err := verCmd.CombinedOutput()
