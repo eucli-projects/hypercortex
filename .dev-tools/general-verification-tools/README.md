@@ -64,4 +64,4 @@ eucli-run run hypercortex verify-fast
 
 封装统一由仓库内置零依赖执行器 `scripts/run-eucli-actions.mjs` 驱动：按动作名读取仓根 `eucli-run.json` 并串行执行，任一失败立即透传退出码，并以环境变量调用栈阻止循环引用与超深嵌套；云端 Windows CI（`.github/workflows/ci.yml`）全量执行 `verify-static`、`verify-unit`、`package` 与 `verify-instances-local`（避免触发 `ci-route` 防递归守卫）。
 
-<!-- edm-dep: eucli-run.json @ 28235991ac5a -->
+<!-- edm-dep: eucli-run.json @ 5f8b6b52587d -->
