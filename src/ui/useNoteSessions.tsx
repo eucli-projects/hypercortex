@@ -263,7 +263,16 @@ export function useNoteSessions(params: Params) {
           const current = prev || { version: 1, notes: {} }
           return { ...current, notes: { ...(current.notes || {}), [meta.id]: meta } }
         })
-        // 会话初始状态与普通新建共用同一构造入口；面清单取自后端已创建的真实清单。
+        // 读取后端已生成的各面初始内容（如 HTML/思维导图默认模板），保证内存基线与磁盘一致。
+        const faceIds = Object.keys(result.manifest.faces || {})
+        const faceDocs = await Promise.all(
+          faceIds.map(id => gateway.notes.loadNoteFace('library', meta.dir, id).catch(() => null)),
+        )
+        const faceContents: Record<string, string> = {}
+        for (let i = 0; i < faceIds.length; i++) {
+          faceContents[faceIds[i]] = faceDocs[i]?.content ?? ''
+        }
+        // 会话初始状态与普通新建共用同一构造入口；面清单与初始面内容均取自后端真实落盘。
         draftIdentity.putInitSnapshot(meta.id, buildNoteInitSnapshot({
           faceManifests: result.manifest.faces,
           faceOrder: result.manifest.faceOrder,
@@ -272,6 +281,8 @@ export function useNoteSessions(params: Params) {
           description: meta.description || '',
           tags: [],
           resources: [],
+          faceContents,
+          savedFaceContents: faceContents,
           noteTimes: {
             createdAtMs: Number(meta.createdAtMs) > 0 ? Number(meta.createdAtMs) : Date.now(),
             updatedAtMs: Number(meta.updatedAtMs) > 0 ? Number(meta.updatedAtMs) : Date.now(),

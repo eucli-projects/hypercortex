@@ -34,6 +34,8 @@ export function buildNoteInitSnapshot(input: {
   description?: string
   tags?: string[]
   resources?: NoteDetailSnapshotV1['baseFields']['resources']
+  faceContents?: Record<string, string>
+  savedFaceContents?: Record<string, string>
   noteTimes: NoteDetailSnapshotV1['noteTimes']
 }): NoteDetailSnapshotV1 {
   const faces = resolveNoteFaceOrder({
@@ -45,11 +47,13 @@ export function buildNoteInitSnapshot(input: {
   const description = String(input.description || '').trim()
   const tags = (input.tags || []).slice()
   const resources = (input.resources || []).slice()
+  const faceContents = input.faceContents ? { ...input.faceContents } : {}
+  const savedFaceContents = input.savedFaceContents ? { ...input.savedFaceContents } : { ...faceContents }
   return {
     baseFields: { title, description, tags: tags.slice(), resources: resources.slice() },
     faceManifests: input.faceManifests,
-    faceContents: {},
-    savedFaceContents: {},
+    faceContents,
+    savedFaceContents,
     editing: true,
     faceViewState: {},
     face: faces[0] || '',

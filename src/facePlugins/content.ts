@@ -8,8 +8,12 @@ import type { FaceContentStore } from './protocol'
  */
 export type { FaceContentStore }
 
-/** 文本型面的通用内容存储（markdown / html 等文本内容的插件可直接复用）。 */
-export function createTextContentStore(initialContent: string, savedContent: string = initialContent): FaceContentStore {
+/** 文本型面的通用内容存储（markdown / html / 导图等面插件共用；支持自定义语义判等）。 */
+export function createTextContentStore(
+  initialContent: string,
+  savedContent: string = initialContent,
+  areEqual: (a: string, b: string) => boolean = (a, b) => a === b,
+): FaceContentStore {
   let saved = String(savedContent ?? '')
   let content = String(initialContent ?? '')
   const listeners = new Set<() => void>()
@@ -36,7 +40,7 @@ export function createTextContentStore(initialContent: string, savedContent: str
       content = value
       emit()
     },
-    isDirty: () => content !== saved,
+    isDirty: () => !areEqual(content, saved),
   }
 }
 

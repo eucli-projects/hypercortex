@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => {
   class FakeMindMap {
     handlers = new Map<string, Array<(...args: any[]) => void>>()
     options: Record<string, unknown>
+    callOrder: string[] = []
     view = { setScale: vi.fn() }
     destroy = vi.fn()
     setData = vi.fn()
@@ -27,12 +28,18 @@ const mocks = vi.hoisted(() => {
     setThemeConfig = vi.fn()
     render = vi.fn()
     execCommand = vi.fn()
+    command = {
+      originAddHistory: vi.fn(() => {
+        this.callOrder.push('originAddHistory')
+      }),
+    }
     renderer = {
       root,
       findNodeByUid: vi.fn((uid: string) => (uid === 'node-uid' ? childNode : null)),
     }
     static usePlugin = vi.fn()
     on = vi.fn((event: string, handler: (...args: any[]) => void) => {
+      if (event === 'data_change') this.callOrder.push('on:data_change')
       const list = this.handlers.get(event) ?? []
       list.push(handler)
       this.handlers.set(event, list)
@@ -112,14 +119,24 @@ afterEach(() => {
   restoreSize()
 })
 
-function renderCanvas(readonly = true): HTMLDivElement {
+function renderCanvas(
+  readonly = true,
+  extra?: { content?: string; onContentChange?: (next: string) => void },
+): HTMLDivElement {
   host = document.createElement('div')
   document.body.appendChild(host)
   const root = createRoot(host)
   activeRoot = root
   act(() => {
     root.render(
-      React.createElement(MindmapCanvas, { content: '{"data":{"text":"根"},"children":[]}', readonly, layout: 'mindMap', theme: 'default', scale: 1 }),
+      React.createElement(MindmapCanvas, {
+        content: extra?.content ?? '{"data":{"text":"根"},"children":[]}',
+        readonly,
+        layout: 'mindMap',
+        theme: 'default',
+        scale: 1,
+        onContentChange: extra?.onContentChange,
+      }),
     )
   })
   return host
@@ -246,5 +263,102 @@ describe('MindmapCanvas 添加节点交互', () => {
     dispatchBlankDblclick(host)
 
     expect(instance.execCommand).not.toHaveBeenCalled()
+  })
+})
+
+function dispatchDataChange(instance: InstanceType<typeof mocks.FakeMindMap>, data: unknown): void {
+  act(() => {
+    for (const handler of instance.handlers.get('data_change') ?? []) handler(data)
+  })
+}
+
+describe('MindmapCanvas 外部同步与防误脏', () => {
+  it('关闭构造期延迟入栈，并在绑定 data_change 之前同步写入初始历史', () => {
+    mockSize(800, 600)
+    const onContentChange = vi.fn()
+    renderCanvas(false, { onContentChange })
+    const instance = mocks.instances[0]
+
+    expect(instance.options.addHistoryOnInit).toBe(false)
+    expect(instance.command.originAddHistory).toHaveBeenCalledTimes(1)
+    expect(instance.callOrder.indexOf('originAddHistory')).toBeLessThan(instance.callOrder.indexOf('on:data_change'))
+    expect(onContentChange).not.toHaveBeenCalled()
+  })
+
+  it('外部刷新触发 setData 后，引擎仅补全运行态字段的 data_change 回声不得触发 onContentChange', () => {
+    mockSize(800, 600)
+    const onContentChange = vi.fn()
+    renderCanvas(false, {
+      content: '{"data":{"text":"旧根"},"children":[]}',
+      onContentChange,
+    })
+    const instance = mocks.instances[0]
+
+    const externalContent = JSON.stringify({
+      data: { text: '外部更新根' },
+      children: [{ data: { text: '子项' }, children: [] }],
+    })
+    act(() => {
+      activeRoot!.render(
+        React.createElement(MindmapCanvas, {
+          content: externalContent,
+          readonly: false,
+          layout: 'mindMap',
+          theme: 'default',
+          scale: 1,
+          onContentChange,
+        }),
+      )
+    })
+    expect(instance.setData).toHaveBeenCalledTimes(1)
+
+    // 模拟 simple-mind-map 在 setData 后 100ms 发出的水合回声（注入 uid/expand/isActive/smmVersion）。
+    dispatchDataChange(instance, {
+      smmVersion: '0.14.0-fix.3',
+      data: { text: '外部更新根', uid: 'root-uid', expand: true, isActive: false },
+      children: [{ data: { text: '子项', uid: 'child-uid', expand: true, isActive: false }, children: [] }],
+    })
+
+    expect(onContentChange).not.toHaveBeenCalled()
+
+    // 随后真实用户编辑必须照常上报。
+    dispatchDataChange(instance, {
+      smmVersion: '0.14.0-fix.3',
+      data: { text: '用户改过的根', uid: 'root-uid', expand: true, isActive: false },
+      children: [{ data: { text: '子项', uid: 'child-uid', expand: true, isActive: false }, children: [] }],
+    })
+
+    expect(onContentChange).toHaveBeenCalledTimes(1)
+  })
+
+  it('即使在 setData 之后立刻发生真实用户改动，也不能被误当成回声吞掉', () => {
+    mockSize(800, 600)
+    const onContentChange = vi.fn()
+    renderCanvas(false, {
+      content: '{"data":{"text":"旧根"},"children":[]}',
+      onContentChange,
+    })
+    const instance = mocks.instances[0]
+
+    act(() => {
+      activeRoot!.render(
+        React.createElement(MindmapCanvas, {
+          content: '{"data":{"text":"外部根"},"children":[]}',
+          readonly: false,
+          layout: 'mindMap',
+          theme: 'default',
+          scale: 1,
+          onContentChange,
+        }),
+      )
+    })
+
+    dispatchDataChange(instance, {
+      smmVersion: '0.14.0-fix.3',
+      data: { text: '用户立刻修改', uid: 'root-uid', expand: true, isActive: false },
+      children: [],
+    })
+
+    expect(onContentChange).toHaveBeenCalledTimes(1)
   })
 })

@@ -33,6 +33,12 @@ import {
   type NoteBaseFields,
   type NoteFaceId,
 } from './note-detail/noteDetailTools'
+import {
+  buildLoadedBaseFields,
+  decideExternalSnapshotAction,
+  reconcilePersistedMeta,
+  type PersistedNoteMetaPatch,
+} from './note-detail/noteExternalSync'
 import { NoteDetailTopBarHost } from './note-detail/NoteDetailTopBarHost'
 import { NoteDetailContentArea } from './note-detail/NoteDetailContentArea'
 import { NoteDetailInfoSidebar } from './note-detail/NoteDetailInfoSidebar'
@@ -65,6 +71,8 @@ export type NoteDetailSnapshotV1 = {
   infoSidebarVisible: boolean
 }
 
+export type { PersistedNoteMetaPatch }
+
 export type NoteDetailSessionHandle = {
   isDirty: () => boolean
   isSaving: () => boolean
@@ -74,6 +82,8 @@ export type NoteDetailSessionHandle = {
   save: () => Promise<void>
   discardChanges: () => void
   reload: () => Promise<void>
+  /** 采纳应用内别处（索引页/侧边栏）已落盘的元信息或图标变更，同步基线与版本标记。 */
+  syncPersistedMeta: (patch: PersistedNoteMetaPatch) => void
 }
 
 /** 外部改动冲突：本地未保存改动与外部传入的同一笔记改动并存时，暂存外部版本供三栏对照与选择。 */
@@ -183,7 +193,7 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     facesRef.current = faces
   }, [faces])
 
-  const [editTitle, setEditTitle] = React.useState(init?.editTitle ?? (note.title || ''))
+  const [editTitle, setEditTitle] = React.useState(init?.editTitle ?? (note.title || '未命名'))
   const [editDescription, setEditDescription] = React.useState(init?.editDescription ?? (note.description || ''))
   const [editTags, setEditTags] = React.useState<string[]>(init?.editTags ?? [])
   const [tagInput, setTagInput] = React.useState(init?.tagInput ?? '')
@@ -246,16 +256,12 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
   }), [editDescription, editResources, editTags, editTitle])
 
   const fieldsDirty = React.useMemo(() => !areNoteBaseFieldsEqual(draftFields, baseFields), [baseFields, draftFields])
-  // 外部（索引页信息编辑等）更新笔记元信息时：未处于脏状态则同步到会话编辑字段；脏状态以用户改动优先。
-  const lastSyncedNoteRef = React.useRef({ title: note.title, description: note.description })
-  React.useEffect(() => {
-    const last = lastSyncedNoteRef.current
-    if (last.title === note.title && last.description === note.description) return
-    lastSyncedNoteRef.current = { title: note.title, description: note.description }
-    if (fieldsDirty) return
-    setEditTitle(note.title || '未命名')
-    setEditDescription(note.description || '')
-  }, [fieldsDirty, note.description, note.title])
+  const baseFieldsRef = React.useRef(baseFields)
+  baseFieldsRef.current = baseFields
+  const draftFieldsRef = React.useRef(draftFields)
+  draftFieldsRef.current = draftFields
+  const noteTimesRef = React.useRef(noteTimes)
+  noteTimesRef.current = noteTimes
   const noteTitleForPrompt = React.useMemo(() => {
     const s = String(editTitle || note.title || '').trim()
     return s || '未命名'
@@ -294,7 +300,9 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     setFaceManifests(manifest.faces)
     setNoteIcon(manifest.icon)
     // 设置/图标等元数据写回会刷新笔记版本：同步会话版本标记，后续保存的保险丝才不会误判冲突。
-    setNoteTimes({ createdAtMs: manifest.createdAtMs, updatedAtMs: manifest.updatedAtMs })
+    const nextTimes = { createdAtMs: manifest.createdAtMs, updatedAtMs: manifest.updatedAtMs }
+    noteTimesRef.current = nextTimes
+    setNoteTimes(nextTimes)
     const nextFaces = resolveNoteFaceOrder({ faceOrder: manifest.faceOrder, faces: manifest.faces, globalKindOrder: globalFaceKindOrder })
     setFaces(nextFaces)
     setFace(prev => (nextFaces.includes(prev) ? prev : nextFaces[0] || ''))
@@ -376,11 +384,10 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
 
   const dirty = fieldsDirty || facesDirty
   const lastDirtyRef = React.useRef<boolean | null>(null)
-  React.useEffect(() => {
-    if (lastDirtyRef.current === dirty) return
-    lastDirtyRef.current = dirty
-    onDirtyChange?.({ noteId, dirty })
-  }, [dirty, noteId, onDirtyChange])
+  const dirtyRef = React.useRef(dirty)
+  dirtyRef.current = dirty
+  const loadedRef = React.useRef(loaded)
+  loadedRef.current = loaded
 
   /** 统一读取通道：按笔记包读取清单与各面内容，构建内容存储与已保存基线。 */
   const readNotePackage = React.useCallback(async (packageDir: string): Promise<{
@@ -415,20 +422,19 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     replaceFaceStores(stores, savedContents)
     savedFaceIdsRef.current = new Set(Object.keys(manifest.faces))
     applyNoteManifest(manifest)
-    const nextBase: NoteBaseFields = {
-      title: manifest.title || note.title || '未命名',
-      description: manifest.description || note.description || '',
-      tags: (manifest.tags || []).slice(),
-      resources: manifest.resources || [],
-    }
+    const nextBase = buildLoadedBaseFields(manifest)
+    baseFieldsRef.current = nextBase
+    draftFieldsRef.current = nextBase
     setBaseFields(nextBase)
     setEditTitle(nextBase.title)
     setEditDescription(nextBase.description)
     setEditTags(nextBase.tags.slice())
     setEditResources(nextBase.resources.slice())
-    setNoteTimes({ createdAtMs: manifest.createdAtMs, updatedAtMs: manifest.updatedAtMs })
+    const nextTimes = { createdAtMs: manifest.createdAtMs, updatedAtMs: manifest.updatedAtMs }
+    noteTimesRef.current = nextTimes
+    setNoteTimes(nextTimes)
     setTagInput('')
-  }, [applyNoteManifest, note.description, note.title, replaceFaceStores, savedFaceIdsRef, setBaseFields, setEditDescription, setEditResources, setEditTags, setEditTitle, setNoteTimes, setTagInput])
+  }, [applyNoteManifest, replaceFaceStores, savedFaceIdsRef, setBaseFields, setEditDescription, setEditResources, setEditTags, setEditTitle, setNoteTimes, setTagInput])
 
   /** 只读外部版本：读取清单与各面内容原文，不建立会话内容存储（用于冲突对照与干净刷新）。 */
   const readNotePackageRaw = React.useCallback(async (packageDir: string): Promise<{ manifest: HyperCortexNoteManifestV1; contents: Record<string, string> }> => {
@@ -467,6 +473,7 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
   const captureExternalConflict = React.useCallback(async () => {
     const snapshot = await fetchExternalSnapshot()
     if (!snapshot) return
+    conflictRef.current = snapshot
     setConflict(snapshot)
     setConflictOpen(true)
   }, [fetchExternalSnapshot])
@@ -477,39 +484,59 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     }
   }, [captureExternalConflict])
 
+  /** 采纳暂存外部快照并清空冲突态（用于无未保存改动时自动消解或用户接受外部版本）。 */
+  const adoptExternalSnapshot = React.useCallback((snapshot: NoteConflictState, toastMessage: string) => {
+    conflictRef.current = null
+    setConflict(null)
+    setConflictOpen(false)
+    applyExternalSnapshot(snapshot)
+    void gateway.host.toast(toastMessage)
+  }, [applyExternalSnapshot, gateway.host])
+
+  React.useEffect(() => {
+    if (lastDirtyRef.current !== dirty) {
+      lastDirtyRef.current = dirty
+      onDirtyChange?.({ noteId, dirty })
+    }
+    // 本地未保存改动已全部回退干净且存在较新的暂存外部版本：不再存在冲突，直接就地采纳外部版本。
+    if (!dirty && conflictRef.current) {
+      const pending = conflictRef.current
+      if (pending.manifest.updatedAtMs > noteTimesRef.current.updatedAtMs) {
+        adoptExternalSnapshot(pending, '笔记已被外部更新，已就地刷新')
+      } else {
+        conflictRef.current = null
+        setConflict(null)
+        setConflictOpen(false)
+      }
+    }
+  }, [adoptExternalSnapshot, dirty, noteId, onDirtyChange])
+
   // 外部改动：干净会话就地刷新，脏会话只提示冲突、不覆盖未保存改动。
   const lastExternalSignalRef = React.useRef(externalChangeSignal)
-  const dirtyRef = React.useRef(dirty)
-  React.useEffect(() => {
-    dirtyRef.current = dirty
-  }, [dirty])
-  const loadedRef = React.useRef(loaded)
-  React.useEffect(() => {
-    loadedRef.current = loaded
-  }, [loaded])
-  const noteTimesRef = React.useRef(noteTimes)
-  React.useEffect(() => {
-    noteTimesRef.current = noteTimes
-  }, [noteTimes])
+  const externalFetchSeqRef = React.useRef(0)
 
   React.useEffect(() => {
     if (externalChangeSignal === lastExternalSignalRef.current) return
     lastExternalSignalRef.current = externalChangeSignal
     if (!loadedRef.current || isDraft || !String(note.dir || '').trim()) return
+    const seq = ++externalFetchSeqRef.current
     void (async () => {
       const snapshot = await fetchExternalSnapshot()
-      if (!snapshot) return
-      if (snapshot.manifest.updatedAtMs <= noteTimesRef.current.updatedAtMs) return
-      if (!dirtyRef.current) {
-        applyExternalSnapshot(snapshot)
-        setConflict(null)
-        setConflictOpen(false)
-        void gateway.host.toast('笔记已被外部更新，已就地刷新')
+      if (!snapshot || seq !== externalFetchSeqRef.current) return
+      const action = decideExternalSnapshotAction({
+        dirty: dirtyRef.current,
+        incomingUpdatedAtMs: snapshot.manifest.updatedAtMs,
+        currentUpdatedAtMs: noteTimesRef.current.updatedAtMs,
+      })
+      if (action === 'ignore') return
+      if (action === 'refresh') {
+        adoptExternalSnapshot(snapshot, '笔记已被外部更新，已就地刷新')
         return
       }
+      conflictRef.current = snapshot
       setConflict(snapshot)
     })()
-  }, [externalChangeSignal, applyExternalSnapshot, fetchExternalSnapshot, gateway.host, isDraft, note.dir])
+  }, [externalChangeSignal, adoptExternalSnapshot, fetchExternalSnapshot, isDraft, note.dir])
 
   const loadNoteIfNeeded = React.useCallback(async (options?: { force?: boolean }) => {
     if (!noteId) return
@@ -671,25 +698,66 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
 
   const handleSaveRequest = React.useCallback(async () => {
     if (conflictRef.current) {
+      if (!dirtyRef.current && !isDraft) {
+        adoptExternalSnapshot(conflictRef.current, '笔记已被外部更新，已就地刷新')
+        return
+      }
       setConflictOpen(true)
       return
     }
+    if (!dirtyRef.current && !isDraft) return
     await handleSave()
-  }, [handleSave])
+  }, [adoptExternalSnapshot, handleSave, isDraft])
 
   const handleSaveAllFacesRequest = React.useCallback(async () => {
     if (conflictRef.current) {
+      if (!dirtyRef.current && !isDraft) {
+        adoptExternalSnapshot(conflictRef.current, '笔记已被外部更新，已就地刷新')
+        return
+      }
       setConflictOpen(true)
       return
     }
+    if (!dirtyRef.current && !isDraft) return
     await handleSaveAllFaces()
-  }, [handleSaveAllFaces])
+  }, [adoptExternalSnapshot, handleSaveAllFaces, isDraft])
 
   const handleDiscardRequest = React.useCallback(() => {
+    const pending = conflictRef.current
+    conflictRef.current = null
     setConflict(null)
     setConflictOpen(false)
     handleDiscard()
-  }, [handleDiscard])
+    // 若存在更新的外部版本，放弃本地改动后直接对齐盘上最新版本，避免会话版本滞后。
+    if (pending && pending.manifest.updatedAtMs > noteTimesRef.current.updatedAtMs) {
+      adoptExternalSnapshot(pending, '已放弃本地改动并同步外部更新')
+    }
+  }, [adoptExternalSnapshot, handleDiscard])
+
+  const syncPersistedMeta = React.useCallback((patch: PersistedNoteMetaPatch) => {
+    if (!loadedRef.current || isDraft) return
+    if (patch.title !== undefined || patch.description !== undefined) {
+      const next = reconcilePersistedMeta({
+        base: baseFieldsRef.current,
+        draft: draftFieldsRef.current,
+        patch,
+      })
+      baseFieldsRef.current = next.base
+      draftFieldsRef.current = next.draft
+      setBaseFields(next.base)
+      setEditTitle(next.draft.title)
+      setEditDescription(next.draft.description)
+    }
+    if (patch.hasIcon) {
+      setNoteIcon(patch.icon)
+    }
+    const nextUpdatedAtMs = Number(patch.updatedAtMs)
+    if (Number.isFinite(nextUpdatedAtMs) && nextUpdatedAtMs > noteTimesRef.current.updatedAtMs) {
+      const nextTimes = { createdAtMs: noteTimesRef.current.createdAtMs, updatedAtMs: nextUpdatedAtMs }
+      noteTimesRef.current = nextTimes
+      setNoteTimes(nextTimes)
+    }
+  }, [isDraft])
 
   // 冲突解决：顶部先选其一，点接受才落盘。
   // 采用外部：就地替换为外部版本；保留我的：以外部版本为期望版本强制覆盖，保住本地改动。
@@ -701,19 +769,17 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
         return
       }
       if (choice === 'external') {
-        applyExternalSnapshot(current)
-        setConflict(null)
-        setConflictOpen(false)
-        void gateway.host.toast('已采用外部版本')
+        adoptExternalSnapshot(current, '已采用外部版本')
         return
       }
       const saved = await saveSessionToDisk('all', { expectedVersion: current.manifest.updatedAtMs })
       if (saved) {
+        conflictRef.current = null
         setConflict(null)
         setConflictOpen(false)
       }
     },
-    [applyExternalSnapshot, gateway.host, saveSessionToDisk],
+    [adoptExternalSnapshot, saveSessionToDisk],
   )
 
   const conflictFaceLabel = React.useMemo(() => {
@@ -733,7 +799,8 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     save: async () => { await handleSaveRequest() },
     discardChanges: () => handleDiscardRequest(),
     reload: async () => { await loadNoteIfNeeded({ force: true }) },
-  }), [dirty, handleCycleFace, handleDiscardRequest, handleSaveRequest, handleToggleMode, loadNoteIfNeeded, saving])
+    syncPersistedMeta: patch => syncPersistedMeta(patch),
+  }), [dirty, handleCycleFace, handleDiscardRequest, handleSaveRequest, handleToggleMode, loadNoteIfNeeded, saving, syncPersistedMeta])
 
   const handleAddFace = React.useCallback(async (kind?: string) => {
     const targetKind = String(kind || pendingAddFace || '').trim()
