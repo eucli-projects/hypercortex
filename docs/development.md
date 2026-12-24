@@ -25,8 +25,8 @@ pnpm run face:new            # 生成新笔记面脚手架
 | 命令 | 用途 |
 | --- | --- |
 | `node scripts/run-eucli-actions.mjs --list` | 查看全部可用动作名 |
-| `node scripts/run-eucli-actions.mjs verify-static` | 静态门禁：TS/ESLint/双 Go 模块 Lint/Clippy + 密钥扫描 + 版本一致性 |
-| `node scripts/run-eucli-actions.mjs verify-unit` | 全量单测与属性测试（构建脚本、前端、双 Go 模块、Rust、属性、工具、`localinst`、`ci-route` 与 `dev-preview` 离线自测） |
+| `node scripts/run-eucli-actions.mjs verify-static` | 静态门禁：TS/ESLint/双 Go 模块 Lint/Clippy + 密钥扫描 + 文档一跳门禁 + 版本一致性 |
+| `node scripts/run-eucli-actions.mjs verify-unit` | 全量单测与属性测试（构建脚本、前端、双 Go 模块、Rust、属性、密钥扫描、文档体检、测试数据、`localinst`、`ci-route` 与 `dev-preview` 离线自测） |
 | `node scripts/run-eucli-actions.mjs dev-preview` | 一键拉起本地隔离桌面预览实例（详情见 [.dev-tools/dev-preview/README.md](../.dev-tools/dev-preview/README.md)） |
 | `node scripts/run-eucli-actions.mjs package` | 正式编译并装配 Windows 商店基础成品包（zip） |
 | `node scripts/run-eucli-actions.mjs verify-instances` | 默认路由到云端 CI 执行全量真机自隔离验收（未提交/未推送时拦截并提示） |
@@ -51,7 +51,7 @@ pnpm run face:new            # 生成新笔记面脚手架
 
 仓库通过 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 在 GitHub Actions `windows-latest` 上运行薄外壳云端验证（直接调用 `node scripts/run-eucli-actions.mjs`）：
 
-- **云端自动执行**：`verify-static`（静态检查、密钥扫描、版本校验）→ `verify-unit`（全量单测与属性测试，含 `backend-go` 与 `hyp-cli` 双 Go 模块、`localinst`、`ci-route` 与 `dev-preview` 离线单测）→ `package`（Windows 正式编译、元数据核验与成品 zip 打包）→ `verify-instances-local`（真机自隔离双实例并发、锁/端口冲突、`verify-testdata`、`verify-ui-light`、`verify-ui-property`、`verify-external-sync`、`verify-desktop-silent` 全量验收，避免触发 `ci-route` 防递归守卫）→ 上传 14 天构建产物。
+- **云端自动执行**：`verify-static`（静态检查、密钥扫描、文档一跳门禁、版本校验）→ `verify-unit`（全量单测与属性测试，含 `backend-go` 与 `hyp-cli` 双 Go 模块、`atom-test-doc-check`、`localinst`、`ci-route` 与 `dev-preview` 离线单测）→ `package`（Windows 正式编译、元数据核验与成品 zip 打包）→ `verify-instances-local`（真机自隔离双实例并发、锁/端口冲突、`verify-testdata`、`verify-ui-light`、`verify-ui-property`、`verify-external-sync`、`verify-desktop-silent` 全量验收，避免触发 `ci-route` 防递归守卫）→ 上传 14 天构建产物。同时由独立轻量工作流 [`.github/workflows/doc-check.yml`](../.github/workflows/doc-check.yml) 调用 `eucli-doc-manager` 共享可复用工作流在十余秒内完成严格文档体检（纯 `**/*.md` 文档变更自动跳过重型 `ci.yml`）。
 - **零外部租约依赖**：全部实例验收均由仓内零依赖 [`.dev-tools/common/localinst/`](../.dev-tools/common/README.md) 与应用自身 CLI/Env 参数化（`CLI > Env > launch.local.json > 默认值`）完成，本地与云端行为完全一致。
 
 推荐日常协作流程：
