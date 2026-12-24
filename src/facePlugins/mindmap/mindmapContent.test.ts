@@ -25,7 +25,7 @@ describe('mindmapContent 语义等价与存储脏判定', () => {
       children: [
         {
           children: [],
-          data: { isActive: false, uid: 'u-1', expand: true, text: '分支一' },
+          data: { isActive: false, uid: 'u-1', expand: true, dir: 'right', text: '分支一' },
         },
         {
           data: {
@@ -33,6 +33,7 @@ describe('mindmapContent 语义等价与存储脏判定', () => {
             text: '分支二',
             isActive: false,
             expand: true,
+            dir: 'left',
             generalization: [{ text: '概要', uid: 'g-1', isActive: false }],
           },
           children: [],

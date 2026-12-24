@@ -63,10 +63,11 @@ function canonicalizeGeneralization(value: unknown): unknown {
 
 /**
  * 归一化导图节点以做语义等价比较：
- * 剥离导图引擎在加载/渲染时自动补全的运行态字段（smmVersion、uid、isActive、默认 expand=true），
- * 保留全部业务内容与显式状态（如 expand=false 折叠态、分支方向、样式、概要文本与子节点树）。
+ * 剥离导图引擎与布局插件在加载/渲染时自动补全的运行态字段
+ * （smmVersion、uid、isActive、默认 expand=true、一级节点默认左右分支 dir），
+ * 保留全部业务内容与显式状态（如 expand=false 折叠态、非默认分支方向、样式、概要文本与子节点树）。
  */
-function canonicalizeMindmapNode(node: MindmapNode): Record<string, unknown> {
+function canonicalizeMindmapNode(node: MindmapNode, defaultDir?: 'left' | 'right', isRoot = true): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   const rawData = node.data && typeof node.data === 'object' && !Array.isArray(node.data) ? node.data : {}
   const dataOut: Record<string, unknown> = {}
@@ -75,6 +76,7 @@ function canonicalizeMindmapNode(node: MindmapNode): Record<string, unknown> {
     const value = rawData[key]
     if (value === undefined) continue
     if (key === 'expand' && value === true) continue
+    if (key === 'dir' && defaultDir && value === defaultDir) continue
     if (key === 'generalization') {
       dataOut[key] = canonicalizeGeneralization(value)
       continue
@@ -82,9 +84,13 @@ function canonicalizeMindmapNode(node: MindmapNode): Record<string, unknown> {
     dataOut[key] = canonicalizePlainValue(value)
   }
   out.data = dataOut
-  out.children = Array.isArray(node.children)
-    ? node.children.map(child => (child && typeof child === 'object' ? canonicalizeMindmapNode(child) : canonicalizePlainValue(child)))
-    : []
+  const children = Array.isArray(node.children) ? node.children : []
+  const rightCount = Math.ceil(children.length / 2)
+  out.children = children.map((child, index) => {
+    if (!child || typeof child !== 'object') return canonicalizePlainValue(child)
+    const childDefaultDir = isRoot ? (index < rightCount ? 'right' : 'left') : undefined
+    return canonicalizeMindmapNode(child, childDefaultDir, false)
+  })
 
   for (const key of Object.keys(node).sort()) {
     if (key === 'data' || key === 'children' || key === 'smmVersion' || key.startsWith('_')) continue

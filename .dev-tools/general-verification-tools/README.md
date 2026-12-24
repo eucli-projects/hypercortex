@@ -13,6 +13,7 @@
 | [verify-isolation](verify-isolation/README.md) | 完整自隔离自检器：同机双实例并发隔离、数据目录锁冲突、端口冲突、参数覆盖优先级（`CLI > Env > launch.local.json`）、哨兵主目录零越界与停机清零 | `node verify-isolation/run.mjs` |
 | [verify-ui-light](verify-ui-light/README.md) | 轻量快检档界面验收：`localinst` 隔离会话拉起真实 Go 后台与 Vite，无头 Chromium/Edge 原生 CDP 完成仓库创建与持久化回环 | `node verify-ui-light/run.mjs` |
 | [verify-ui-property](verify-ui-property/README.md) | 界面级随机属性探索：`localinst` 隔离会话拉起真实后台与 Vite，无头 Chromium/Edge 原生 CDP 按确定性伪随机序列执行多步加权交互并逐步校验硬不变量，失败留存最小复现信息 | `node verify-ui-property/run.mjs` |
+| [verify-external-sync](verify-external-sync/README.md) | 外部 CLI 同步防误冲突实机验收：`localinst` 隔离会话编译最新 Go 侧车与 `hyp` CLI，驱动无头 Chromium/Edge 原生 CDP 与真实外部 CLI 端到端验证文本阅读态、导图编辑态就地刷新及真实冲突解决 | `node verify-external-sync/run.mjs` |
 | [verify-desktop-silent](verify-desktop-silent/README.md) | 完整静默实机档验收：临时隔离目录桌面副本、Win32 隐藏窗口硬核验、真机 WebView2 原生 CDP 运行时断言与进程树/端口清零 | `node verify-desktop-silent/run.mjs` |
 | [verify-testdata](verify-testdata/README.md) | 测试数据生成器端到端验收：`localinst` 隔离会话、真实侧车 WebSocket RPC 载荷核验、冻结异常样本反证与 `clean` 安全回收 | `node verify-testdata/run.mjs` |
 
@@ -26,7 +27,7 @@
 | `verify-unit` | `atom-test-build` → `atom-test-unit` → `atom-test-cli` → `atom-test-go` → `atom-test-rust` → `atom-test-property` → `atom-test-secret-scan` → `atom-test-testdata` → `atom-test-localinst` → `atom-test-ci-route` | 构建脚本单测、前端单测、双 Go 模块单测、Rust 单测、属性测试、密钥扫描单测、测试数据生成器单测、自隔离库单测与云端路由自测 |
 | `verify-ui-fast` | `atom-ui-light` → `atom-ui-property` | 轻量快检档界面验收与界面级随机属性探索 |
 | `verify-instances` | `ci-route`（默认路由至云端 CI） | 默认接管/触发云端 CI 全量真机自隔离验收 |
-| `verify-instances-local` | `atom-verify-isolation` → `atom-inst-testdata` → `verify-ui-fast` → `atom-desktop-silent` | 本机兜底与 Windows 云端 CI 实际执行的实机自隔离验收：多实例并发与锁/端口冲突自检、测试数据端到端、两档界面验收与完整静默实机档 |
+| `verify-instances-local` | `atom-verify-isolation` → `atom-inst-testdata` → `verify-ui-fast` → `atom-external-sync` → `atom-desktop-silent` | 本机兜底与 Windows 云端 CI 实际执行的实机自隔离验收：多实例并发与锁/端口冲突自检、测试数据端到端、两档界面验收、外部 CLI 同步防误冲突实机验收与完整静默实机档 |
 | `verify-fast` | `verify-static` → `atom-test-property` → `atom-ui-light` | 静态检查、代码级属性测试与轻量界面验收的快速组合 |
 | `verify-all` | `ci-route`（默认路由至云端 CI） | 默认接管/触发云端 CI 整仓全量验收 |
 | `verify-all-local` | `verify-static` → `verify-unit` → `verify-instances-local` | 本机兜底的顶层全量闭环：静态检查、全部单测与全部实机自隔离验收 |

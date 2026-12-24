@@ -170,8 +170,14 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     if (props.content === lastSentRef.current) return
     const parsed = parseMindmapForRender(props.content)
     lastSentRef.current = props.content
-    pendingSyncBaselineRef.current = propsRef.current.readonly ? null : parsed
     mind.setData(parsed)
+    if (propsRef.current.readonly) {
+      pendingSyncBaselineRef.current = null
+      return
+    }
+    // 取 setData 后引擎/布局插件（如 MindMapLayoutPro 补齐 dir）水合完毕的树作为回声基线。
+    const hydrated = mind.getData?.()
+    pendingSyncBaselineRef.current = (hydrated && typeof hydrated === 'object' ? hydrated : parsed) as MindmapNode
   }, [props.content])
 
   React.useEffect(() => {

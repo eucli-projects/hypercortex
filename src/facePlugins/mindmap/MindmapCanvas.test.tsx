@@ -312,11 +312,11 @@ describe('MindmapCanvas 外部同步与防误脏', () => {
     })
     expect(instance.setData).toHaveBeenCalledTimes(1)
 
-    // 模拟 simple-mind-map 在 setData 后 100ms 发出的水合回声（注入 uid/expand/isActive/smmVersion）。
+    // 模拟 simple-mind-map + MindMapLayoutPro 在 setData 后 100ms 发出的水合回声（注入 uid/expand/isActive/dir/smmVersion）。
     dispatchDataChange(instance, {
       smmVersion: '0.14.0-fix.3',
       data: { text: '外部更新根', uid: 'root-uid', expand: true, isActive: false },
-      children: [{ data: { text: '子项', uid: 'child-uid', expand: true, isActive: false }, children: [] }],
+      children: [{ data: { text: '子项', uid: 'child-uid', expand: true, isActive: false, dir: 'right' }, children: [] }],
     })
 
     expect(onContentChange).not.toHaveBeenCalled()
