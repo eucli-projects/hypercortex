@@ -26,7 +26,7 @@ import { isFavoriteRefActive, type FavoriteFolderView } from './favoritesSidebar
 import { getAssetPreviewDescriptor } from './assetPreview/registry'
 import { SIDEBAR_ROW_HEIGHT } from './sidebarLayout'
 import { useScrollMemory } from './scrollMemory'
-import { favoritesNavTrail } from './favoritesNavigator'
+import { currentFavoritesFolderId, favoritesNavTrail } from './favoritesNavigator'
 import { menuPaperSx } from './pluginUiStyles'
 import { useMenuSubmenu } from './menuSubmenu'
 import { SortableItem, SortableSection, SortableSideScope, type SortableItemRenderArgs } from './SortableDnd'
@@ -133,7 +133,8 @@ export function FavoritesSidebarPanel(props: FavoritesSidebarPanelProps): React.
   const disableTooltips = mode === 'hover'
   const canGoBack = nav.back.length > 0
   const canGoForward = nav.forward.length > 0
-  const currentTitle = doc ? folderTitle(doc, nav.currentFolderId) : '收藏夹'
+  const currentFolderId = currentFavoritesFolderId(nav)
+  const currentTitle = doc ? folderTitle(doc, currentFolderId) : '收藏夹'
   const [pathMenuAnchorEl, setPathMenuAnchorEl] = React.useState<HTMLElement | null>(null)
   const [pathMenuWidth, setPathMenuWidth] = React.useState<number | null>(null)
   const [overflowMenuAnchorEl, setOverflowMenuAnchorEl] = React.useState<HTMLElement | null>(null)
@@ -159,7 +160,7 @@ export function FavoritesSidebarPanel(props: FavoritesSidebarPanelProps): React.
     [closeOverflowMenu, onAddExisting],
   )
   const pathItems = React.useMemo(
-    () => (doc ? favoritesNavTrail(nav).map(id => ({ id, title: folderTitle(doc, id) })) : []),
+    () => (doc ? favoritesNavTrail(nav, doc).map(id => ({ id, title: folderTitle(doc, id) })) : []),
     [doc, nav],
   )
   const assetLookup = folderView.lookup
@@ -186,7 +187,7 @@ export function FavoritesSidebarPanel(props: FavoritesSidebarPanelProps): React.
   // 列表滚动记忆：rAF 节流上报，收藏夹切换/现场可见化时还原（与左侧标签栏共用同一机制）。
   const { scrollRef: listScrollRef, onScroll: handleListScroll } = useScrollMemory({
     scrollTop,
-    restoreKey: nav.currentFolderId,
+    restoreKey: currentFolderId,
     restoreSignal: scrollRestoreSignal,
     onScrollTopChange,
   })
@@ -250,7 +251,7 @@ export function FavoritesSidebarPanel(props: FavoritesSidebarPanelProps): React.
     handleDragCancel,
   } = useFavoritesSidebarDnd({
     refs: visibleRefs,
-    currentFolderId: nav.currentFolderId,
+    currentFolderId,
     doc,
     onReorderRefs,
     onMoveRef,
@@ -530,7 +531,7 @@ export function FavoritesSidebarPanel(props: FavoritesSidebarPanelProps): React.
         }}
       >
         {pathItems.map(item => {
-          const isCurrent = item.id === nav.currentFolderId
+          const isCurrent = item.id === currentFolderId
           return (
             <MenuItem
               key={item.id}

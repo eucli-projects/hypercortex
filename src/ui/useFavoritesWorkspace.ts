@@ -10,6 +10,7 @@ import { startPickedLocalAssetUploadTask } from '../services/localAssetUpload'
 import type { TabKey } from '../tabKey'
 import {
   createFavoritesNav,
+  currentFavoritesFolderId,
   goBackFavoritesNav,
   goForwardFavoritesNav,
   navigateFavoritesNav,
@@ -93,9 +94,10 @@ export function useFavoritesWorkspaceState(opts: {
   }, [favoritesDoc])
 
   // 右侧收藏夹栏当前页的唯一视图：渲染与键盘切换共用同一份组装，避免配方重复。
+  const currentFavoritesId = currentFavoritesFolderId(favoritesNav)
   const favoritesFolderView = React.useMemo(
-    () => buildFavoriteFolderView({ doc: favoritesDoc, folderId: favoritesNav.currentFolderId, assetIndex }),
-    [favoritesDoc, favoritesNav.currentFolderId, assetIndex],
+    () => buildFavoriteFolderView({ doc: favoritesDoc, folderId: currentFavoritesId, assetIndex }),
+    [favoritesDoc, currentFavoritesId, assetIndex],
   )
   const favoritesFolderViewRef = React.useRef(favoritesFolderView)
   React.useEffect(() => {
@@ -269,42 +271,43 @@ export function useFavoritesWorkspaceActions(opts: {
 
   const persistFavoritesNav = React.useCallback(
     (next: HyperCortexFavoritesNavV1) => {
+      favoritesNavRef.current = next
       setFavoritesNav(next)
       if (repoReadyRef.current) void persistRepoStatePatch({ favoritesNav: next }).catch(() => {})
     },
-    [persistRepoStatePatch],
+    [favoritesNavRef, persistRepoStatePatch, repoReadyRef, setFavoritesNav],
   )
 
   const handleFavoritesSidebarNavigate = React.useCallback(
     (folderId: string) => {
-      const next = navigateFavoritesNav(favoritesNavRef.current, folderId)
+      const next = navigateFavoritesNav(favoritesNavRef.current, folderId, favoritesDocRef.current)
       if (next === favoritesNavRef.current) return
       persistFavoritesNav(next)
     },
-    [persistFavoritesNav],
+    [favoritesDocRef, favoritesNavRef, persistFavoritesNav],
   )
 
   const handleFavoritesSidebarBack = React.useCallback(() => {
-    const next = goBackFavoritesNav(favoritesNavRef.current)
+    const next = goBackFavoritesNav(favoritesNavRef.current, favoritesDocRef.current)
     if (next === favoritesNavRef.current) return
     persistFavoritesNav(next)
-  }, [persistFavoritesNav])
+  }, [favoritesDocRef, favoritesNavRef, persistFavoritesNav])
 
   const handleFavoritesSidebarForward = React.useCallback(() => {
-    const next = goForwardFavoritesNav(favoritesNavRef.current)
+    const next = goForwardFavoritesNav(favoritesNavRef.current, favoritesDocRef.current)
     if (next === favoritesNavRef.current) return
     persistFavoritesNav(next)
-  }, [persistFavoritesNav])
+  }, [favoritesDocRef, favoritesNavRef, persistFavoritesNav])
 
-  // 收藏夹文档变化（含实体删除）后调和导航位置：失效层回到根，历史剔除失效条目。
+  // 收藏夹文档变化（含实体删除、移动或引用调整）后调和导航路径与历史：
+  // 失效层回到根，移动过的收藏夹收敛到新真实路径，历史剔除失效条目并合并连续重复项。
   React.useEffect(() => {
     if (!favoritesDoc) return
-    const existing = new Set(Object.keys(favoritesDoc.folders || {}))
     const current = favoritesNavRef.current
-    const next = reconcileFavoritesNav(current, existing)
+    const next = reconcileFavoritesNav(current, favoritesDoc)
     if (next === current) return
     persistFavoritesNav(next)
-  }, [favoritesDoc, persistFavoritesNav])
+  }, [favoritesDoc, favoritesNavRef, persistFavoritesNav])
 
   const handleNavigateFolder = React.useCallback(
     (folderId: string) => {
@@ -362,10 +365,10 @@ export function useFavoritesWorkspaceActions(opts: {
       const base = favoritesDoc
       if (!base) return
       const created = createFolder(base, info.title, info.description)
-      const added = addRef(created.doc, favoritesNavRef.current.currentFolderId, 'folder', created.folder.id)
+      const added = addRef(created.doc, currentFavoritesFolderId(favoritesNavRef.current), 'folder', created.folder.id)
       handleFavoritesDocChange(added?.doc || created.doc)
     },
-    [favoritesDoc, handleFavoritesDocChange],
+    [favoritesDoc, favoritesNavRef, handleFavoritesDocChange],
   )
 
   // 右侧栏「添加已有」：复用索引页同一套挑选弹窗与判定，把选中对象作为引用加入当前浏览的收藏夹。
@@ -373,7 +376,7 @@ export function useFavoritesWorkspaceActions(opts: {
     gateway,
     activeRepoId: repoId,
     doc: favoritesDoc || EMPTY_FAVORITES_DOC,
-    folderId: favoritesNav.currentFolderId,
+    folderId: currentFavoritesFolderId(favoritesNav),
     noteIndex: resolvedNoteIndex,
     onDocChange: handleFavoritesDocChange,
   })
@@ -466,7 +469,7 @@ export function useFavoritesWorkspaceActions(opts: {
         return
       }
 
-      const folderId = String(favoritesNavRef.current?.currentFolderId || '').trim() || 'root'
+      const folderId = currentFavoritesFolderId(favoritesNavRef.current)
       if (!base.folders[folderId]) return
       if (alreadyIn(folderId)) {
         void gateway.host.toast('该条目已收藏到该收藏夹')
