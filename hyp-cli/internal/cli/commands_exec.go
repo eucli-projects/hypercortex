@@ -14,8 +14,8 @@ import (
 // actionHelpOrder 是 exec 帮助中动作的展示顺序：按命令组的业务分类聚合，
 // 与根帮助的命令组顺序一致；未列入的动作按字典序追加在末尾。
 var actionHelpOrder = []string{
-	hypcore.ActionSearchNotes, hypcore.ActionReadNote, hypcore.ActionNoteRelations,
-	hypcore.ActionCreateNote, hypcore.ActionWriteNote, hypcore.ActionPatchFace, "append_note", hypcore.ActionUpdateNoteMetadata,
+	hypcore.ActionSearchNotes, hypcore.ActionReadNote, hypcore.ActionReadNotes, hypcore.ActionNoteRelations,
+	hypcore.ActionCreateNote, hypcore.ActionWriteNote, hypcore.ActionPatchFace, "append_note", hypcore.ActionUpdateNoteMetadata, hypcore.ActionDeleteNote,
 	hypcore.ActionListFaceKinds, "list_faces", hypcore.ActionSaveFaceOrder, hypcore.ActionSaveFaceSettings, hypcore.ActionDeleteFace,
 	hypcore.ActionListVersions, hypcore.ActionReadVersion, "diff_versions", hypcore.ActionPublishVersion,
 	hypcore.ActionSearchAssets, hypcore.ActionListAssets, hypcore.ActionUploadAssets, hypcore.ActionUpdateAssetMetadata,
@@ -26,9 +26,9 @@ var actionHelpOrder = []string{
 
 // actionCategories 是动作名到业务分类的稳定映射：帮助与清单按它聚合展示。
 var actionCategories = map[string]string{
-	hypcore.ActionSearchNotes: "note", hypcore.ActionReadNote: "note", hypcore.ActionNoteRelations: "note",
+	hypcore.ActionSearchNotes: "note", hypcore.ActionReadNote: "note", hypcore.ActionReadNotes: "note", hypcore.ActionNoteRelations: "note",
 	hypcore.ActionCreateNote: "note", hypcore.ActionWriteNote: "note", hypcore.ActionPatchFace: "note",
-	"append_note": "note", hypcore.ActionUpdateNoteMetadata: "note",
+	"append_note": "note", hypcore.ActionUpdateNoteMetadata: "note", hypcore.ActionDeleteNote: "note",
 	hypcore.ActionListFaceKinds: "face", "list_faces": "face", hypcore.ActionSaveFaceOrder: "face",
 	hypcore.ActionSaveFaceSettings: "face", hypcore.ActionDeleteFace: "face",
 	hypcore.ActionListVersions: "version", hypcore.ActionReadVersion: "version",
@@ -43,14 +43,16 @@ var actionCategories = map[string]string{
 
 // actionDescriptions 是动作的一句话说明：直接进入动作清单与单动作帮助。
 var actionDescriptions = map[string]string{
-	hypcore.ActionSearchNotes:          "搜索笔记：关键词、匹配维度、面类型、收藏夹、更新时间范围与分页",
+	hypcore.ActionSearchNotes:          "搜索笔记：关键词、匹配维度、面类型、收藏夹/未归夹、排序、更新时间范围与分页",
 	hypcore.ActionReadNote:             "读取笔记全部面正文，行号跨面连续，支持 offset/limit 续读",
+	hypcore.ActionReadNotes:            "批量读取多篇笔记（noteId 或 dir）或指定收藏夹（可选递归子收藏夹）内的全部笔记正文",
 	hypcore.ActionNoteRelations:        "查看笔记引用关系图：半径、方向，可按 nodes/edges 分段翻页",
 	hypcore.ActionCreateNote:           "新建空笔记（标题、简介、标签、面类型清单）",
 	hypcore.ActionWriteNote:            "整篇写入笔记：一次提交面内容与笔记元数据，未提交的面保持不变",
 	hypcore.ActionPatchFace:            "精确替换某个面里的一段文本，可选替换全部匹配；也支持 edits 批量补丁（原子执行）",
 	"append_note":                      "在指定面正文末尾追加内容（自动补换行），无需整篇覆写",
 	hypcore.ActionUpdateNoteMetadata:   "修改笔记元数据（标题 / 简介 / 标签），只改提交的字段",
+	hypcore.ActionDeleteNote:           "安全软删除笔记入回收站（同步清理索引与收藏夹引用，支持 dryRun 预演与乐观锁）",
 	hypcore.ActionListFaceKinds:        "列出可用面类型及其设置声明（键名、类型、默认值与可选项）",
 	"list_faces":                       "只读列出某篇笔记的全部面（含当前设置，绝不改动版本号）",
 	hypcore.ActionSaveFaceOrder:        "调整面顺序（未列出的面自动补齐到末尾）",
@@ -85,7 +87,11 @@ var actionArgumentTypes = map[string]string{
 	"query":             "string（关键词）",
 	"fields":            "string[]；笔记枚举 title|description|tags|content，附件枚举 name|remark|tags，list_favorites 枚举 title|id|tags|desc|folder-desc",
 	"faceKinds":         "string[]（面类型，见 list_face_kinds）",
-	"folderId":          "string（收藏夹 id；list_favorites 中为起始收藏夹）",
+	"folderId":          "string（收藏夹 id；list_favorites 中为起始收藏夹，read_notes 中与 targets 互斥）",
+	"unfiled":           "boolean（仅筛选未归入任何收藏夹的孤儿笔记，与 folderId 互斥）",
+	"sort":              "string（排序方式，枚举 relevance|updated|updated-desc|updated-asc）",
+	"targets":           "string[]（批量读取目标列表，每项为 noteId 或 dir，与 folderId 互斥）",
+	"recursive":         "boolean（配合 read_notes 的 folderId 使用，是否递归读取子收藏夹，缺省 false）",
 	"depth":             "integer（>= 0；list_favorites 最大展开层级，缺省不限）",
 	"foldersOnly":       "boolean（list_favorites 仅输出收藏夹骨架，不列笔记与附件）",
 	"updatedFromMs":     "number（毫秒时间戳）",
@@ -114,7 +120,8 @@ var actionArgumentTypes = map[string]string{
 	"faceOrder":         "string[]（至少一个 faceId）",
 	"settings":          "object（值为 null 表示删除该设置项）",
 	"mode":              "string（枚举 trash|permanent，缺省 trash）",
-	"confirm":           "boolean（永久删除确认开关）",
+	"confirm":           "boolean（删除确认开关：delete_face 永久删除与 delete_note 实际删除必填）",
+	"dryRun":            "boolean（delete_note 只读预演开关，返回待删除摘要且零真实修改）",
 	"content":           "string（追加的正文内容）",
 	"commitName":        "string（版本提交名）",
 	"versionId":         "string（版本 id）",
@@ -147,6 +154,7 @@ var actionRequiredArguments = map[string][]string{
 	"diff_versions":                    {"from", "to"},
 	hypcore.ActionPublishVersion:       {"dir", "commitName"},
 	hypcore.ActionUpdateNoteMetadata:   {"dir"},
+	hypcore.ActionDeleteNote:           {"dir", "noteId"},
 	hypcore.ActionUploadAssets:         {"files"},
 	hypcore.ActionUpdateAssetMetadata:  {"assetId"},
 	hypcore.ActionCreateFavoriteFolder: {"title"},
@@ -286,6 +294,7 @@ func optionalActionArguments(action string) []string {
 // 但示例仍应展示这条最常用的调用方式。
 var actionExampleExtraArguments = map[string][]string{
 	hypcore.ActionPatchFace: {"oldString", "newString"},
+	hypcore.ActionReadNotes: {"targets"},
 }
 
 // actionExample 生成单个动作的 JSON 调用示例：必填参数给出占位值；
@@ -315,6 +324,8 @@ func placeholderValue(key string) any {
 		return []map[string]any{{"oldString": "旧文本", "newString": "新文本"}}
 	case "files":
 		return []map[string]any{{"path": "C:/path/to/file.png"}}
+	case "targets":
+		return []string{"<noteId1>", "<noteId2>"}
 	case "faceOrder":
 		return []string{"text"}
 	case "settings":

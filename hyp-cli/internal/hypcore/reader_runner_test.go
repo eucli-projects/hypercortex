@@ -738,7 +738,7 @@ func TestExecuteUnsupportedActionFails(t *testing.T) {
 	f := newFixture(t, nil)
 	f.setRepos(twoReposJSON(f.server.URL))
 
-	result := execute(t, f.input(map[string]any{"action": "delete_note"}))
+	result := execute(t, f.input(map[string]any{"action": "nonexistent_action"}))
 
 	requireFailure(t, result, "unsupported action")
 }

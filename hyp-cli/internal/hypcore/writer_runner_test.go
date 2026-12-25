@@ -1161,10 +1161,10 @@ func TestExecuteSurfacesBackendErrors(t *testing.T) {
 
 func TestAllActionsCountMatchesMergedReaderAndWriter(t *testing.T) {
 	actions := AllActions()
-	if len(actions) != 29 {
-		t.Fatalf("expected 29 merged actions (12 read + 17 write), got %d: %v", len(actions), actions)
+	if len(actions) != 31 {
+		t.Fatalf("expected 31 merged actions (13 read + 18 write), got %d: %v", len(actions), actions)
 	}
-	for _, action := range []string{ActionListFaces, ActionDiffVersions, ActionAppendNote} {
+	for _, action := range []string{ActionListFaces, ActionDiffVersions, ActionAppendNote, ActionReadNotes, ActionDeleteNote} {
 		found := false
 		for _, candidate := range actions {
 			if candidate == action {

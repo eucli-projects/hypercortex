@@ -8,64 +8,21 @@ import (
 	"strings"
 )
 
-// runSearchNotes 搜索笔记：关键词、匹配维度、面类型、收藏夹范围、更新时间范围与分页
-// 都是同一个接口的参数；未提供关键词时按更新时间倒序列出笔记。
+// runSearchNotes 搜索笔记：关键词、匹配维度、面类型、收藏夹/未归夹范围、排序、更新时间范围与分页
+// 都是同一个接口的参数；未提供关键词时默认按更新时间倒序列出笔记。
 func runSearchNotes(ctx context.Context, input ExecutionInput) ExecutionOutput {
 	s, err := openSession(input, ActionSearchNotes)
 	if err != nil {
 		return failure("open hyp session", err, ActionSearchNotes, "", nil)
 	}
-	query, err := stringArg(input, "query", false)
+	opts, err := parseSearchNotesOptions(input)
 	if err != nil {
 		return s.fail("parse search_notes request", err, nil)
 	}
-	fields, err := stringListArg(input, "fields")
-	if err != nil {
-		return s.fail("parse search_notes request", err, nil)
-	}
-	faceKinds, err := stringListArg(input, "faceKinds")
-	if err != nil {
-		return s.fail("parse search_notes request", err, nil)
-	}
-	folderID, err := stringArg(input, "folderId", false)
-	if err != nil {
-		return s.fail("parse search_notes request", err, nil)
-	}
-	updatedFrom, err := numberArg(input, "updatedFromMs")
-	if err != nil {
-		return s.fail("parse search_notes request", err, nil)
-	}
-	updatedTo, err := numberArg(input, "updatedToMs")
-	if err != nil {
-		return s.fail("parse search_notes request", err, nil)
-	}
-	limit, err := intArg(input, "limit")
-	if err != nil {
-		return s.fail("parse search_notes request", err, nil)
-	}
-	if _, provided := argumentValue(input, "limit"); provided && limit <= 0 {
-		return s.fail("parse search_notes request", coded(codeInvalidArgument, "argument \"limit\" must be a positive integer"), nil)
-	}
-	offset, err := intArg(input, "offset")
-	if err != nil {
-		return s.fail("parse search_notes request", err, nil)
-	}
-	if _, provided := argumentValue(input, "offset"); provided && offset < 0 {
-		return s.fail("parse search_notes request", coded(codeInvalidArgument, "argument \"offset\" must be zero or a positive integer"), nil)
-	}
-
-	params := map[string]any{}
-	setString(params, "query", query)
-	setStringList(params, "fields", fields)
-	setStringList(params, "faceKinds", faceKinds)
-	setString(params, "folderId", folderID)
-	setNumber(params, "updatedFromMs", updatedFrom)
-	setNumber(params, "updatedToMs", updatedTo)
-	setInt(params, "limit", limit)
-	setInt(params, "offset", offset)
+	params := buildSearchQueryParams(opts, true)
 	raw, err := s.client.call(ctx, "hypercortex.search.query", params)
 	if err != nil {
-		return s.fail("search notes", err, queryMetadata(query))
+		return s.fail("search notes", err, queryMetadata(opts.query))
 	}
 	var result noteSearchResult
 	if err := json.Unmarshal(raw, &result); err != nil {
@@ -74,8 +31,20 @@ func runSearchNotes(ctx context.Context, input ExecutionInput) ExecutionOutput {
 	if result.Items == nil {
 		result.Items = []noteSearchHit{}
 	}
+	if needsSearchCompat(opts, result) {
+		result, err = s.resolveSearchNotesCompat(ctx, opts, result)
+		if err != nil {
+			return s.fail("search notes", err, queryMetadata(opts.query))
+		}
+	}
 
 	facts := []resultFact{intFact("count", len(result.Items)), intFact("total", result.Total)}
+	if opts.unfiled {
+		facts = append(facts, textFact("unfiled", "true"))
+	}
+	if opts.sortMode != "" {
+		facts = append(facts, textFact("sort", opts.sortMode))
+	}
 	// 信息条回显本次实际生效的面类型筛选；未筛选时给可选项清单，二者都是真话。
 	if applied := nonEmptyStrings(result.AppliedFaceKinds); len(applied) > 0 {
 		facts = append(facts, textFact("faceKinds", strings.Join(applied, ",")))
@@ -83,37 +52,45 @@ func runSearchNotes(ctx context.Context, input ExecutionInput) ExecutionOutput {
 		facts = append(facts, textFact("searchableKinds", strings.Join(kinds, ",")))
 	}
 	nextOffset := 0
-	if offset+len(result.Items) < result.Total {
-		nextOffset = offset + len(result.Items)
+	if opts.offset+len(result.Items) < result.Total {
+		nextOffset = opts.offset + len(result.Items)
 		facts = append(facts, intFact("nextOffset", nextOffset))
 	}
 	// metadata 始终回显传入的分页参数，调用方无需自行记忆请求值。
 	metadata := map[string]any{
 		"count":  len(result.Items),
 		"total":  result.Total,
-		"limit":  limit,
-		"offset": offset,
+		"limit":  opts.limit,
+		"offset": opts.offset,
 	}
 	if nextOffset > 0 {
 		metadata["nextOffset"] = nextOffset
 	}
-	if folderID != "" {
-		metadata["folderId"] = folderID
+	if opts.folderID != "" {
+		metadata["folderId"] = opts.folderID
+	}
+	if opts.unfiled {
+		metadata["unfiled"] = true
+	}
+	if opts.sortMode != "" {
+		metadata["sort"] = opts.sortMode
 	}
 	data := map[string]any{
-		"query":      query,
-		"fields":     nonEmptyStrings(fields),
+		"query":      opts.query,
+		"fields":     nonEmptyStrings(opts.fields),
 		"faceKinds":  nonEmptyStrings(result.AppliedFaceKinds),
-		"folderId":   folderID,
+		"folderId":   opts.folderID,
+		"unfiled":    opts.unfiled,
+		"sort":       opts.sortMode,
 		"total":      result.Total,
-		"limit":      limit,
-		"offset":     offset,
+		"limit":      opts.limit,
+		"offset":     opts.offset,
 		"nextOffset": nextOffset,
 		"kinds":      result.Kinds,
 		"items":      result.Items,
 	}
 	metadata["data"] = data
-	return s.succeed(ActionSearchNotes, renderNoteSearch(result, query), facts, metadata)
+	return s.succeed(ActionSearchNotes, renderNoteSearch(result, opts.query, opts.unfiled, opts.sortMode), facts, metadata)
 }
 
 // runReadNote 读取某篇笔记：笔记自身信息与全部面的正文；
@@ -452,14 +429,25 @@ func faceKindNames(kinds []faceKindInfo) []string {
 	return names
 }
 
-func renderNoteSearch(result noteSearchResult, query string) string {
+func renderNoteSearch(result noteSearchResult, query string, unfiled bool, sortMode string) string {
 	var builder strings.Builder
 	builder.WriteString("## 笔记搜索\n\n")
 	if strings.TrimSpace(query) == "" {
-		builder.WriteString("未指定关键词：按更新时间倒序列出笔记。\n\n")
+		if sortMode == "updated-asc" {
+			builder.WriteString("未指定关键词：按更新时间正序列出笔记。\n")
+		} else {
+			builder.WriteString("未指定关键词：按更新时间倒序列出笔记。\n")
+		}
 	} else {
-		builder.WriteString("关键词：" + oneLine(query) + "\n\n")
+		builder.WriteString("关键词：" + oneLine(query) + "\n")
+		if label := searchSortLabel(sortMode); label != "" {
+			builder.WriteString("排序：" + label + "\n")
+		}
 	}
+	if unfiled {
+		builder.WriteString("筛选：仅未归夹笔记（未归入任何收藏夹）\n")
+	}
+	builder.WriteString("\n")
 	if len(result.Items) == 0 {
 		builder.WriteString("未找到匹配的笔记。\n")
 		return builder.String()
@@ -484,6 +472,19 @@ func renderNoteSearch(result noteSearchResult, query string) string {
 		builder.WriteString("\n")
 	}
 	return builder.String()
+}
+
+func searchSortLabel(sortMode string) string {
+	switch sortMode {
+	case "updated":
+		return "按更新时间倒序（最新在前）"
+	case "updated-asc":
+		return "按更新时间正序（最早在前）"
+	case "relevance":
+		return "按相关性"
+	default:
+		return ""
+	}
 }
 
 // noteSection 是续读视图中的一个面段落：正文按行拆分后全局连续编号。

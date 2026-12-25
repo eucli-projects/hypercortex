@@ -44,6 +44,9 @@ func changeKindsForMethod(method string) []string {
 	case "hypercortex.icons.updateAsset":
 		return []string{changeKindAssets}
 
+	case "hypercortex.notes.delete":
+		return []string{changeKindNotes, changeKindFavorites, changeKindTrash}
+
 	case "hypercortex.trash.moveNote",
 		"hypercortex.trash.permanentlyDeleteNoteDir":
 		return []string{changeKindNotes, changeKindTrash}

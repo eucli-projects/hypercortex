@@ -51,6 +51,8 @@ type noteSearchHit struct {
 type noteSearchResult struct {
 	Kinds            []faceKindInfo  `json:"kinds"`
 	AppliedFaceKinds []string        `json:"appliedFaceKinds"`
+	AppliedUnfiled   bool            `json:"appliedUnfiled"`
+	AppliedSort      string          `json:"appliedSort"`
 	Total            int             `json:"total"`
 	Items            []noteSearchHit `json:"items"`
 }

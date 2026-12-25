@@ -36,6 +36,8 @@ func runNoteGroup(ctx context.Context, args []string, ioStreams IO) int {
 		return runNoteUpdateMeta(ctx, rest, ioStreams)
 	case "append":
 		return runNoteAppend(ctx, rest, ioStreams)
+	case "delete", "rm":
+		return runNoteDelete(ctx, rest, ioStreams)
 	default:
 		return runUnknownSubcommand(ioStreams, "note", sub, rest)
 	}
@@ -47,6 +49,8 @@ func runNoteSearch(ctx context.Context, args []string, ioStreams IO) int {
 		{name: "fields", kind: flagRepeatable},
 		{name: "face-kinds", kind: flagRepeatable},
 		{name: "folder-id", kind: flagString},
+		{name: "unfiled", kind: flagBool},
+		{name: "sort", kind: flagString},
 		{name: "updated-from-ms", kind: flagString},
 		{name: "updated-to-ms", kind: flagString},
 		{name: "limit", kind: flagString},
@@ -60,13 +64,21 @@ func runNoteSearch(ctx context.Context, args []string, ioStreams IO) int {
 		printNoteSearchHelp(ioStreams.Stdout)
 		return 0
 	}
+	arguments, err := buildNoteSearchArguments(pf)
+	if err != nil {
+		return writeCLIError(ioStreams, hypcore.ActionSearchNotes, pf.str("repo"), pf.flagBool("json"), err)
+	}
+	return executeAction(ctx, ioStreams, hypcore.ActionSearchNotes, pf, arguments)
+}
+
+func buildNoteSearchArguments(pf *parsedFlags) (map[string]any, error) {
 	arguments := map[string]any{}
 	if pf.has("query") {
 		arguments["query"] = pf.str("query")
 	} else if len(pf.position) == 1 {
 		arguments["query"] = pf.position[0]
 	} else if len(pf.position) > 1 {
-		return writeCLIError(ioStreams, hypcore.ActionSearchNotes, pf.str("repo"), pf.flagBool("json"), fmt.Errorf("unexpected positional argument: %s", pf.position[1]))
+		return nil, fmt.Errorf("unexpected positional argument: %s", pf.position[1])
 	}
 	if pf.has("fields") {
 		arguments["fields"] = splitRepeatableList(pf.list("fields"))
@@ -77,41 +89,65 @@ func runNoteSearch(ctx context.Context, args []string, ioStreams IO) int {
 	if pf.has("folder-id") {
 		arguments["folderId"] = pf.str("folder-id")
 	}
+	if pf.flagBool("unfiled") {
+		if pf.has("folder-id") && strings.TrimSpace(pf.str("folder-id")) != "" {
+			return nil, hypcore.Errorf(hypcore.CodeInvalidArgument, "--unfiled 与 --folder-id 不能同时使用")
+		}
+		arguments["unfiled"] = true
+	}
+	if pf.has("sort") {
+		sortMode, err := hypcore.NormalizeNoteSearchSort(pf.str("sort"))
+		if err != nil {
+			return nil, err
+		}
+		if sortMode != "" {
+			arguments["sort"] = sortMode
+		}
+	}
+	if err := setNoteSearchRangeAndPageArgs(pf, arguments); err != nil {
+		return nil, err
+	}
+	return arguments, nil
+}
+
+func setNoteSearchRangeAndPageArgs(pf *parsedFlags, arguments map[string]any) error {
 	if pf.has("updated-from-ms") {
 		v, err := pf.floatVal("updated-from-ms")
 		if err != nil {
-			return writeCLIError(ioStreams, hypcore.ActionSearchNotes, pf.str("repo"), pf.flagBool("json"), err)
+			return err
 		}
 		arguments["updatedFromMs"] = v
 	}
 	if pf.has("updated-to-ms") {
 		v, err := pf.floatVal("updated-to-ms")
 		if err != nil {
-			return writeCLIError(ioStreams, hypcore.ActionSearchNotes, pf.str("repo"), pf.flagBool("json"), err)
+			return err
 		}
 		arguments["updatedToMs"] = v
 	}
 	if pf.has("limit") {
 		v, err := pf.intVal("limit")
 		if err != nil {
-			return writeCLIError(ioStreams, hypcore.ActionSearchNotes, pf.str("repo"), pf.flagBool("json"), err)
+			return err
 		}
 		arguments["limit"] = v
 	}
 	if pf.has("offset") {
 		v, err := pf.intVal("offset")
 		if err != nil {
-			return writeCLIError(ioStreams, hypcore.ActionSearchNotes, pf.str("repo"), pf.flagBool("json"), err)
+			return err
 		}
 		arguments["offset"] = v
 	}
-	return executeAction(ctx, ioStreams, hypcore.ActionSearchNotes, pf, arguments)
+	return nil
 }
 
 func runNoteRead(ctx context.Context, args []string, ioStreams IO) int {
 	specs := []flagSpec{
-		{name: "dir", kind: flagString},
-		{name: "note-id", kind: flagString},
+		{name: "dir", kind: flagRepeatable},
+		{name: "note-id", kind: flagRepeatable},
+		{name: "folder-id", kind: flagString},
+		{name: "recursive", kind: flagBool},
 		{name: "offset", kind: flagString},
 		{name: "limit", kind: flagString},
 		{name: "raw", kind: flagBool},
@@ -124,31 +160,148 @@ func runNoteRead(ctx context.Context, args []string, ioStreams IO) int {
 		printNoteReadHelp(ioStreams.Stdout)
 		return 0
 	}
-	arguments := map[string]any{}
-	if pf.has("dir") {
-		arguments["dir"] = pf.str("dir")
-	} else if pf.has("note-id") {
-		arguments["noteId"] = pf.str("note-id")
-	} else if len(pf.position) == 1 {
-		arguments["dir"] = pf.position[0]
-	} else if len(pf.position) > 1 {
-		return writeCLIError(ioStreams, hypcore.ActionReadNote, pf.str("repo"), pf.flagBool("json"), fmt.Errorf("unexpected positional argument: %s", pf.position[1]))
+	action, arguments, err := planNoteRead(pf)
+	if err != nil {
+		return writeCLIError(ioStreams, action, pf.str("repo"), pf.flagBool("json"), err)
 	}
+	return executeReadAction(ctx, ioStreams, action, pf, arguments)
+}
+
+// planNoteRead 将 `hyp note read` 的参数无歧义分派到单篇读（read_note）或批量读（read_notes）：
+//   - --folder-id [--recursive]：按收藏夹批量读取；
+//   - 多个位置参数，或重复 / 逗号分隔的 --note-id / --dir：多目标批量读取；
+//   - 单个位置参数：含 `/` 或 `\` 视为 dir，否则视为 noteId；
+//   - 单个 --dir / --note-id：保持既有单篇读取契约（同时提供时以 --dir 为准）。
+func planNoteRead(pf *parsedFlags) (string, map[string]any, error) {
+	hasFolder := pf.has("folder-id")
+	recursive := pf.flagBool("recursive")
+	hasDir := pf.has("dir")
+	hasNoteID := pf.has("note-id")
+	hasPos := len(pf.position) > 0
+
+	if recursive && !hasFolder {
+		return hypcore.ActionReadNotes, nil, hypcore.Errorf(hypcore.CodeInvalidArgument, "--recursive 需要配合 --folder-id 使用")
+	}
+	if hasFolder {
+		return planFolderBatchRead(pf, hasPos, hasDir, hasNoteID, recursive)
+	}
+	if hasPos {
+		return planPositionalNoteRead(pf, hasDir, hasNoteID)
+	}
+	return planFlagNoteRead(pf, hasDir, hasNoteID)
+}
+
+func planFolderBatchRead(pf *parsedFlags, hasPos bool, hasDir bool, hasNoteID bool, recursive bool) (string, map[string]any, error) {
+	if hasPos || hasDir || hasNoteID {
+		return hypcore.ActionReadNotes, nil, hypcore.Errorf(hypcore.CodeInvalidArgument, "--folder-id 不能与位置参数、--dir 或 --note-id 同时使用")
+	}
+	if err := rejectBatchWindowFlags(pf); err != nil {
+		return hypcore.ActionReadNotes, nil, err
+	}
+	folderID := strings.TrimSpace(pf.str("folder-id"))
+	if folderID == "" {
+		return hypcore.ActionReadNotes, nil, hypcore.Errorf(hypcore.CodeInvalidArgument, "--folder-id 不能为空")
+	}
+	arguments := map[string]any{"folderId": folderID}
+	if recursive {
+		arguments["recursive"] = true
+	}
+	return hypcore.ActionReadNotes, arguments, nil
+}
+
+func planPositionalNoteRead(pf *parsedFlags, hasDir bool, hasNoteID bool) (string, map[string]any, error) {
+	if hasDir || hasNoteID {
+		return hypcore.ActionReadNote, nil, hypcore.Errorf(hypcore.CodeInvalidArgument, "不能同时使用位置参数与 --dir / --note-id")
+	}
+	if len(pf.position) == 1 {
+		target, err := hypcore.ParseNoteTarget(pf.position[0])
+		if err != nil {
+			return hypcore.ActionReadNote, nil, err
+		}
+		arguments := map[string]any{}
+		if target.Dir != "" {
+			arguments["dir"] = target.Dir
+		} else {
+			arguments["noteId"] = target.NoteID
+		}
+		if err := attachReadWindowArgs(pf, arguments); err != nil {
+			return hypcore.ActionReadNote, nil, err
+		}
+		return hypcore.ActionReadNote, arguments, nil
+	}
+	if err := rejectBatchWindowFlags(pf); err != nil {
+		return hypcore.ActionReadNotes, nil, err
+	}
+	targets := make([]string, 0, len(pf.position))
+	for _, raw := range pf.position {
+		if _, err := hypcore.ParseNoteTarget(raw); err != nil {
+			return hypcore.ActionReadNotes, nil, err
+		}
+		targets = append(targets, strings.TrimSpace(raw))
+	}
+	return hypcore.ActionReadNotes, map[string]any{"targets": targets}, nil
+}
+
+func planFlagNoteRead(pf *parsedFlags, hasDir bool, hasNoteID bool) (string, map[string]any, error) {
+	if !hasDir && !hasNoteID {
+		return hypcore.ActionReadNote, nil, hypcore.Errorf(hypcore.CodeMissingRequiredArgument, "需要指定要读取的笔记（位置参数、--note-id、--dir 或 --folder-id）")
+	}
+	dirs := splitRepeatableList(pf.list("dir"))
+	noteIDs := splitRepeatableList(pf.list("note-id"))
+	if hasDir && len(dirs) == 0 {
+		return hypcore.ActionReadNote, nil, hypcore.Errorf(hypcore.CodeInvalidArgument, "--dir 不能为空")
+	}
+	if hasNoteID && len(noteIDs) == 0 {
+		return hypcore.ActionReadNote, nil, hypcore.Errorf(hypcore.CodeInvalidArgument, "--note-id 不能为空")
+	}
+	if len(dirs) > 1 || len(noteIDs) > 1 {
+		if hasDir && hasNoteID {
+			return hypcore.ActionReadNotes, nil, hypcore.Errorf(hypcore.CodeInvalidArgument, "批量读取时请勿混用 --dir 与 --note-id；混合目标请直接作为位置参数传入")
+		}
+		if err := rejectBatchWindowFlags(pf); err != nil {
+			return hypcore.ActionReadNotes, nil, err
+		}
+		targets := dirs
+		if len(noteIDs) > 1 {
+			targets = noteIDs
+		}
+		return hypcore.ActionReadNotes, map[string]any{"targets": targets}, nil
+	}
+	arguments := map[string]any{}
+	if len(dirs) == 1 {
+		arguments["dir"] = dirs[0]
+	} else {
+		arguments["noteId"] = noteIDs[0]
+	}
+	if err := attachReadWindowArgs(pf, arguments); err != nil {
+		return hypcore.ActionReadNote, nil, err
+	}
+	return hypcore.ActionReadNote, arguments, nil
+}
+
+func attachReadWindowArgs(pf *parsedFlags, arguments map[string]any) error {
 	if pf.has("offset") {
 		v, err := pf.intVal("offset")
 		if err != nil {
-			return writeCLIError(ioStreams, hypcore.ActionReadNote, pf.str("repo"), pf.flagBool("json"), err)
+			return err
 		}
 		arguments["offset"] = v
 	}
 	if pf.has("limit") {
 		v, err := pf.intVal("limit")
 		if err != nil {
-			return writeCLIError(ioStreams, hypcore.ActionReadNote, pf.str("repo"), pf.flagBool("json"), err)
+			return err
 		}
 		arguments["limit"] = v
 	}
-	return executeReadAction(ctx, ioStreams, hypcore.ActionReadNote, pf, arguments)
+	return nil
+}
+
+func rejectBatchWindowFlags(pf *parsedFlags) error {
+	if pf.has("offset") || pf.has("limit") {
+		return hypcore.Errorf(hypcore.CodeInvalidArgument, "批量读取不支持 --offset / --limit 按行续读；单篇续读请传单个笔记，批量裁剪请使用 --max-output-chars")
+	}
+	return nil
 }
 
 func runNoteRelations(ctx context.Context, args []string, ioStreams IO) int {
@@ -839,14 +992,15 @@ func printNoteHelp(w io.Writer) {
 	writeText(w, `hyp note - 笔记读写与引用关系
 
 子命令:
-  search       搜索笔记（也可不传关键词，按更新时间倒序列出）
-  read         读取笔记正文（按行续读；支持 --raw 纯净正文）
+  search       搜索 / 列出笔记（支持 --unfiled 筛孤儿笔记、--sort 按更新时间排序）
+  read         读取笔记正文（原生支持 noteId / dir、多笔记与 --folder-id 批量读取、--raw）
   relations    查看引用 / 被引用关系（可按 nodes / edges 分段翻页）
   create       新建笔记（可一步写入正文）
   write        整篇写入面内容与元数据（标题可省略，沿用原标题）
   patch-face   精确改字（替换面内一段文本，支持单条或批量补丁）
   update-meta  修改笔记元数据（标题 / 简介 / 标签）
   append       在指定面末尾追加内容（自动补换行）
+  delete       安全软删除笔记入回收站（支持 --dry-run、--expected-version 与 --yes/--confirm）
 
 每个子命令都有专属帮助:
   hyp note <子命令> --help
@@ -860,13 +1014,18 @@ func printNoteSearchHelp(w io.Writer) {
   hyp note search [关键词] [--query/-q 关键词] [选项]
 
 参数:
-  --query, -q <TEXT>         关键词；也可作为唯一位置参数传入。省略时按更新时间倒序列出全部笔记
+  --query, -q <TEXT>         关键词；也可作为唯一位置参数传入。省略时默认按更新时间倒序列出全部笔记
   --fields <f1,f2>           匹配维度，可重复或逗号分隔；可选 title/description/tags/content；缺省匹配全部维度
   --face-kinds <k1,k2>       面类型过滤，可重复或逗号分隔（半角 , 或全角 、 / ，）：
                              带关键词时，限定 content 匹配的面类型；
                              不带关键词（列表模式）时，只列出含有该类型面的笔记。
                              缺省为全部面；非法面类型报 UNKNOWN_FACE_KIND
-  --folder-id <ID>           只在指定收藏夹（含嵌套子收藏夹）的笔记中搜索
+  --folder-id <ID>           只在指定收藏夹（含嵌套子收藏夹）的笔记中搜索（与 --unfiled 互斥）
+  --unfiled                  仅筛选未归入任何收藏夹的孤儿笔记（与 --folder-id 互斥）
+  --sort <MODE>              排序方式：
+                             relevance     相关性优先（缺省：有关键词按相关性，无关键词按更新时间倒序）
+                             updated       按更新时间倒序（最新在前，兼容写法 updated-desc）
+                             updated-asc   按更新时间正序（最早在前）
   --updated-from-ms <MS>     更新时间下限（毫秒时间戳，含）
   --updated-to-ms <MS>       更新时间上限（毫秒时间戳，含）
   --limit <N>                本次返回条数，必须为正整数；缺省由服务端取默认上限
@@ -876,49 +1035,62 @@ func printNoteSearchHelp(w io.Writer) {
 示例:
   hyp note search -q 标题 --fields title,content --limit 20
   hyp note search --face-kinds markdown --offset 20 --limit 20
-  hyp note search --json
+  hyp note search --unfiled --sort updated-asc --limit 50
+  hyp note search -q 架构 --sort updated --json
 
 输出:
-  正文列出命中笔记；[hyp] 信息条含 count/total/nextOffset。
-  --json 时 metadata.data 内含 {items, kinds, total, limit, offset, nextOffset}，可直接程序化消费。
+  正文列出命中笔记；[hyp] 信息条含 count/total/nextOffset（启用时另含 unfiled/sort）。
+  --json 时 data 内含 {items, kinds, unfiled, sort, total, limit, offset, nextOffset}，可直接程序化消费。
   0 条命中是正常成功（exit 0、count=0），不是错误；可按需转向其它关键词或放宽过滤条件。
 `)
 }
 
 func printNoteReadHelp(w io.Writer) {
-	writeText(w, `hyp note read - 读取笔记正文（按行续读）
+	writeText(w, `hyp note read - 读取笔记正文（支持单篇续读与多篇 / 收藏夹批量读取）
 
 用法:
-  hyp note read (--dir <DIR> | --note-id <ID>) [--offset N] [--limit N] [--raw]
+  单篇: hyp note read (<noteId> | <dir> | --note-id <ID> | --dir <DIR>) [--offset N] [--limit N] [--raw]
+  批量: hyp note read <目标1> <目标2>... [--raw] [--json]
+        hyp note read --note-id <ID1,ID2...> [--raw] [--json]
+        hyp note read --dir <DIR1,DIR2...> [--raw] [--json]
+        hyp note read --folder-id <ID> [--recursive] [--raw] [--json]
 
-寻址:
-  --dir <DIR>        笔记目录；也可作为唯一位置参数传入
-  --note-id <ID>     笔记 id；未提供 --dir 时经搜索索引精确解析出目录（找不到报 NOTE_NOT_FOUND）
-  --dir 与 --note-id 至少提供一个；同时提供时以 --dir 为准
+寻址与批量来源:
+  <目标>             位置参数：直接传纯数字或普通 noteId（如 20261206182720610）或完整 dir
+                     （如 Notes/2026-12/20261206182720610）；传多个位置参数即自动进入批量读取
+  --dir <DIR>        笔记目录；可重复或逗号分隔传入多个进入批量读取
+  --note-id <ID>     笔记 id；可重复或逗号分隔传入多个进入批量读取；单篇同时提供 --dir 与 --note-id 时以 --dir 为准
+  --folder-id <ID>   按收藏夹批量读取其直属笔记（与位置参数 / --dir / --note-id 互斥）
+  --recursive        配合 --folder-id 递归读取全部嵌套子收藏夹内的笔记（自动去重与环防护）
 
 参数:
-  --offset <N>       起始行号，1 基，跨面连续；缺省 1。单位：行
-  --limit <N>        本次最多返回的行数，正整数；缺省不限。单位：行
+  --offset <N>       单篇起始行号，1 基，跨面连续；缺省 1。单位：行（仅单篇模式可用）
+  --limit <N>        单篇本次最多返回的行数，正整数；缺省不限。单位：行（仅单篇模式可用）
   --raw              纯文本模式只输出纯净正文行（不含笔记 / 面装饰标题行），便于直接管道拼接；
-                     与 --json 同时使用时仍输出结构化 JSON
+                     批量模式按篇以空行拼接；与 --json 同时使用时仍输出结构化 JSON
 
 乐观锁版本:
   data.version 与 data.updatedAtMs 是同一个版本令牌（笔记最后更新时间，毫秒时间戳），
   两者都可直接作为写命令的 --expected-version。
 
 输出:
-  正文含笔记头部与各面段落（空面显式渲染「（空）」）；[hyp] 信息条含 faces/lines/totalLines/nextOffset。
+  单篇模式：正文含笔记头部与各面段落（空面显式渲染「（空）」）；[hyp] 信息条含 faces/lines/totalLines/nextOffset。
   metadata 始终包含 totalLines 与结构化 faces 清单：
     [{faceId, kind, title, empty, settings, startLine, endLine}]
     （1 基闭区间；空面 empty=true 时固定为 startLine=0, endLine=0，不占正文行）
   本次返回全是空白行时 metadata.blankOnly=true；offset 超出范围时正文明确写出总行数。
-  metadata.data 含纯净正文 rawContent 与完整结构化对象。
-  成功响应中的 nextOffset 严格大于 offset；预算连头部都装不下时报 OUTPUT_BUDGET_TOO_SMALL（附建议最小预算）。
+  批量模式：正文输出带 --- 分隔线的 Markdown 拼接；--json 时 data 为
+    {mode, count, totalLines, truncated, items:[{noteId,dir,title,description,tags,version,updatedAtMs,totalLines,faces,rawContent,content}], rawContent}
+    （收藏夹模式另含 folderId / folderTitle / recursive）。
+  找不到任一条笔记（NOTE_NOT_FOUND）或收藏夹（FOLDER_NOT_FOUND）均快速失败（退出码 5）；
+  预算连头部都装不下时报 OUTPUT_BUDGET_TOO_SMALL（附建议最小预算，退出码 2）。
 
 示例:
-  hyp note read --dir Notes/2026-12/n1 --offset 1 --limit 100
-  hyp note read --note-id n1 --raw | wc -l
-  hyp note read --dir Notes/2026-12/n1 --json
+  hyp note read -r notes 20261206182720610
+  hyp note read -r notes Notes/2026-12/20261206182720610 --offset 1 --limit 100
+  hyp note read -r notes 20261206182720610 20261207112233445 --json
+  hyp note read -r notes --folder-id f_design --recursive --max-output-chars 20000
+  hyp note read -r notes --note-id n1 --raw | wc -l
 `)
 }
 

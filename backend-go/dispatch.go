@@ -184,9 +184,22 @@ func (svc *service) dispatchNotes(method string, params json.RawMessage) (any, e
 	case "hypercortex.notes.create":
 		return svc.createNote(requireScope(params), rawField(params, "input"))
 	case "hypercortex.notes.loadManifest":
-		return svc.loadNoteManifest(requireScope(params), stringField(params, "packageDir"))
+		scope := requireScope(params)
+		dir, err := svc.resolveNotePackageDir(scope, stringField(params, "packageDir"), stringField(params, "noteId"))
+		if err != nil {
+			return nil, err
+		}
+		return svc.loadNoteManifest(scope, dir)
 	case "hypercortex.notes.tryReadManifest":
-		manifest, err := svc.loadNoteManifest(requireScope(params), stringField(params, "packageDir"))
+		scope := requireScope(params)
+		dir, err := svc.resolveNotePackageDir(scope, stringField(params, "packageDir"), stringField(params, "noteId"))
+		if err != nil {
+			if errorCodeOf(err) == codeNoteNotFound {
+				return nil, nil
+			}
+			return nil, err
+		}
+		manifest, err := svc.loadNoteManifest(scope, dir)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				return nil, nil
@@ -196,7 +209,12 @@ func (svc *service) dispatchNotes(method string, params json.RawMessage) (any, e
 		}
 		return manifest, nil
 	case "hypercortex.notes.loadFace":
-		return svc.loadNoteFace(requireScope(params), stringField(params, "packageDir"), stringField(params, "faceId"))
+		scope := requireScope(params)
+		dir, err := svc.resolveNotePackageDir(scope, stringField(params, "packageDir"), stringField(params, "noteId"))
+		if err != nil {
+			return nil, err
+		}
+		return svc.loadNoteFace(scope, dir, stringField(params, "faceId"))
 	case "hypercortex.notes.saveFaces":
 		expectedVersion, err := optionalVersionField(params, "expectedVersion")
 		if err != nil {
@@ -219,6 +237,12 @@ func (svc *service) dispatchNotes(method string, params json.RawMessage) (any, e
 		return svc.saveNoteFaceOrder(requireScope(params), stringField(params, "packageDir"), stringSliceField(params, "faceOrder"), expectedVersion)
 	case "hypercortex.notes.deleteFace":
 		return svc.deleteNoteFace(requireScope(params), stringField(params, "packageDir"), stringField(params, "faceId"), optionalStringField(params, "mode"))
+	case "hypercortex.notes.delete":
+		expectedVersion, err := optionalVersionField(params, "expectedVersion")
+		if err != nil {
+			return nil, err
+		}
+		return svc.deleteNote(requireScope(params), stringField(params, "packageDir"), stringField(params, "noteId"), expectedVersion)
 	case "hypercortex.notes.saveFaceSettings":
 		expectedVersion, err := optionalVersionField(params, "expectedVersion")
 		if err != nil {
@@ -352,6 +376,8 @@ func (svc *service) dispatchSearch(method string, params json.RawMessage) (any, 
 			Fields:        stringSliceField(params, "fields"),
 			FaceKinds:     stringSliceField(params, "faceKinds"),
 			FolderID:      stringField(params, "folderId"),
+			Unfiled:       boolField(params, "unfiled"),
+			Sort:          stringField(params, "sort"),
 			UpdatedFromMs: numberField(params, "updatedFromMs"),
 			UpdatedToMs:   numberField(params, "updatedToMs"),
 			Limit:         intField(params, "limit"),
