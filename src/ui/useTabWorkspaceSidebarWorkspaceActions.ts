@@ -19,6 +19,7 @@ import {
   moveTabToGroupIndex,
   type SidebarItem,
 } from './sidebarModel'
+import type { DetailNavLocation } from './globalNavigation'
 import type { PageId } from './workspacePages'
 
 // 动作段·工作区：共享的侧边栏写入路径（工作区补丁、侧边栏条目应用与更新、拖拽移动与提交）
@@ -41,6 +42,7 @@ export function useTabWorkspaceSidebarWorkspaceActions(opts: {
   flushSidebarScrollTop: () => void
   clearSidebarScrollMemory: (key: string) => void
   navigatePage: (next: PageId, opts?: { recordHistory?: boolean }) => void
+  commitDetailLocation: (loc: DetailNavLocation, opts?: { recordHistory?: boolean }) => void
   pageRef: React.MutableRefObject<PageId>
   setDetailSelectionSource: React.Dispatch<React.SetStateAction<'tabs' | 'favorites'>>
   setActiveNoteId: React.Dispatch<React.SetStateAction<string>>
@@ -87,6 +89,7 @@ export function useTabWorkspaceSidebarWorkspaceActions(opts: {
     flushSidebarScrollTop,
     clearSidebarScrollMemory,
     navigatePage,
+    commitDetailLocation,
     pageRef,
     setDetailSelectionSource,
     setActiveNoteId,
@@ -266,13 +269,16 @@ export function useTabWorkspaceSidebarWorkspaceActions(opts: {
       if (currentPage === 'note-detail' || currentPage === 'asset-detail') {
         if (preferredActiveKey && nextOpenTabKeys.includes(preferredActiveKey)) {
           const targetPage = tabKind(preferredActiveKey) === 'asset' ? 'asset-detail' : 'note-detail'
-          if (currentPage !== targetPage) navigatePage(targetPage, { recordHistory: false })
+          commitDetailLocation(
+            { page: targetPage, tabKey: preferredActiveKey, selectionSource: 'tabs' },
+            { recordHistory: false },
+          )
         } else {
           navigatePage(currentPage === 'note-detail' ? 'home' : 'attachments', { recordHistory: false })
         }
       }
     },
-    [gateway, navigatePage],
+    [commitDetailLocation, gateway, navigatePage],
   )
 
   React.useEffect(() => {

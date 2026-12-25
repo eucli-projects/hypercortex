@@ -1,12 +1,20 @@
 import * as React from 'react'
-import { type HyperCortexIndexV1, type HyperCortexRepoStateV1, type HyperCortexWorkspaceV1, type NoteMeta } from '../core'
+import {
+  type HyperCortexFavoritesNavV1,
+  type HyperCortexIndexV1,
+  type HyperCortexRepoStateV1,
+  type HyperCortexWorkspaceV1,
+  type NoteMeta,
+} from '../core'
 import type { HyperCortexGateway } from '../gateway'
 import { isDraftNoteId } from '../drafts'
 import { addRef, type FavoriteItemRef, type HyperCortexFavoritesDocV1 } from '../favorites'
 import { orderKindsByGlobalOrder } from '../facePreferences'
-import { noteIdFromTabKey, noteTabKey, tabKind, type TabKey } from '../tabKey'
+import { resolveAssetRef } from '../assetLookup'
+import { assetRefKeyFromTabKey, noteIdFromTabKey, noteTabKey, tabKind, type TabKey } from '../tabKey'
 import { assetTabId, type AssetEntry } from '../assetTypes'
 import type { DraftIdentity } from './draftIdentity'
+import type { DetailNavLocation } from './globalNavigation'
 import type { NoteDetailSnapshotV1 } from './NoteDetailSession'
 import { closeTabsInSidebar, deriveSidebarFields, insertTabAsUngrouped, type SidebarItem } from './sidebarModel'
 import { nextFavoriteEntryAfterClose, type FavoriteFolderView } from './favoritesSidebarModel'
@@ -43,10 +51,12 @@ type Params = {
   repoReadyRef: React.MutableRefObject<boolean>
   /** 右侧收藏夹栏当前页视图：关闭从收藏栏打开的内容时据此续接下一条/上一条（只认笔记与附件）。 */
   favoritesFolderViewRef: React.MutableRefObject<FavoriteFolderView>
+  /** 右侧收藏夹导航状态引用：从右侧打开详情时记录当时的收藏夹位置。 */
+  favoritesNavRef: React.MutableRefObject<HyperCortexFavoritesNavV1>
   /** 当前选中是否归属右侧收藏夹栏：决定关闭后是否走收藏夹页续接。 */
   resolvedSelectionSourceRef: React.MutableRefObject<'tabs' | 'favorites'>
   /** 激活右侧收藏夹栏条目的入口：续接打开时选中留在右侧栏。实现定义晚于本模块，经 ref 连接。 */
-  activateFavoritesEntryKeyRef: React.MutableRefObject<(tabKey: string) => boolean>
+  activateFavoritesEntryKeyRef: React.MutableRefObject<(tabKey: string, opts?: { recordHistory?: boolean }) => boolean>
   /** 关闭标签直接执行的入口：实现定义晚于附件会话等消费方，经 ref 连接。 */
   closeTabKeysDirectRef: React.MutableRefObject<(tabKeys: string[]) => void>
   /** 激活已开标签的入口：实现定义晚于装载流程，经 ref 连接。 */
@@ -63,7 +73,8 @@ type Params = {
     patch?: Partial<Pick<HyperCortexWorkspaceV1, 'activeTabKey' | 'title'>>,
   ) => void
   commitActiveWorkspacePatch: (patch: { activeTabKey: string }) => void
-  recordNewNavLocation: (entry: { page: PageId; tabKey?: string }) => void
+  commitDetailLocation: (loc: DetailNavLocation, opts?: { recordHistory?: boolean }) => void
+  rewriteNavNoteId: (oldNoteId: string, newNoteId: string) => void
   navigatePage: (next: PageId, opts?: { recordHistory?: boolean }) => void
   persistRepoStatePatch: (patch: Partial<HyperCortexRepoStateV1>) => Promise<void>
 }
@@ -90,6 +101,7 @@ export function useNoteSessions(params: Params) {
     noteScrollTopByIdRef,
     repoReadyRef,
     favoritesFolderViewRef,
+    favoritesNavRef,
     resolvedSelectionSourceRef,
     activateFavoritesEntryKeyRef,
     closeTabKeysDirectRef,
@@ -103,7 +115,8 @@ export function useNoteSessions(params: Params) {
     setNoteIndex,
     updateSidebarItems,
     commitActiveWorkspacePatch,
-    recordNewNavLocation,
+    commitDetailLocation,
+    rewriteNavNoteId,
     navigatePage,
     persistRepoStatePatch,
   } = params
@@ -198,31 +211,41 @@ export function useNoteSessions(params: Params) {
   )
 
   const handleOpenNote = React.useCallback(
-    (note: NoteMeta, faceId?: string, source: 'tabs' | 'favorites' = 'tabs', opts?: { recordHistory?: boolean }) => {
+    (
+      note: NoteMeta,
+      faceId?: string,
+      source: 'tabs' | 'favorites' = 'tabs',
+      opts?: { recordHistory?: boolean; favoritesFolderId?: string },
+    ) => {
       const nid = draftIdentity.resolveId(String(note?.id || '').trim())
       if (!nid) return
       setDetailSelectionSource(source)
       // 打开笔记统一收浮层：无论从模态页、侧栏、引用还是创建流程进入。
       setOpenModalPage(null)
       const nextKey = noteTabKey(nid)
-      const prevActiveKey = String(activeTabKeyRef.current || '').trim()
-      const recordHistory = opts?.recordHistory !== false
-      if (recordHistory && (pageRef.current === 'note-detail' || pageRef.current === 'asset-detail') && prevActiveKey && prevActiveKey !== nextKey) {
-        recordNewNavLocation({ page: pageRef.current, tabKey: prevActiveKey })
-      }
-      setOpenNoteIds(prev => {
-        return prev.includes(nid) ? prev : [...prev, nid]
-      })
+      setOpenNoteIds(prev => (prev.includes(nid) ? prev : [...prev, nid]))
       setActiveNoteId(nid)
       setActiveTabKey(nextKey)
       // 来源为右侧收藏夹时不改动左侧列表：右侧选中只是切换详情目标，
       // 不应把条目塞进左侧「已打开笔记」；仅持久化当前目标键（草稿键落盘时被过滤）。
       if (source === 'tabs') {
-        updateSidebarItems(prev => (deriveSidebarFields(prev).openTabKeys.includes(nextKey) ? prev : insertTabAsUngrouped(prev, nextKey, prev.length)), { activeTabKey: nextKey })
+        updateSidebarItems(
+          prev => (deriveSidebarFields(prev).openTabKeys.includes(nextKey) ? prev : insertTabAsUngrouped(prev, nextKey, prev.length)),
+          { activeTabKey: nextKey },
+        )
       } else {
         commitActiveWorkspacePatch({ activeTabKey: nextKey })
       }
-      navigatePage('note-detail', { recordHistory })
+      const favoritesFolderId =
+        source === 'favorites'
+          ? String(opts?.favoritesFolderId || '').trim() || favoritesNavRef.current.currentFolderId || 'root'
+          : undefined
+      commitDetailLocation(
+        source === 'favorites'
+          ? { page: 'note-detail', tabKey: nextKey, selectionSource: 'favorites', favoritesFolderId }
+          : { page: 'note-detail', tabKey: nextKey, selectionSource: 'tabs' },
+        { recordHistory: opts?.recordHistory },
+      )
       const targetFace = String(faceId || '').trim()
       if (targetFace) {
         faceSwitchSeqRef.current += 1
@@ -231,7 +254,18 @@ export function useNoteSessions(params: Params) {
         setFaceSwitchRequest({ noteId: nid, faceId: targetFace, seq })
       }
     },
-    [commitActiveWorkspacePatch, draftIdentity, navigatePage, recordNewNavLocation, updateSidebarItems],
+    [
+      commitActiveWorkspacePatch,
+      commitDetailLocation,
+      draftIdentity,
+      favoritesNavRef,
+      setActiveNoteId,
+      setActiveTabKey,
+      setDetailSelectionSource,
+      setOpenModalPage,
+      setOpenNoteIds,
+      updateSidebarItems,
+    ],
   )
 
   const handleCreateNoteInIndex = React.useCallback(
@@ -305,28 +339,51 @@ export function useNoteSessions(params: Params) {
 
       const kind = tabKind(key)
       if (kind === 'note') {
-        const nid = noteIdFromTabKey(key)
+        const rawNid = noteIdFromTabKey(key)
+        const nid = draftIdentity.resolveId(rawNid)
         if (!nid) return false
+        const resolvedKey = noteTabKey(nid)
         setDetailSelectionSource('tabs')
-        setActiveTabKey(key)
+        setOpenModalPage(null)
+        setOpenNoteIds(prev => (prev.includes(nid) ? prev : [...prev, nid]))
+        setActiveTabKey(resolvedKey)
         setActiveNoteId(nid)
-        commitActiveWorkspacePatch({ activeTabKey: key })
-        navigatePage('note-detail', opts)
+        commitActiveWorkspacePatch({ activeTabKey: resolvedKey })
+        commitDetailLocation({ page: 'note-detail', tabKey: resolvedKey, selectionSource: 'tabs' }, opts)
         return true
       }
 
       if (kind === 'asset') {
+        const refKey = assetRefKeyFromTabKey(key)
+        const asset = refKey ? resolveAssetRef(favoritesFolderViewRef.current.lookup, refKey) : undefined
+        if (asset) {
+          const sanitized: AssetEntry = { ...asset, thumbnailUrl: undefined }
+          setOpenAssetTabs(prev => (prev.some(item => assetTabId(item) === key) ? prev : [...prev, sanitized]))
+        }
         setDetailSelectionSource('tabs')
+        setOpenModalPage(null)
         setActiveTabKey(key)
         setActiveNoteId('')
         commitActiveWorkspacePatch({ activeTabKey: key })
-        navigatePage('asset-detail', opts)
+        commitDetailLocation({ page: 'asset-detail', tabKey: key, selectionSource: 'tabs' }, opts)
         return true
       }
 
       return false
     },
-    [commitActiveWorkspacePatch, navigatePage],
+    [
+      commitActiveWorkspacePatch,
+      commitDetailLocation,
+      draftIdentity,
+      favoritesFolderViewRef,
+      openTabKeysRef,
+      setActiveNoteId,
+      setActiveTabKey,
+      setDetailSelectionSource,
+      setOpenAssetTabs,
+      setOpenModalPage,
+      setOpenNoteIds,
+    ],
   )
 
   React.useEffect(() => {
@@ -376,7 +433,7 @@ export function useNoteSessions(params: Params) {
       // （只认笔记与附件；跳过同批被关闭的），接着打开，选中留在右侧栏。
       if (resolvedSelectionSourceRef.current === 'favorites') {
         const nextKey = nextFavoriteEntryAfterClose(favoritesFolderViewRef.current.entries, currentActive, closing)
-        if (nextKey && activateFavoritesEntryKeyRef.current(nextKey)) return
+        if (nextKey && activateFavoritesEntryKeyRef.current(nextKey, { recordHistory: false })) return
       }
 
       // 选中态回到左侧标签栏（右侧栏没有可切换的条目）。
@@ -435,11 +492,13 @@ export function useNoteSessions(params: Params) {
     isNoteSavingById,
     handleDeleteNote,
     handleCloseTabs,
+    openTabKeysRef,
+    favoritesNavRef,
     setDetailSelectionSource,
     setActiveNoteId,
     setActiveTabKey,
     commitActiveWorkspacePatch,
-    navigatePage,
+    commitDetailLocation,
   })
 
   const handleNoteSessionSaved = React.useCallback((payload: {
@@ -453,15 +512,18 @@ export function useNoteSessions(params: Params) {
 
     const didMigrateId = meta.id !== originalId
     if (didMigrateId) {
-      // 草稿转正：只在档案内把标识改指向真实笔记（带上新会话快照）。
-      // 打开的标签列表保留草稿标识，读取时经档案解析自动指向真实笔记，消费方无需搬运。
+      // 草稿转正：只在档案内把标识改指向真实笔记（带上新会话快照），并同步改写全局导航历史中的草稿键。
       draftIdentity.promote(originalId, meta.id, payload.snapshotForNewId)
+      rewriteNavNoteId(originalId, meta.id)
       delete noteSessionHandlesRef.current[originalId]
       if (noteScrollTopByIdRef.current[originalId] != null) {
         noteScrollTopByIdRef.current[meta.id] = noteScrollTopByIdRef.current[originalId]
         delete noteScrollTopByIdRef.current[originalId]
       }
       setCloseTabPrompt(p => (p?.noteId === originalId ? { noteId: meta.id } : p))
+      if (activeTabKeyRef.current === noteTabKey(originalId)) {
+        setActiveTabKey(noteTabKey(meta.id))
+      }
     }
 
     setNoteIndex(prev => {
@@ -478,7 +540,7 @@ export function useNoteSessions(params: Params) {
     bumpRefRelationsEpoch()
 
     if (activeNoteId === originalId) setActiveNoteId(meta.id)
-  }, [activeNoteId, bumpRefRelationsEpoch, draftIdentity, refreshNoteCardInfo, setCloseTabPrompt])
+  }, [activeNoteId, activeTabKeyRef, bumpRefRelationsEpoch, draftIdentity, refreshNoteCardInfo, rewriteNavNoteId, setActiveNoteId, setActiveTabKey, setCloseTabPrompt])
 
   return {
     noteSessionHandlesRef,

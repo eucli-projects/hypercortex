@@ -4,6 +4,7 @@ import type { HyperCortexGateway } from '../gateway'
 import type { AssetEntry } from '../assetTypes'
 import type { TabKey } from '../tabKey'
 import type { SidebarItem } from './sidebarModel'
+import type { DetailNavLocation } from './globalNavigation'
 import type { PageId } from './workspacePages'
 import { useTabWorkspaceSidebarState } from './useTabWorkspaceSidebarState'
 import { useTabWorkspaceSidebarWorkspaceActions } from './useTabWorkspaceSidebarWorkspaceActions'
@@ -33,6 +34,7 @@ export function useTabWorkspaceSidebarActions(opts: {
   flushSidebarScrollTop: () => void
   clearSidebarScrollMemory: (key: string) => void
   navigatePage: (next: PageId, opts?: { recordHistory?: boolean }) => void
+  commitDetailLocation: (loc: DetailNavLocation, opts?: { recordHistory?: boolean }) => void
   pageRef: React.MutableRefObject<PageId>
   setDetailSelectionSource: React.Dispatch<React.SetStateAction<'tabs' | 'favorites'>>
   setActiveNoteId: React.Dispatch<React.SetStateAction<string>>

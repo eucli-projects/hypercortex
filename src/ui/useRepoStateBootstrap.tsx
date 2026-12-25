@@ -120,7 +120,7 @@ export type RepoStateBootstrapInput = {
   gateway: HyperCortexGateway
   favoritesLedger: FavoritesLedger
   activeWorkspaceId: string
-  favoritesNav: HyperCortexFavoritesNavV1
+  favoritesNavRef: React.MutableRefObject<HyperCortexFavoritesNavV1>
   trashAutoDeleteDaysRef: React.MutableRefObject<number>
   trashAutoDeleteDays: number
   /** 工作区现场应用的装载入口：由中心文件持有实现，装载流程经此回调应用工作区。 */
@@ -153,7 +153,6 @@ export type RepoStateBootstrap = {
   sidebarScrollRestoreSignal: number
   favoritesScrollRestoreSignal: number
   activeWorkspaceIdRef: React.MutableRefObject<string>
-  favoritesNavRef: React.MutableRefObject<HyperCortexFavoritesNavV1>
 }
 
 export function useRepoStateBootstrap(opts: RepoStateBootstrapInput): RepoStateBootstrap {
@@ -163,7 +162,7 @@ export function useRepoStateBootstrap(opts: RepoStateBootstrapInput): RepoStateB
     gateway,
     favoritesLedger,
     activeWorkspaceId,
-    favoritesNav,
+    favoritesNavRef,
     trashAutoDeleteDaysRef,
     trashAutoDeleteDays,
     applyWorkspaceSidebarStateRef,
@@ -191,15 +190,11 @@ export function useRepoStateBootstrap(opts: RepoStateBootstrapInput): RepoStateB
   const restoreActiveTabKeyRef = React.useRef<string>('')
   const autoCleanupRanForDaysRef = React.useRef<number | null>(null)
 
-  // 当前激活工作区标识与右侧收藏夹导航的「最新值」引用：常驻回调从 ref 读取当前值。
+  // 当前激活工作区标识的「最新值」引用：常驻回调从 ref 读取当前值。
   const activeWorkspaceIdRef = React.useRef('')
   React.useEffect(() => {
     activeWorkspaceIdRef.current = activeWorkspaceId
   }, [activeWorkspaceId])
-  const favoritesNavRef = React.useRef<HyperCortexFavoritesNavV1>(favoritesNav)
-  React.useEffect(() => {
-    favoritesNavRef.current = favoritesNav
-  }, [favoritesNav])
 
   React.useEffect(() => {
     repoReadyRef.current = repoReady
@@ -259,7 +254,9 @@ export function useRepoStateBootstrap(opts: RepoStateBootstrapInput): RepoStateB
       resetSidebarScrollMemory(normalizedRepoState.sidebarScrollTops)
       resetFavoritesScrollMemory(normalizedRepoState.favoritesScrollTops)
       setCurrentFolderId(String(normalizedRepoState.currentFolderId || '').trim() || 'root')
-      setFavoritesNav(normalizeFavoritesNav(normalizedRepoState.favoritesNav))
+      const nextFavoritesNav = normalizeFavoritesNav(normalizedRepoState.favoritesNav)
+      favoritesNavRef.current = nextFavoritesNav
+      setFavoritesNav(nextFavoritesNav)
       const activeKey = typeof normalizedRepoState.activeTabKey === 'string' ? normalizedRepoState.activeTabKey.trim() : ''
       restoreActiveTabKeyRef.current = activeKey
 
@@ -406,7 +403,6 @@ export function useRepoStateBootstrap(opts: RepoStateBootstrapInput): RepoStateB
     sidebarScrollRestoreSignal,
     favoritesScrollRestoreSignal,
     activeWorkspaceIdRef,
-    favoritesNavRef,
   }
 }
 

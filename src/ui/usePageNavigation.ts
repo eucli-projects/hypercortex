@@ -1,28 +1,36 @@
 import * as React from 'react'
 import type { HyperCortexGateway } from '../gateway'
 import { isModalCapablePageId, visiblePageId, type PageDisplayMode, type PageDisplayModesV1 } from '../pageDisplay'
-import { noteIdFromTabKey, tabKind, type TabKey } from '../tabKey'
+import {
+  createGlobalNavHistory,
+  isDetailPageId,
+  navigateGlobalNav,
+  reconcileGlobalNavHistory,
+  rewriteGlobalNavNoteId,
+  stepGlobalNavHistory,
+  type DetailNavLocation,
+  type GlobalNavAvailability,
+  type GlobalNavHistoryState,
+  type GlobalNavLocation,
+} from './globalNavigation'
 import type { PageId } from './workspacePages'
 
-// 页面切页与前进后退历史：当前页与浮层页的唯一事实源，维护来处/未来两条历史栈，
-// 提供切页、导航记录写入与校验应用、前进后退、浮层开合与回收站页入口。
-// 现场负责提供详情标签键、打开标签集合与工作区补丁的读写端口，模块负责页面位置状态与历史行为。
+// 页面切页与全局前进/后退历史：以 GlobalNavHistoryState 作为唯一事实源，
+// 统一管理当前页/详情位置、来路与未来历史栈、模态浮层开合与前进后退步进。
+// 历史可达性判定与目标恢复动作通过显式 navRuntimeRef 端口接入，避免与详情/收藏夹模块循环耦合。
 
-// 全局页面历史中的一个精确位置：普通页面只需要 page；详情页必须同时保留当时的 tabKey。
-type NavHistoryEntry = {
-  page: PageId
-  tabKey?: string
+export type GlobalNavApplyResult =
+  | { ok: false }
+  | { ok: true; appliedLocation?: GlobalNavLocation }
+
+export type GlobalNavRuntime = {
+  getAvailability: () => GlobalNavAvailability
+  applyLocation: (target: GlobalNavLocation) => GlobalNavApplyResult
 }
 
 export function usePageNavigation(opts: {
   gateway: HyperCortexGateway
   pageDisplayModesRef: React.MutableRefObject<PageDisplayModesV1>
-  activeTabKeyRef: React.MutableRefObject<TabKey>
-  openTabKeysRef: React.MutableRefObject<TabKey[]>
-  setDetailSelectionSource: React.Dispatch<React.SetStateAction<'tabs' | 'favorites'>>
-  setActiveTabKey: React.Dispatch<React.SetStateAction<TabKey>>
-  setActiveNoteId: React.Dispatch<React.SetStateAction<string>>
-  commitActiveWorkspacePatchRef: React.MutableRefObject<(patch: { activeTabKey: string }) => void>
 }): {
   page: PageId
   pageRef: React.MutableRefObject<PageId>
@@ -30,12 +38,11 @@ export function usePageNavigation(opts: {
   openModalPage: PageId | null
   openModalPageRef: React.MutableRefObject<PageId | null>
   setOpenModalPage: React.Dispatch<React.SetStateAction<PageId | null>>
-  navStackSizes: { back: number; forward: number }
-  navHistoryRef: React.MutableRefObject<NavHistoryEntry[]>
-  fwdNavHistoryRef: React.MutableRefObject<NavHistoryEntry[]>
-  syncNavStackCounts: () => void
+  navHistoryState: GlobalNavHistoryState
+  navRuntimeRef: React.MutableRefObject<GlobalNavRuntime | null>
   navigatePage: (next: PageId, opts?: { recordHistory?: boolean }) => void
-  recordNewNavLocation: (entry: NavHistoryEntry) => void
+  commitDetailLocation: (loc: DetailNavLocation, opts?: { recordHistory?: boolean }) => void
+  rewriteNavNoteId: (oldNoteId: string, newNoteId: string) => void
   goBackPage: () => Promise<void>
   goForwardPage: () => Promise<void>
   handleShortcutOpenPage: (targetId: PageId) => void
@@ -43,76 +50,77 @@ export function usePageNavigation(opts: {
   handleOpenTrashPage: () => void
   handleOpenRepoTrashPage: () => void
 } {
-  const {
-    gateway,
-    pageDisplayModesRef,
-    activeTabKeyRef,
-    openTabKeysRef,
-    setDetailSelectionSource,
-    setActiveTabKey,
-    setActiveNoteId,
-    commitActiveWorkspacePatchRef,
-  } = opts
+  const { gateway, pageDisplayModesRef } = opts
 
-  const [page, setPageState] = React.useState<PageId>('home')
-  const pageRef = React.useRef<PageId>('home')
-  React.useEffect(() => {
-    pageRef.current = page
-  }, [page])
+  const [navHistoryState, setNavHistoryState] = React.useState<GlobalNavHistoryState>(() => createGlobalNavHistory())
+  const navHistoryStateRef = React.useRef<GlobalNavHistoryState>(navHistoryState)
+  const page: PageId = navHistoryState.current.page
+  const pageRef = React.useRef<PageId>(page)
 
-  const navHistoryRef = React.useRef<NavHistoryEntry[]>([])
-  const fwdNavHistoryRef = React.useRef<NavHistoryEntry[]>([])
+  const setNavHistorySynced = React.useCallback((next: GlobalNavHistoryState) => {
+    navHistoryStateRef.current = next
+    pageRef.current = next.current.page
+    setNavHistoryState(next)
+  }, [])
 
-  const [openModalPage, setOpenModalPage] = React.useState<PageId | null>(null)
-  const visiblePage = visiblePageId(page, openModalPage)
+  const [openModalPage, setOpenModalPageState] = React.useState<PageId | null>(null)
   const openModalPageRef = React.useRef<PageId | null>(null)
-  React.useEffect(() => {
-    openModalPageRef.current = openModalPage
-  }, [openModalPage])
-
-  const resolvePageDisplayMode = React.useCallback((id: PageId): PageDisplayMode => {
-    if (!isModalCapablePageId(id)) return 'page'
-    return pageDisplayModesRef.current[id] ?? 'page'
+  const setOpenModalPage: React.Dispatch<React.SetStateAction<PageId | null>> = React.useCallback(action => {
+    const next = typeof action === 'function' ? action(openModalPageRef.current) : action
+    openModalPageRef.current = next
+    setOpenModalPageState(next)
   }, [])
 
-  const [navStackSizes, setNavStackSizes] = React.useState({ back: 0, forward: 0 })
+  const visiblePage = visiblePageId(page, openModalPage)
+  const navRuntimeRef = React.useRef<GlobalNavRuntime | null>(null)
 
-  const syncNavStackCounts = React.useCallback(() => {
-    setNavStackSizes({ back: navHistoryRef.current.length, forward: fwdNavHistoryRef.current.length })
-  }, [])
-
-  // 所有新导航（切页/开标签）的唯一入口：截断“未来”，记录“来处”。
-  const recordNewNavLocation = React.useCallback(
-    (entry: NavHistoryEntry) => {
-      fwdNavHistoryRef.current = []
-      const stack = navHistoryRef.current
-      const last = stack.length ? stack[stack.length - 1] : null
-      const duplicate = !!last && last.page === entry.page && last.tabKey === entry.tabKey
-      if (!duplicate) {
-        stack.push(entry)
-        if (stack.length > 128) stack.splice(0, stack.length - 128)
-      }
-      syncNavStackCounts()
+  const resolvePageDisplayMode = React.useCallback(
+    (id: PageId): PageDisplayMode => {
+      if (!isModalCapablePageId(id)) return 'page'
+      return pageDisplayModesRef.current[id] ?? 'page'
     },
-    [syncNavStackCounts],
+    [pageDisplayModesRef],
+  )
+
+  // 所有新导航（切普通页/切详情/更新归属）的唯一写入入口：先按最新实况调和再状态转移。
+  const commitLocation = React.useCallback(
+    (loc: GlobalNavLocation, navOpts?: { recordHistory?: boolean }) => {
+      const runtime = navRuntimeRef.current
+      const base = runtime
+        ? reconcileGlobalNavHistory(navHistoryStateRef.current, runtime.getAvailability())
+        : navHistoryStateRef.current
+      const next = navigateGlobalNav(base, loc, navOpts)
+      if (next !== navHistoryStateRef.current) setNavHistorySynced(next)
+    },
+    [setNavHistorySynced],
   )
 
   const navigatePage = React.useCallback(
-    (next: PageId, opts?: { recordHistory?: boolean }) => {
+    (next: PageId, navOpts?: { recordHistory?: boolean }) => {
       // 模态窗页面的“到达”是浮层：不进页面家族，前进/后退与亮灯天然与它无关。
       if (resolvePageDisplayMode(next) === 'modal') {
         setOpenModalPage(next)
         return
       }
-      if (next !== pageRef.current && opts?.recordHistory !== false) {
-        const currentPage = pageRef.current
-        const currentTabKey =
-          currentPage === 'note-detail' || currentPage === 'asset-detail' ? String(activeTabKeyRef.current || '').trim() : ''
-        recordNewNavLocation(currentTabKey ? { page: currentPage, tabKey: currentTabKey } : { page: currentPage })
-      }
-      setPageState(next)
+      if (isDetailPageId(next)) return
+      commitLocation({ page: next }, navOpts)
     },
-    [recordNewNavLocation, resolvePageDisplayMode],
+    [commitLocation, resolvePageDisplayMode, setOpenModalPage],
+  )
+
+  const commitDetailLocation = React.useCallback(
+    (loc: DetailNavLocation, navOpts?: { recordHistory?: boolean }) => {
+      commitLocation(loc, navOpts)
+    },
+    [commitLocation],
+  )
+
+  const rewriteNavNoteId = React.useCallback(
+    (oldNoteId: string, newNoteId: string) => {
+      const next = rewriteGlobalNavNoteId(navHistoryStateRef.current, oldNoteId, newNoteId)
+      if (next !== navHistoryStateRef.current) setNavHistorySynced(next)
+    },
+    [setNavHistorySynced],
   )
 
   // 快捷键打开页面的统一动作：模态窗=同名关层/异名替换，独立页=切页（先收浮层）。
@@ -125,85 +133,40 @@ export function usePageNavigation(opts: {
       setOpenModalPage(null)
       navigatePage(targetId)
     },
-    [navigatePage, resolvePageDisplayMode],
+    [navigatePage, resolvePageDisplayMode, setOpenModalPage],
   )
 
-  // 把当前位置转换成一条可回溯的导航记录。
-  const captureCurrentNavEntry = React.useCallback((): NavHistoryEntry => {
-    const page = pageRef.current
-    const cur = String(activeTabKeyRef.current || '').trim()
-    if ((page === 'note-detail' || page === 'asset-detail') && cur) return { page, tabKey: cur }
-    return { page }
-  }, [])
+  const stepDirection = React.useCallback(
+    async (direction: 'back' | 'forward') => {
+      const runtime = navRuntimeRef.current
+      if (!runtime) return
+      const availability = runtime.getAvailability()
+      let cursor = navHistoryStateRef.current
 
-  // 校验并应用一条导航记录；失败返回 false 且不产生任何状态副作用。
-  const tryApplyNavEntry = React.useCallback(
-    (entry: NavHistoryEntry): boolean => {
-      if (entry.tabKey) {
-        const key = String(entry.tabKey || '').trim()
-        if (!key || !openTabKeysRef.current.includes(key)) return false
-        const currentKey = String(activeTabKeyRef.current || '').trim()
-        if (key === currentKey && entry.page === pageRef.current) return false
-        const kind = tabKind(key)
-        if (kind !== 'note' && kind !== 'asset') return false
-        const targetPage = kind === 'note' ? 'note-detail' : 'asset-detail'
-        if (entry.page !== targetPage) return false
-        setDetailSelectionSource('tabs')
-        setActiveTabKey(key as any)
-        commitActiveWorkspacePatchRef.current({ activeTabKey: key })
-        if (kind === 'note') {
-          const noteId = noteIdFromTabKey(key)
-          if (!noteId) return false
-          setActiveNoteId(noteId)
-          navigatePage(targetPage, { recordHistory: false })
-        } else {
-          setActiveNoteId('')
-          navigatePage(targetPage, { recordHistory: false })
+      while (true) {
+        const stepped = stepGlobalNavHistory(cursor, direction, availability)
+        cursor = stepped.state
+        if (!stepped.target) {
+          setNavHistorySynced(cursor)
+          await gateway.host.toast(direction === 'back' ? '没有上一页了' : '没有下一页了')
+          return
         }
-        return true
+        const applied = runtime.applyLocation(stepped.target)
+        if (!applied.ok) continue
+        const finalState = applied.appliedLocation
+          ? navigateGlobalNav(cursor, applied.appliedLocation, { recordHistory: false })
+          : cursor
+        setNavHistorySynced(finalState)
+        return
       }
-
-      const target = entry.page
-      if (!target || target === pageRef.current) return false
-      if (target === 'note-detail' || target === 'asset-detail') {
-        // 详情页没有精确标签就不能安全恢复，禁止从当前打开集合中猜一条笔记。
-        return false
-      }
-
-      navigatePage(target, { recordHistory: false })
-      return true
     },
-    [commitActiveWorkspacePatchRef, navigatePage],
+    [gateway, setNavHistorySynced],
   )
 
-  const goBackPage = React.useCallback(async () => {
-    const capture = captureCurrentNavEntry()
-    while (navHistoryRef.current.length) {
-      const entry = navHistoryRef.current.pop()!
-      if (!tryApplyNavEntry(entry)) continue
-      fwdNavHistoryRef.current.push(capture)
-      if (fwdNavHistoryRef.current.length > 128) fwdNavHistoryRef.current.splice(0, fwdNavHistoryRef.current.length - 128)
-      syncNavStackCounts()
-      return
-    }
-    await gateway.host.toast('没有上一页了')
-  }, [captureCurrentNavEntry, tryApplyNavEntry, syncNavStackCounts, gateway])
+  const goBackPage = React.useCallback(() => stepDirection('back'), [stepDirection])
+  const goForwardPage = React.useCallback(() => stepDirection('forward'), [stepDirection])
 
-  const goForwardPage = React.useCallback(async () => {
-    const capture = captureCurrentNavEntry()
-    while (fwdNavHistoryRef.current.length) {
-      const entry = fwdNavHistoryRef.current.pop()!
-      if (!tryApplyNavEntry(entry)) continue
-      navHistoryRef.current.push(capture)
-      if (navHistoryRef.current.length > 128) navHistoryRef.current.splice(0, navHistoryRef.current.length - 128)
-      syncNavStackCounts()
-      return
-    }
-    await gateway.host.toast('没有下一页了')
-  }, [captureCurrentNavEntry, tryApplyNavEntry, syncNavStackCounts, gateway])
-
-  const closeModalOverlay = React.useCallback(() => setOpenModalPage(null), [])
-
+  const closeModalOverlay = React.useCallback(() => setOpenModalPage(null), [setOpenModalPage])
   const handleOpenTrashPage = React.useCallback(() => navigatePage('trash'), [navigatePage])
   const handleOpenRepoTrashPage = React.useCallback(() => navigatePage('repo-trash'), [navigatePage])
 
@@ -214,12 +177,11 @@ export function usePageNavigation(opts: {
     openModalPage,
     openModalPageRef,
     setOpenModalPage,
-    navStackSizes,
-    navHistoryRef,
-    fwdNavHistoryRef,
-    syncNavStackCounts,
+    navHistoryState,
+    navRuntimeRef,
     navigatePage,
-    recordNewNavLocation,
+    commitDetailLocation,
+    rewriteNavNoteId,
     goBackPage,
     goForwardPage,
     handleShortcutOpenPage,

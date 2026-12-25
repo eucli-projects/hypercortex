@@ -1,9 +1,11 @@
 import * as React from 'react'
 import {
+  type HyperCortexFavoritesNavV1,
   type HyperCortexWorkspaceV1,
 } from '../core'
 import { sortNotesByUpdatedAtDesc } from '../noteCatalog'
 import { carryDraftNoteRefs } from '../favorites'
+import { createFavoritesNav } from './favoritesNavigator'
 import { useNoteScrollMemory } from './noteScrollMemory'
 import { type SidebarItem } from './sidebarModel'
 import { useTabWorkspaceSidebarState } from './useTabWorkspaceSidebar'
@@ -65,14 +67,23 @@ export function useRepoWorkspaceState(props: { repoId: string; visible: boolean 
   const [shortcutHintsOpen, setShortcutHintsOpen] = React.useState(false)
 
   // ---- 详情页（tab 常驻 Session）
-  const [activeNoteId, setActiveNoteId] = React.useState<string>('')
+  const [activeNoteId, setActiveNoteIdState] = React.useState<string>('')
   const activeNoteIdRef = React.useRef<string>('')
-  React.useEffect(() => {
-    activeNoteIdRef.current = activeNoteId
-  }, [activeNoteId])
+  const setActiveNoteId: React.Dispatch<React.SetStateAction<string>> = React.useCallback(action => {
+    const next = typeof action === 'function' ? action(activeNoteIdRef.current) : action
+    activeNoteIdRef.current = next
+    setActiveNoteIdState(next)
+  }, [])
 
   // 详情选中来源：全局同一时刻只有一个选中态，决定高亮落在左侧标签栏还是右侧收藏夹栏。
-  const [detailSelectionSource, setDetailSelectionSource] = React.useState<'tabs' | 'favorites'>('tabs')
+  const [detailSelectionSource, setDetailSelectionSourceState] = React.useState<'tabs' | 'favorites'>('tabs')
+  const detailSelectionSourceRef = React.useRef<'tabs' | 'favorites'>('tabs')
+  const setDetailSelectionSource: React.Dispatch<React.SetStateAction<'tabs' | 'favorites'>> = React.useCallback(action => {
+    const next = typeof action === 'function' ? action(detailSelectionSourceRef.current) : action
+    detailSelectionSourceRef.current = next
+    setDetailSelectionSourceState(next)
+  }, [])
+  const favoritesNavRef = React.useRef<HyperCortexFavoritesNavV1>(createFavoritesNav())
   const [activeTabScrollSignal, setActiveTabScrollSignal] = React.useState(0)
   // 右侧收藏夹栏的激活条目滚动信号：键盘切换后把当前条目滚入视野。
   const [favoritesActiveScrollSignal, setFavoritesActiveScrollSignal] = React.useState(0)
@@ -136,12 +147,11 @@ export function useRepoWorkspaceState(props: { repoId: string; visible: boolean 
     openModalPage,
     openModalPageRef,
     setOpenModalPage,
-    navStackSizes,
-    navHistoryRef,
-    fwdNavHistoryRef,
-    syncNavStackCounts,
+    navHistoryState,
+    navRuntimeRef,
     navigatePage,
-    recordNewNavLocation,
+    commitDetailLocation,
+    rewriteNavNoteId,
     goBackPage,
     goForwardPage,
     handleShortcutOpenPage,
@@ -151,12 +161,6 @@ export function useRepoWorkspaceState(props: { repoId: string; visible: boolean 
   } = usePageNavigation({
     gateway,
     pageDisplayModesRef,
-    activeTabKeyRef,
-    openTabKeysRef,
-    setDetailSelectionSource,
-    setActiveTabKey,
-    setActiveNoteId,
-    commitActiveWorkspacePatchRef,
   })
 
   const { mainScrollElRef, noteScrollTopByIdRef } = useNoteScrollMemory({ visible, page, activeNoteId, pageRef, activeNoteIdRef })
@@ -167,7 +171,7 @@ export function useRepoWorkspaceState(props: { repoId: string; visible: boolean 
   // 装载流程应用工作区现场的入口：应用函数定义晚于装载钩子，经 ref 连接。
   const applyWorkspaceSidebarStateRef = React.useRef<(workspace: HyperCortexWorkspaceV1) => void>(() => {})
   // 右侧收藏夹栏条目的激活入口（与左侧标签栏并列）：键盘切换据此落到右侧列表。
-  const activateFavoritesEntryKeyRef = React.useRef<(tabKey: string) => boolean>(() => false)
+  const activateFavoritesEntryKeyRef = React.useRef<(tabKey: string, opts?: { recordHistory?: boolean }) => boolean>(() => false)
 
   // 侧边栏条目更新函数定义晚于附件会话模块，经 ref 连接。
   const updateSidebarItemsRef = React.useRef<
@@ -180,6 +184,7 @@ export function useRepoWorkspaceState(props: { repoId: string; visible: boolean 
   // ---- 附件索引、附件会话与附件实体操作：状态与操作收敛到独立模块，导航与工作区能力经显式入参连接。
   const {
     assetPoolIndex,
+    assetPoolIndexRef,
     setAssetPoolIndex,
     openAssetTabs,
     setOpenAssetTabs,
@@ -196,13 +201,12 @@ export function useRepoWorkspaceState(props: { repoId: string; visible: boolean 
     visible,
     gateway,
     openTabKeys,
-    activeTabKeyRef,
-    pageRef,
+    favoritesNavRef,
     setDetailSelectionSource,
+    setOpenModalPage,
     setActiveTabKey,
     setActiveNoteId,
-    recordNewNavLocation,
-    navigatePage,
+    commitDetailLocation,
     commitActiveWorkspacePatchRef,
     updateSidebarItemsRef,
     closeTabKeysDirectRef,
@@ -233,8 +237,9 @@ export function useRepoWorkspaceState(props: { repoId: string; visible: boolean 
   } = useFavoritesWorkspaceState({
     gateway,
     assetIndex: assetPoolIndex?.assets,
-    activeTabKey,
     detailSelectionSource,
+    detailSelectionSourceRef,
+    favoritesNavRef,
     favoritesSidebarMode,
     favoritesSidebarCollapsed,
     favoritesSidebarWidth,
@@ -260,14 +265,13 @@ export function useRepoWorkspaceState(props: { repoId: string; visible: boolean 
     sidebarScrollRestoreSignal,
     favoritesScrollRestoreSignal,
     activeWorkspaceIdRef,
-    favoritesNavRef,
   } = useRepoStateBootstrap({
     repoId,
     visible,
     gateway,
     favoritesLedger,
     activeWorkspaceId,
-    favoritesNav,
+    favoritesNavRef,
     trashAutoDeleteDaysRef,
     trashAutoDeleteDays,
     applyWorkspaceSidebarStateRef,
@@ -281,7 +285,7 @@ export function useRepoWorkspaceState(props: { repoId: string; visible: boolean 
   })
 
   // ---- 全部笔记列表
-  const { index: noteIndex, setIndex: setNoteIndex, loading: noteIndexLoading, error: noteIndexLoadError } = useNoteIndex(gateway, repoId, repoReady)
+  const { index: noteIndex, indexRef: rawNoteIndexRef, setIndex: setNoteIndex, loading: noteIndexLoading, error: noteIndexLoadError } = useNoteIndex(gateway, repoId, repoReady)
   const allNotes = React.useMemo(() => sortNotesByUpdatedAtDesc(Object.values(noteIndex?.notes || {})), [noteIndex])
 
   // ---- 外部改动同步：展示数据一通知就就地重载（索引 / 收藏夹 / 附件索引 / 回收站），
@@ -325,11 +329,13 @@ export function useRepoWorkspaceState(props: { repoId: string; visible: boolean 
   useExternalChangeSync({ gateway, repoId, enabled: repoReady, onChange: handleExternalChange })
 
   // 打开的会话标识：真实笔记记真实标识，草稿记草稿标识；草稿元数据与转正后标识一律向档案查询。
-  const [openNoteIds, setOpenNoteIds] = React.useState<string[]>([])
+  const [openNoteIds, setOpenNoteIdsState] = React.useState<string[]>([])
   const openNoteIdsRef = React.useRef<string[]>([])
-  React.useEffect(() => {
-    openNoteIdsRef.current = openNoteIds
-  }, [openNoteIds])
+  const setOpenNoteIds: React.Dispatch<React.SetStateAction<string[]>> = React.useCallback(action => {
+    const next = typeof action === 'function' ? action(openNoteIdsRef.current) : action
+    openNoteIdsRef.current = next
+    setOpenNoteIdsState(next)
+  }, [])
 
   const notesForQuickSearch = allNotes
 
@@ -385,6 +391,7 @@ export function useRepoWorkspaceState(props: { repoId: string; visible: boolean 
     activeNoteIdRef,
     setActiveNoteId,
     detailSelectionSource,
+    detailSelectionSourceRef,
     setDetailSelectionSource,
     activeTabScrollSignal,
     setActiveTabScrollSignal,
@@ -435,12 +442,11 @@ export function useRepoWorkspaceState(props: { repoId: string; visible: boolean 
     openModalPage,
     openModalPageRef,
     setOpenModalPage,
-    navStackSizes,
-    navHistoryRef,
-    fwdNavHistoryRef,
-    syncNavStackCounts,
+    navHistoryState,
+    navRuntimeRef,
     navigatePage,
-    recordNewNavLocation,
+    commitDetailLocation,
+    rewriteNavNoteId,
     goBackPage,
     goForwardPage,
     handleShortcutOpenPage,
@@ -458,6 +464,7 @@ export function useRepoWorkspaceState(props: { repoId: string; visible: boolean 
     updateSidebarItemsRef,
 
     assetPoolIndex,
+    assetPoolIndexRef,
     setAssetPoolIndex,
     openAssetTabs,
     setOpenAssetTabs,
@@ -512,6 +519,7 @@ export function useRepoWorkspaceState(props: { repoId: string; visible: boolean 
     favoritesNavRef,
 
     noteIndex,
+    rawNoteIndexRef,
     setNoteIndex,
     noteIndexLoading,
     noteIndexLoadError,
