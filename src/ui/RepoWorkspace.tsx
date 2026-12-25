@@ -6,6 +6,7 @@ import { RepoWorkspacePageContent, RepoWorkspaceModalBody } from './RepoWorkspac
 import { SidebarRail } from './SidebarRail'
 import { OpenTabsPanel } from './OpenTabsPanel'
 import { FavoritesSidebarPanel } from './FavoritesSidebarPanel'
+import { currentFavoritesFolderId } from './favoritesNavigator'
 import { PageOverlayHost } from './PageOverlayHost'
 import { WorkspaceVisibilityProvider } from './workspaceVisibility'
 import { WorkspaceDndProvider } from './workspaceDnd'
@@ -163,7 +164,7 @@ export function RepoWorkspace(props: RepoWorkspaceProps) {
                   }
                   activeEntryScrollSignal={o.favoritesActiveScrollSignal}
                   activeEntryFlashSignal={o.favoritesActiveFlashSignal}
-                  scrollTop={o.favoritesScrollTopsRef.current[o.favoritesNav.currentFolderId] ?? 0}
+                  scrollTop={o.favoritesScrollTopsRef.current[currentFavoritesFolderId(o.favoritesNav)] ?? 0}
                   scrollRestoreSignal={o.favoritesScrollRestoreSignal}
                   onScrollTopChange={o.handleFavoritesScrollTopChange}
                   onNavigate={o.handleFavoritesSidebarNavigate}
@@ -173,7 +174,7 @@ export function RepoWorkspace(props: RepoWorkspaceProps) {
                   onToggleMode={o.toggleFavoritesSidebarMode}
                   onOpenNote={(note, openInTabs) => void o.handleOpenNote(note, undefined, openInTabs ? 'tabs' : 'favorites')}
                   onOpenAsset={(asset, openInTabs) => o.handleOpenAssetTab(asset, openInTabs ? 'tabs' : 'favorites')}
-                  onCreateNote={() => o.handleCreateDraftNoteInFolder(o.favoritesNav.currentFolderId)}
+                  onCreateNote={() => o.handleCreateDraftNoteInFolder(currentFavoritesFolderId(o.favoritesNav))}
                   onCreateFolder={o.handleCreateFolderInFavorites}
                   onCloseDraftNote={o.handleCloseTab}
                 onEntryContextMenu={o.handleFavoritesSidebarContextMenu}

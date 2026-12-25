@@ -31,6 +31,18 @@ import {
 import { MODAL_CAPABLE_PAGE_IDS } from './pageDisplay'
 import { MAX_REPO_CACHE_LIMIT, MIN_REPO_CACHE_LIMIT } from './repoCacheLimit'
 import { MAX_SIDEBAR_EXPANDED_WIDTH, MIN_SIDEBAR_EXPANDED_WIDTH } from './sidebarWidth'
+import type { FavoriteFolder, FavoriteItemRef, HyperCortexFavoritesDocV1 } from './favorites'
+import { isValidFolderPath } from './favoritesGraph'
+import {
+  createFavoritesNav,
+  currentFavoritesFolderId,
+  favoritesNavTrail,
+  goBackFavoritesNav,
+  goForwardFavoritesNav,
+  navigateFavoritesNav,
+  normalizeFavoritesNav,
+  reconcileFavoritesNav,
+} from './ui/favoritesNavigator'
 
 // 属性测试统一锁定固定种子与运行次数：默认种子可复现，PROPERTY_SEED 可显式覆盖。
 // 这里绝不读取 Date.now() / Math.random()，随机性全部来自 fast-check 的种子化生成器。
@@ -519,6 +531,103 @@ describe('HTML 面引用提取与月份目录不变量', () => {
           expect(Number(month)).toBe(date.getMonth() + 1)
         },
       ),
+      RUN_OPTIONS,
+    )
+  })
+})
+
+describe('收藏夹导航面包屑与浏览历史不变量', () => {
+  const NODE_IDS = ['root', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6'] as const
+
+  // 构造任意合法无环 DAG（只允许低序号节点指向高序号节点，天然无环，允许单父、多父与孤立节点）。
+  const arbitraryFavoritesDag = fc
+    .array(
+      fc.tuple(
+        fc.integer({ min: 0, max: NODE_IDS.length - 2 }),
+        fc.integer({ min: 1, max: NODE_IDS.length - 1 }),
+      ),
+      { maxLength: 14 },
+    )
+    .map((pairs): HyperCortexFavoritesDocV1 => {
+      const folders: Record<string, FavoriteFolder> = {}
+      const refsByFolderId: Record<string, FavoriteItemRef[]> = {}
+      for (const id of NODE_IDS) {
+        folders[id] = { id, title: id === 'root' ? '' : id, description: '', createdAtMs: 1, updatedAtMs: 1 }
+        refsByFolderId[id] = []
+      }
+      const seen = new Set<string>()
+      let refSeq = 0
+      for (const [fromIdx, toIdx] of pairs) {
+        if (fromIdx >= toIdx) continue
+        const fromId = NODE_IDS[fromIdx]
+        const toId = NODE_IDS[toIdx]
+        const key = `${fromId}->${toId}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        refsByFolderId[fromId].push({
+          id: `r${refSeq++}`,
+          folderId: fromId,
+          kind: 'folder',
+          targetId: toId,
+          layout: { x: 0, y: 0, w: 2, h: 2 },
+          createdAtMs: 1,
+          updatedAtMs: 1,
+        })
+      }
+      return { version: 1, rootFolderId: 'root', folders, refsByFolderId }
+    })
+
+  type NavStep =
+    | { kind: 'navigate'; targetId: string }
+    | { kind: 'back' }
+    | { kind: 'forward' }
+    | { kind: 'reconcile' }
+
+  const arbitraryNavStep: fc.Arbitrary<NavStep> = fc.oneof(
+    fc.constantFrom(...NODE_IDS).map(targetId => ({ kind: 'navigate' as const, targetId })),
+    fc.constant({ kind: 'back' as const }),
+    fc.constant({ kind: 'forward' as const }),
+    fc.constant({ kind: 'reconcile' as const }),
+  )
+
+  it('任意随机导航与前进/后退序列下，顶部路径面包屑始终无重复、根锚定且每条边均真实存在，且不丢历史', () => {
+    fc.assert(
+      fc.property(arbitraryFavoritesDag, fc.array(arbitraryNavStep, { maxLength: 40 }), (doc, steps) => {
+        let state = createFavoritesNav()
+        for (const step of steps) {
+          if (step.kind === 'navigate') state = navigateFavoritesNav(state, step.targetId, doc)
+          else if (step.kind === 'back') state = goBackFavoritesNav(state, doc)
+          else if (step.kind === 'forward') state = goForwardFavoritesNav(state, doc)
+          else state = reconcileFavoritesNav(state, doc)
+
+          const trail = favoritesNavTrail(state, doc)
+          expect(trail[0]).toBe('root')
+          expect(trail[trail.length - 1]).toBe(currentFavoritesFolderId(state))
+          // 绝无重复节点（杜绝重复根目录或反复叠加历史）
+          expect(new Set(trail).size).toBe(trail.length)
+          // 路径在文档中真实合法（孤立节点允许首段脱离根）
+          expect(
+            isValidFolderPath(doc, trail) || isValidFolderPath(doc, trail, { allowOrphanHead: true }),
+          ).toBe(true)
+          // 持久化归一完全幂等
+          const normalized = normalizeFavoritesNav(state)
+          expect(normalizeFavoritesNav(normalized)).toEqual(normalized)
+        }
+      }),
+      RUN_OPTIONS,
+    )
+  })
+
+  it('normalizeFavoritesNav 对任意脏数据永不抛错且严格幂等', () => {
+    fc.assert(
+      fc.property(fc.anything(), dirty => {
+        const first = normalizeFavoritesNav(dirty)
+        expect(first.currentPath[0]).toBe('root')
+        expect(new Set(first.currentPath).size).toBe(first.currentPath.length)
+        expect(first.back.length).toBeLessThanOrEqual(128)
+        expect(first.forward.length).toBeLessThanOrEqual(128)
+        expect(normalizeFavoritesNav(first)).toEqual(first)
+      }),
       RUN_OPTIONS,
     )
   })
