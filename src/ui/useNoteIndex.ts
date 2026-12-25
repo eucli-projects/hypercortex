@@ -54,5 +54,5 @@ export function useNoteIndex(gateway: HyperCortexGateway, activeRepoId: string, 
     void ensureLoaded().catch(() => {})
   }, [activeRepoId, enabled, ensureLoaded])
 
-  return { index, setIndex, loading, error }
+  return { index, indexRef, setIndex, loading, error }
 }

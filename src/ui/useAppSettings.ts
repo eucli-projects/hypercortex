@@ -112,9 +112,6 @@ export function useAppSettingsWritebacks(opts: {
   setTabsHoverOpen: React.Dispatch<React.SetStateAction<boolean>>
   setFavoritesHoverOpen: React.Dispatch<React.SetStateAction<boolean>>
   navigatePage: (next: PageId, opts?: { recordHistory?: boolean }) => void
-  syncNavStackCounts: () => void
-  navHistoryRef: React.MutableRefObject<{ page: PageId; tabKey?: string }[]>
-  fwdNavHistoryRef: React.MutableRefObject<{ page: PageId; tabKey?: string }[]>
   pageRef: React.MutableRefObject<PageId>
   setOpenModalPage: React.Dispatch<React.SetStateAction<PageId | null>>
 }) {
@@ -125,9 +122,6 @@ export function useAppSettingsWritebacks(opts: {
     setTabsHoverOpen,
     setFavoritesHoverOpen,
     navigatePage,
-    syncNavStackCounts,
-    navHistoryRef,
-    fwdNavHistoryRef,
     pageRef,
     setOpenModalPage,
   } = opts
@@ -157,16 +151,13 @@ export function useAppSettingsWritebacks(opts: {
       patchAppSettings({ pageDisplayModes: nextModes })
 
       if (mode === 'modal') {
-        // 该页从页面家族除名：清掉历史里的旧条目，前进/后退从此看不见它。
-        navHistoryRef.current = navHistoryRef.current.filter(entry => entry.page !== targetId)
-        fwdNavHistoryRef.current = fwdNavHistoryRef.current.filter(entry => entry.page !== targetId)
-        syncNavStackCounts()
-        if (pageRef.current === targetId) navigatePage('home')
+        // 该页从页面家族除名：全局导航调和按 pageDisplayModes 自动过滤它，此处只把当前停留切离。
+        if (pageRef.current === targetId) navigatePage('home', { recordHistory: false })
       } else {
         setOpenModalPage(prevOpen => (prevOpen === targetId ? null : prevOpen))
       }
     },
-    [navigatePage, patchAppSettings, syncNavStackCounts],
+    [navigatePage, patchAppSettings, setOpenModalPage],
   )
 
   const handleGraphSettingsChange = React.useCallback(

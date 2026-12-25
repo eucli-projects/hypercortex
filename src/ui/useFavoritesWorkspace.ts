@@ -7,9 +7,7 @@ import { addRef, collectRefsForTarget, createFolder, deleteFolder, findRefById, 
 import { createFavoritesLedger, type FavoritesLedger } from '../favoritesLedger'
 import { resolveAssetRef } from '../assetLookup'
 import { startPickedLocalAssetUploadTask } from '../services/localAssetUpload'
-import type { TabKey } from '../tabKey'
 import {
-  createFavoritesNav,
   currentFavoritesFolderId,
   goBackFavoritesNav,
   goForwardFavoritesNav,
@@ -38,8 +36,9 @@ const EMPTY_FAVORITES_DOC: HyperCortexFavoritesDocV1 = { version: 1, rootFolderI
 export function useFavoritesWorkspaceState(opts: {
   gateway: HyperCortexGateway
   assetIndex?: Record<string, any>
-  activeTabKey: TabKey
   detailSelectionSource: 'tabs' | 'favorites'
+  detailSelectionSourceRef: React.MutableRefObject<'tabs' | 'favorites'>
+  favoritesNavRef: React.MutableRefObject<HyperCortexFavoritesNavV1>
   favoritesSidebarMode: SidebarDisplayMode
   favoritesSidebarCollapsed: boolean
   favoritesSidebarWidth: number
@@ -69,8 +68,9 @@ export function useFavoritesWorkspaceState(opts: {
   const {
     gateway,
     assetIndex,
-    activeTabKey,
     detailSelectionSource,
+    detailSelectionSourceRef,
+    favoritesNavRef,
     favoritesSidebarMode,
     favoritesSidebarCollapsed,
     favoritesSidebarWidth,
@@ -83,15 +83,24 @@ export function useFavoritesWorkspaceState(opts: {
     [gateway],
   )
 
-  const [favoritesDoc, setFavoritesDoc] = React.useState<HyperCortexFavoritesDocV1 | null>(null)
+  const [favoritesDoc, setFavoritesDocState] = React.useState<HyperCortexFavoritesDocV1 | null>(null)
+  const favoritesDocRef = React.useRef(favoritesDoc)
+  const setFavoritesDoc: React.Dispatch<React.SetStateAction<HyperCortexFavoritesDocV1 | null>> = React.useCallback(action => {
+    const next = typeof action === 'function' ? action(favoritesDocRef.current) : action
+    favoritesDocRef.current = next
+    setFavoritesDocState(next)
+  }, [])
   const [currentFolderId, setCurrentFolderId] = React.useState<string>('root')
   // 收藏夹导航栏（右侧栏）的独立浏览位置：与主界面收藏夹页互不干扰，随仓库持久化。
-  const [favoritesNav, setFavoritesNav] = React.useState<HyperCortexFavoritesNavV1>(() => createFavoritesNav())
-  // 快捷键切换列表时的「最新值」引用：键盘回调常驻挂载，必须从 ref 读取当前数据。
-  const favoritesDocRef = React.useRef(favoritesDoc)
-  React.useEffect(() => {
-    favoritesDocRef.current = favoritesDoc
-  }, [favoritesDoc])
+  const [favoritesNav, setFavoritesNavState] = React.useState<HyperCortexFavoritesNavV1>(() => favoritesNavRef.current)
+  const setFavoritesNav: React.Dispatch<React.SetStateAction<HyperCortexFavoritesNavV1>> = React.useCallback(
+    action => {
+      const next = typeof action === 'function' ? action(favoritesNavRef.current) : action
+      favoritesNavRef.current = next
+      setFavoritesNavState(next)
+    },
+    [favoritesNavRef],
+  )
 
   // 右侧收藏夹栏当前页的唯一视图：渲染与键盘切换共用同一份组装，避免配方重复。
   const currentFavoritesId = currentFavoritesFolderId(favoritesNav)
@@ -104,18 +113,10 @@ export function useFavoritesWorkspaceState(opts: {
     favoritesFolderViewRef.current = favoritesFolderView
   }, [favoritesFolderView])
 
-  // 选中归属的最终事实：来源为右且当前目标确实在右侧当前页里，才算右；否则回落左。
-  // 高亮与快捷键切换共用这一个派生值，保证任何时刻有且仅有一处选中。
-  const favoritesEntryTabKeys = React.useMemo(
-    () => new Set(favoritesFolderView.entries.map(entry => entry.tabKey)),
-    [favoritesFolderView],
-  )
-  const resolvedSelectionSource: 'tabs' | 'favorites' =
-    detailSelectionSource === 'favorites' && !!activeTabKey && favoritesEntryTabKeys.has(activeTabKey) ? 'favorites' : 'tabs'
-  const resolvedSelectionSourceRef = React.useRef(resolvedSelectionSource)
-  React.useEffect(() => {
-    resolvedSelectionSourceRef.current = resolvedSelectionSource
-  }, [resolvedSelectionSource])
+  // 全局选中归属的唯一事实源：直接沿用 detailSelectionSource，
+  // 右侧收藏夹栏独立浏览其他目录时绝不擅自把选中态抢回左侧标签栏。
+  const resolvedSelectionSource: 'tabs' | 'favorites' = detailSelectionSource
+  const resolvedSelectionSourceRef = detailSelectionSourceRef
 
   // ---- 收藏夹导航栏（右侧栏）
   const [favoritesHoverOpen, setFavoritesHoverOpen] = React.useState(false)
@@ -207,9 +208,18 @@ export function useFavoritesWorkspaceActions(opts: {
   favoritesFolderViewRef: React.MutableRefObject<FavoriteFolderView>
   resolvedNoteIndex: Record<string, NoteMeta>
   noteIndexRef: React.MutableRefObject<{ notes?: Record<string, NoteMeta> }>
-  activateFavoritesEntryKeyRef: React.MutableRefObject<(tabKey: string) => boolean>
-  handleOpenNote: (note: NoteMeta, faceId?: string, source?: 'tabs' | 'favorites', opts?: { recordHistory?: boolean }) => void
-  handleOpenAssetTab: (asset: AssetEntry, source?: 'tabs' | 'favorites', opts?: { recordHistory?: boolean }) => void
+  activateFavoritesEntryKeyRef: React.MutableRefObject<(tabKey: string, opts?: { recordHistory?: boolean }) => boolean>
+  handleOpenNote: (
+    note: NoteMeta,
+    faceId?: string,
+    source?: 'tabs' | 'favorites',
+    opts?: { recordHistory?: boolean; favoritesFolderId?: string },
+  ) => void
+  handleOpenAssetTab: (
+    asset: AssetEntry,
+    source?: 'tabs' | 'favorites',
+    opts?: { recordHistory?: boolean; favoritesFolderId?: string },
+  ) => void
   handleUpdateNoteInfo: (note: NoteMeta, patch: { title: string; description: string }) => Promise<void>
   handleUpdateAssetInfo: (asset: AssetEntry, patch: { displayName: string; remark: string }) => Promise<void>
   handleUpdateNoteIcon?: (note: NoteMeta, payload: { icon?: import('../entityIcon').EntityIcon; manifest?: import('../noteSchema').HyperCortexNoteManifestV1 }) => void
@@ -588,29 +598,31 @@ export function useFavoritesWorkspaceActions(opts: {
     [favoritesDocRef, gateway, handleFavoritesDocChange, setAssetPoolIndex],
   )
 
-  // 右侧条目激活：命中当前页条目时打开详情，并把选中来源归到右侧栏。
+  // 右侧条目激活：命中当前页条目时打开详情，并把选中来源归到右侧栏与当前收藏夹。
   const activateFavoritesEntryKey = React.useCallback(
-    (tabKey: string) => {
+    (tabKey: string, activateOpts?: { recordHistory?: boolean }) => {
       const key = String(tabKey || '').trim()
       if (!key) return false
       const view = favoritesFolderViewRef.current
       const entry = view.entries.find(item => item.tabKey === key)
       if (!entry) return false
+      const folderId = currentFavoritesFolderId(favoritesNavRef.current)
+      const openOpts = { recordHistory: activateOpts?.recordHistory, favoritesFolderId: folderId }
       if (entry.ref.kind === 'note') {
         const note = noteIndexRef.current?.notes?.[entry.ref.targetId]
         if (!note) return false
-        handleOpenNote(note, undefined, 'favorites', { recordHistory: false })
+        handleOpenNote(note, undefined, 'favorites', openOpts)
         return true
       }
       if (entry.ref.kind === 'asset') {
         const asset = resolveAssetRef(view.lookup, entry.ref.targetId)
         if (!asset) return false
-        handleOpenAssetTab(asset, 'favorites', { recordHistory: false })
+        handleOpenAssetTab(asset, 'favorites', openOpts)
         return true
       }
       return false
     },
-    [handleOpenAssetTab, handleOpenNote],
+    [favoritesNavRef, handleOpenAssetTab, handleOpenNote],
   )
 
   React.useEffect(() => {

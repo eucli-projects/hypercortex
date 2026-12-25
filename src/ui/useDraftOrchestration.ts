@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { type HyperCortexIndexV1, type HyperCortexWorkspaceV1, type NoteMeta } from '../core'
+import { type HyperCortexFavoritesNavV1, type HyperCortexIndexV1, type HyperCortexWorkspaceV1, type NoteMeta } from '../core'
 import { addRef, type HyperCortexFavoritesDocV1 } from '../favorites'
 import { orderKindsByGlobalOrder, resolveNoteFaceOrder } from '../facePreferences'
 import { faceManifestFromDeclaration, requireFaceDeclaration } from '../facePlugins'
@@ -13,6 +13,8 @@ import {
   type DraftIdentity,
   type DraftSide,
 } from './draftIdentity'
+import { currentFavoritesFolderId } from './favoritesNavigator'
+import type { DetailNavLocation } from './globalNavigation'
 import { deriveSidebarFields, insertTabAsUngrouped, type SidebarItem } from './sidebarModel'
 import type { NoteDetailSnapshotV1 } from './NoteDetailSession'
 import type { PageId } from './workspacePages'
@@ -88,6 +90,7 @@ export function useDraftOrchestration(opts: {
   sidebarItemsRef: React.MutableRefObject<SidebarItem[]>
   activeTabKeyRef: React.MutableRefObject<TabKey>
   favoritesDocRef: React.MutableRefObject<HyperCortexFavoritesDocV1 | null>
+  favoritesNavRef: React.MutableRefObject<HyperCortexFavoritesNavV1>
   tabsInitReady: boolean
   activeWorkspaceIdRef: React.MutableRefObject<string>
   enqueueAppCommand: (command: string) => void
@@ -98,7 +101,8 @@ export function useDraftOrchestration(opts: {
     patch?: Partial<Pick<HyperCortexWorkspaceV1, 'activeTabKey' | 'title'>>,
   ) => void
   handleFavoritesDocChange: (nextDoc: HyperCortexFavoritesDocV1) => void
-  navigatePage: (next: PageId, opts?: { recordHistory?: boolean }) => void
+  commitDetailLocation: (loc: DetailNavLocation, opts?: { recordHistory?: boolean }) => void
+  setOpenModalPage: React.Dispatch<React.SetStateAction<PageId | null>>
   setOpenNoteIds: React.Dispatch<React.SetStateAction<string[]>>
   setActiveNoteId: React.Dispatch<React.SetStateAction<string>>
   setActiveTabKey: React.Dispatch<React.SetStateAction<TabKey>>
@@ -117,6 +121,7 @@ export function useDraftOrchestration(opts: {
     sidebarItemsRef,
     activeTabKeyRef,
     favoritesDocRef,
+    favoritesNavRef,
     tabsInitReady,
     activeWorkspaceIdRef,
     enqueueAppCommand,
@@ -124,7 +129,8 @@ export function useDraftOrchestration(opts: {
     faceKindOrder,
     updateSidebarItems,
     handleFavoritesDocChange,
-    navigatePage,
+    commitDetailLocation,
+    setOpenModalPage,
     setOpenNoteIds,
     setActiveNoteId,
     setActiveTabKey,
@@ -193,9 +199,10 @@ export function useDraftOrchestration(opts: {
   // 打开草稿并激活：草稿归属哪一侧由档案记录决定——左侧栏新建只进左侧列表并选中左侧；
   // 右侧收藏夹新建只进右侧引用并选中右侧。会话列表两侧共用，与归属无关。
   const openDraftNoteTab = React.useCallback(
-    (meta: NoteMeta) => {
+    (meta: NoteMeta, folderId?: string) => {
       const source: DraftSide = draftIdentity.getSide(meta.id) || 'tabs'
       const draftKey = noteTabKey(meta.id)
+      setOpenModalPage(null)
       setOpenNoteIds(prev => (prev.includes(meta.id) ? prev : [...prev, meta.id]))
       setActiveNoteId(meta.id)
       setActiveTabKey(draftKey)
@@ -203,9 +210,27 @@ export function useDraftOrchestration(opts: {
       if (source === 'tabs') {
         updateSidebarItems(prev => insertTabAsUngrouped(prev, draftKey, prev.length), { activeTabKey: draftKey })
       }
-      navigatePage('note-detail')
+      const favoritesFolderId =
+        source === 'favorites'
+          ? String(folderId || '').trim() || currentFavoritesFolderId(favoritesNavRef.current)
+          : undefined
+      commitDetailLocation(
+        source === 'favorites'
+          ? { page: 'note-detail', tabKey: draftKey, selectionSource: 'favorites', favoritesFolderId }
+          : { page: 'note-detail', tabKey: draftKey, selectionSource: 'tabs' },
+      )
     },
-    [draftIdentity, navigatePage, setActiveNoteId, setActiveTabKey, setDetailSelectionSource, setOpenNoteIds, updateSidebarItems],
+    [
+      commitDetailLocation,
+      draftIdentity,
+      favoritesNavRef,
+      setActiveNoteId,
+      setActiveTabKey,
+      setDetailSelectionSource,
+      setOpenModalPage,
+      setOpenNoteIds,
+      updateSidebarItems,
+    ],
   )
 
   const handleCreateDraftNote = React.useCallback(() => {
@@ -230,7 +255,7 @@ export function useDraftOrchestration(opts: {
       const meta = registerDraftNote('favorites')
       const added = addRef(baseDoc, fid, 'note', meta.id)
       if (added) handleFavoritesDocChange(added.doc)
-      openDraftNoteTab(meta)
+      openDraftNoteTab(meta, fid)
     },
     [enqueueAppCommand, handleFavoritesDocChange, openDraftNoteTab, registerDraftNote, tabsInitReady],
   )

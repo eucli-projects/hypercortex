@@ -7,6 +7,7 @@ import { useNoteSessions } from './useNoteSessions'
 import { useAppCommandDispatch } from './useAppCommandDispatch'
 import { useGlobalShortcuts } from './useGlobalShortcuts'
 import { useFavoritesWorkspaceActions } from './useFavoritesWorkspace'
+import { useGlobalNavigationRuntime } from './useGlobalNavigationRuntime'
 import { useNoteIconUpdate, useNoteInfoUpdate } from './useNoteInfoUpdate'
 import { useRepoRestore } from './useRepoRestore'
 import { useDeleteGroupAndCloseTabs } from './useDeleteGroupAndCloseTabs'
@@ -25,9 +26,13 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     shell,
     settings,
     noteIndex,
+    rawNoteIndexRef,
     openNoteIds,
     activeNoteId,
     allNotes,
+    openTabKeys,
+    assetPoolIndex,
+    assetPoolIndexRef,
     favoritesDoc,
     workspaces,
     activeWorkspaceId,
@@ -37,6 +42,8 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     trashEnabled,
     defaultFaceKinds,
     faceKindOrder,
+    pageDisplayModes,
+    pageDisplayModesRef,
     shortcutBindingsRef,
     shortcutRecordingRef,
     shortcutHintsOpen,
@@ -74,13 +81,13 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     cancelPreviewClear,
     applyPreviewTarget,
     stopPreview,
+    navHistoryState,
+    navRuntimeRef,
     navigatePage,
-    recordNewNavLocation,
+    commitDetailLocation,
+    rewriteNavNoteId,
     goBackPage,
     handleShortcutOpenPage,
-    syncNavStackCounts,
-    navHistoryRef,
-    fwdNavHistoryRef,
     persistRepoStatePatch,
     flushSidebarScrollTop,
     clearSidebarScrollMemory,
@@ -160,6 +167,7 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     flushSidebarScrollTop,
     clearSidebarScrollMemory,
     navigatePage,
+    commitDetailLocation,
     pageRef,
     setDetailSelectionSource,
     setActiveNoteId,
@@ -197,9 +205,6 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     setTabsHoverOpen,
     setFavoritesHoverOpen,
     navigatePage,
-    syncNavStackCounts,
-    navHistoryRef,
-    fwdNavHistoryRef,
     pageRef,
     setOpenModalPage,
   })
@@ -218,6 +223,7 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     sidebarItemsRef,
     activeTabKeyRef,
     favoritesDocRef,
+    favoritesNavRef,
     tabsInitReady,
     activeWorkspaceIdRef,
     enqueueAppCommand,
@@ -225,7 +231,8 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     faceKindOrder,
     updateSidebarItems,
     handleFavoritesDocChange,
-    navigatePage,
+    commitDetailLocation,
+    setOpenModalPage,
     setOpenNoteIds,
     setActiveNoteId,
     setActiveTabKey,
@@ -288,6 +295,7 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     noteScrollTopByIdRef,
     repoReadyRef,
     favoritesFolderViewRef,
+    favoritesNavRef,
     resolvedSelectionSourceRef,
     activateFavoritesEntryKeyRef,
     closeTabKeysDirectRef,
@@ -301,7 +309,8 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     setNoteIndex,
     updateSidebarItems,
     commitActiveWorkspacePatch,
-    recordNewNavLocation,
+    commitDetailLocation,
+    rewriteNavNoteId,
     navigatePage,
     persistRepoStatePatch,
   })
@@ -419,18 +428,64 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
   })
 
   // 笔记详情「收藏于」标签：把右侧收藏夹栏切到该收藏夹，并把该笔记条目滚入视野并闪烁数次。
-  // 导航复用右侧栏统一入口；滚动与闪烁复用其激活条目机制，不新造第二套。
+  // 导航复用右侧栏统一入口；同时原地同步全局导航的当前归属为该右侧收藏夹，离开后后退可精准还原。
   const handleRevealNoteInFavorites = React.useCallback(
     (folderId: string) => {
       const fid = String(folderId || '').trim()
       if (!fid) return
       handleFavoritesSidebarNavigate(fid)
       setDetailSelectionSource('favorites')
+      const currentKey = String(activeTabKeyRef.current || '').trim()
+      if (pageRef.current === 'note-detail' && currentKey) {
+        commitDetailLocation(
+          { page: 'note-detail', tabKey: currentKey, selectionSource: 'favorites', favoritesFolderId: fid },
+          { recordHistory: false },
+        )
+      }
       setFavoritesActiveScrollSignal(signal => signal + 1)
       setFavoritesActiveFlashSignal(signal => signal + 1)
     },
-    [handleFavoritesSidebarNavigate, setDetailSelectionSource, setFavoritesActiveFlashSignal, setFavoritesActiveScrollSignal],
+    [
+      activeTabKeyRef,
+      commitDetailLocation,
+      handleFavoritesSidebarNavigate,
+      pageRef,
+      setDetailSelectionSource,
+      setFavoritesActiveFlashSignal,
+      setFavoritesActiveScrollSignal,
+    ],
   )
+
+  // ---- 全局导航历史调和与回放运行时：收敛为独立模块，保障按钮可用态与实际可回溯性严格一致。
+  const { navStackSizes } = useGlobalNavigationRuntime({
+    navHistoryState,
+    navRuntimeRef,
+    pageDisplayModes,
+    pageDisplayModesRef,
+    draftIdentity,
+    noteIndex,
+    rawNoteIndexRef,
+    resolvedNoteIndex,
+    assetPoolIndex,
+    assetPoolIndexRef,
+    openTabKeys,
+    openTabKeysRef,
+    favoritesDoc,
+    favoritesDocRef,
+    favoritesFolderView,
+    favoritesFolderViewRef,
+    favoritesNavRef,
+    handleFavoritesSidebarNavigate,
+    commitActiveWorkspacePatch,
+    setOpenModalPage,
+    setDetailSelectionSource,
+    setOpenNoteIds,
+    setOpenAssetTabs,
+    setActiveNoteId,
+    setActiveTabKey,
+    setActiveTabScrollSignal,
+    setFavoritesActiveScrollSignal,
+  })
 
   const handleDeleteGroupAndCloseTabs = useDeleteGroupAndCloseTabs({
     sidebarItemsRef,
@@ -535,6 +590,7 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     handleCrossColumnDrop,
     handleAddExisting,
     handleRevealNoteInFavorites,
+    navStackSizes,
     favoritesAddExistingNode,
     favoritesEntityNode,
     workspaceTabEntityNode,

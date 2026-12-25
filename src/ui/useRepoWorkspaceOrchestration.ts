@@ -11,7 +11,7 @@ export function useRepoWorkspaceOrchestration(props: { repoId: string; visible: 
   const state = useRepoWorkspaceState(props)
   const actions = useRepoWorkspaceActions(state)
   // settings 与 setActiveNoteId 仅由动作组合段内部消费，不进入对外契约。
-  const { settings: _settings, setActiveNoteId: _setActiveNoteId, ...publicState } = state
+  const { settings: _settings, setActiveNoteId: _setActiveNoteId, navRuntimeRef: _navRuntimeRef, ...publicState } = state
   return { ...publicState, ...actions }
 }
 

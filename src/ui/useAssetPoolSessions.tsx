@@ -1,11 +1,13 @@
 import * as React from 'react'
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material'
-import type { HyperCortexWorkspaceV1 } from '../core'
+import type { HyperCortexFavoritesNavV1, HyperCortexWorkspaceV1 } from '../core'
 import type { HyperCortexGateway } from '../gateway'
 import type { AssetEntry } from '../assetTypes'
 import { assetRefKey, assetTabId } from '../assetTypes'
 import type { FavoriteItemRef } from '../favorites'
 import type { TabKey } from '../tabKey'
+import { currentFavoritesFolderId } from './favoritesNavigator'
+import type { DetailNavLocation } from './globalNavigation'
 import { deriveSidebarFields, insertTabAsUngrouped, type SidebarItem } from './sidebarModel'
 import type { PageId } from './workspacePages'
 
@@ -29,13 +31,12 @@ type Params = {
   visible: boolean
   gateway: HyperCortexGateway
   openTabKeys: TabKey[]
-  activeTabKeyRef: React.MutableRefObject<TabKey>
-  pageRef: React.MutableRefObject<PageId>
+  favoritesNavRef: React.MutableRefObject<HyperCortexFavoritesNavV1>
   setDetailSelectionSource: React.Dispatch<React.SetStateAction<'tabs' | 'favorites'>>
+  setOpenModalPage: React.Dispatch<React.SetStateAction<PageId | null>>
   setActiveTabKey: React.Dispatch<React.SetStateAction<TabKey>>
   setActiveNoteId: React.Dispatch<React.SetStateAction<string>>
-  recordNewNavLocation: (entry: { page: PageId; tabKey?: string }) => void
-  navigatePage: (next: PageId, opts?: { recordHistory?: boolean }) => void
+  commitDetailLocation: (loc: DetailNavLocation, opts?: { recordHistory?: boolean }) => void
   commitActiveWorkspacePatchRef: React.MutableRefObject<(patch: { activeTabKey: string }) => void>
   updateSidebarItemsRef: React.MutableRefObject<
     (
@@ -51,19 +52,24 @@ export function useAssetPoolSessions(params: Params) {
     visible,
     gateway,
     openTabKeys,
-    activeTabKeyRef,
-    pageRef,
+    favoritesNavRef,
     setDetailSelectionSource,
+    setOpenModalPage,
     setActiveTabKey,
     setActiveNoteId,
-    recordNewNavLocation,
-    navigatePage,
+    commitDetailLocation,
     commitActiveWorkspacePatchRef,
     updateSidebarItemsRef,
     closeTabKeysDirectRef,
   } = params
 
-  const [assetPoolIndex, setAssetPoolIndex] = React.useState<Record<string, any> | null>(null)
+  const [assetPoolIndex, setAssetPoolIndexState] = React.useState<Record<string, any> | null>(null)
+  const assetPoolIndexRef = React.useRef<Record<string, any> | null>(null)
+  const setAssetPoolIndex: React.Dispatch<React.SetStateAction<Record<string, any> | null>> = React.useCallback(action => {
+    const next = typeof action === 'function' ? action(assetPoolIndexRef.current) : action
+    assetPoolIndexRef.current = next
+    setAssetPoolIndexState(next)
+  }, [])
   const [openAssetTabs, setOpenAssetTabs] = React.useState<AssetEntry[]>([])
   const [playingTabKeys, setPlayingTabKeys] = React.useState<ReadonlySet<string>>(() => new Set())
   const [assetEntityDeleteTarget, setAssetEntityDeleteTarget] = React.useState<AssetEntry | null>(null)
@@ -149,15 +155,16 @@ export function useAssetPoolSessions(params: Params) {
   )
 
   const handleOpenAssetTab = React.useCallback(
-    (asset: AssetEntry, source: 'tabs' | 'favorites' = 'tabs', opts?: { recordHistory?: boolean }) => {
+    (
+      asset: AssetEntry,
+      source: 'tabs' | 'favorites' = 'tabs',
+      opts?: { recordHistory?: boolean; favoritesFolderId?: string },
+    ) => {
       setDetailSelectionSource(source)
+      // 打开附件详情统一收浮层：与打开笔记保持一致。
+      setOpenModalPage(null)
       const sanitized: AssetEntry = { ...asset, thumbnailUrl: undefined }
       const tabKey = assetTabId(sanitized) as TabKey
-      const prevActiveKey = String(activeTabKeyRef.current || '').trim()
-      const recordHistory = opts?.recordHistory !== false
-      if (recordHistory && (pageRef.current === 'note-detail' || pageRef.current === 'asset-detail') && prevActiveKey && prevActiveKey !== tabKey) {
-        recordNewNavLocation({ page: pageRef.current, tabKey: prevActiveKey })
-      }
       setOpenAssetTabs(prev => {
         const idx = prev.findIndex(a => assetTabId(a) === tabKey)
         if (idx >= 0) {
@@ -171,13 +178,34 @@ export function useAssetPoolSessions(params: Params) {
       setActiveNoteId('')
       // 来源为右侧收藏夹时不改动左侧列表：仅切换详情目标并持久化目标键。
       if (source === 'tabs') {
-        updateSidebarItemsRef.current(prev => (deriveSidebarFields(prev).openTabKeys.includes(tabKey) ? prev : insertTabAsUngrouped(prev, tabKey, prev.length)), { activeTabKey: tabKey })
+        updateSidebarItemsRef.current(
+          prev => (deriveSidebarFields(prev).openTabKeys.includes(tabKey) ? prev : insertTabAsUngrouped(prev, tabKey, prev.length)),
+          { activeTabKey: tabKey },
+        )
       } else {
         commitActiveWorkspacePatchRef.current({ activeTabKey: tabKey })
       }
-      navigatePage('asset-detail', { recordHistory })
+      const favoritesFolderId =
+        source === 'favorites'
+          ? String(opts?.favoritesFolderId || '').trim() || currentFavoritesFolderId(favoritesNavRef.current)
+          : undefined
+      commitDetailLocation(
+        source === 'favorites'
+          ? { page: 'asset-detail', tabKey, selectionSource: 'favorites', favoritesFolderId }
+          : { page: 'asset-detail', tabKey, selectionSource: 'tabs' },
+        { recordHistory: opts?.recordHistory },
+      )
     },
-    [commitActiveWorkspacePatchRef, navigatePage, recordNewNavLocation, updateSidebarItemsRef],
+    [
+      commitActiveWorkspacePatchRef,
+      commitDetailLocation,
+      favoritesNavRef,
+      setActiveNoteId,
+      setActiveTabKey,
+      setDetailSelectionSource,
+      setOpenModalPage,
+      updateSidebarItemsRef,
+    ],
   )
 
   const handleAssetTabUpdated = React.useCallback((asset: AssetEntry) => {
@@ -284,6 +312,7 @@ export function useAssetPoolSessions(params: Params) {
 
   return {
     assetPoolIndex,
+    assetPoolIndexRef,
     setAssetPoolIndex,
     openAssetTabs,
     setOpenAssetTabs,

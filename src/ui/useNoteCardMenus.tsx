@@ -1,12 +1,13 @@
 import * as React from 'react'
 import { Button, Dialog, DialogActions, DialogContent, DialogTitle, Menu, MenuItem, Typography } from '@mui/material'
-import { type NoteMeta } from '../core'
+import { type HyperCortexFavoritesNavV1, type NoteMeta } from '../core'
 import type { HyperCortexGateway } from '../gateway'
 import { isDraftNoteId } from '../drafts'
 import { noteTabKey, type TabKey } from '../tabKey'
+import { currentFavoritesFolderId } from './favoritesNavigator'
+import type { DetailNavLocation } from './globalNavigation'
 import { menuDangerItemSx, menuPaperSx, softButtonSx } from './pluginUiStyles'
 import type { NoteDetailSessionHandle } from './NoteDetailSession'
-import type { PageId } from './workspacePages'
 
 // 笔记卡片菜单与关闭确认：卡片菜单（复制标题/打开目录/删除）与删除确认对话框、
 // 关闭标签未保存确认（去保存/放弃改动并关闭）。由 useNoteSessions 装配调用，
@@ -23,11 +24,13 @@ type Params = {
   isNoteSavingById: (noteId: string) => boolean
   handleDeleteNote: (payload: { note: NoteMeta; mode: 'trash' | 'permanent' }) => Promise<void>
   handleCloseTabs: (noteIds: string[]) => void
+  openTabKeysRef: React.MutableRefObject<TabKey[]>
+  favoritesNavRef: React.MutableRefObject<HyperCortexFavoritesNavV1>
   setDetailSelectionSource: React.Dispatch<React.SetStateAction<'tabs' | 'favorites'>>
   setActiveNoteId: React.Dispatch<React.SetStateAction<string>>
   setActiveTabKey: React.Dispatch<React.SetStateAction<TabKey>>
   commitActiveWorkspacePatch: (patch: { activeTabKey: string }) => void
-  navigatePage: (next: PageId, opts?: { recordHistory?: boolean }) => void
+  commitDetailLocation: (loc: DetailNavLocation, opts?: { recordHistory?: boolean }) => void
 }
 
 export function useNoteCardMenus(params: Params) {
@@ -42,11 +45,13 @@ export function useNoteCardMenus(params: Params) {
     isNoteSavingById,
     handleDeleteNote,
     handleCloseTabs,
+    openTabKeysRef,
+    favoritesNavRef,
     setDetailSelectionSource,
     setActiveNoteId,
     setActiveTabKey,
     commitActiveWorkspacePatch,
-    navigatePage,
+    commitDetailLocation,
   } = params
 
   const [noteCardMenu, setNoteCardMenu] = React.useState<{ anchorEl: HTMLElement; note: NoteMeta } | null>(null)
@@ -132,14 +137,35 @@ export function useNoteCardMenus(params: Params) {
   const handleCloseTabPromptGoSave = React.useCallback(() => {
     const nid = String(closeTabPrompt?.noteId || '').trim()
     if (!nid) return
+    const key = noteTabKey(nid)
+    const inTabs = openTabKeysRef.current.includes(key)
+    const source: 'tabs' | 'favorites' = inTabs ? 'tabs' : 'favorites'
     setCloseTabPrompt(null)
-    setDetailSelectionSource('tabs')
+    setDetailSelectionSource(source)
     setActiveNoteId(nid)
-    setActiveTabKey(noteTabKey(nid))
-    commitActiveWorkspacePatch({ activeTabKey: noteTabKey(nid) })
-    navigatePage('note-detail')
+    setActiveTabKey(key)
+    commitActiveWorkspacePatch({ activeTabKey: key })
+    commitDetailLocation(
+      source === 'favorites'
+        ? {
+            page: 'note-detail',
+            tabKey: key,
+            selectionSource: 'favorites',
+            favoritesFolderId: currentFavoritesFolderId(favoritesNavRef.current),
+          }
+        : { page: 'note-detail', tabKey: key, selectionSource: 'tabs' },
+    )
     noteSessionHandlesRef.current[nid]?.enterEditMode?.()
-  }, [closeTabPrompt?.noteId, commitActiveWorkspacePatch, navigatePage])
+  }, [
+    closeTabPrompt?.noteId,
+    commitActiveWorkspacePatch,
+    commitDetailLocation,
+    favoritesNavRef,
+    openTabKeysRef,
+    setActiveNoteId,
+    setActiveTabKey,
+    setDetailSelectionSource,
+  ])
 
   const handleCloseTabPromptDiscardAndClose = React.useCallback(() => {
     const nid = String(closeTabPrompt?.noteId || '').trim()

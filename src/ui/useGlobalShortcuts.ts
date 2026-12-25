@@ -51,7 +51,7 @@ export function useGlobalShortcuts(opts: {
   sidebarItemsRef: React.MutableRefObject<SidebarItem[]>
   favoritesFolderViewRef: React.MutableRefObject<FavoriteFolderView>
   resolvedSelectionSourceRef: React.MutableRefObject<'tabs' | 'favorites'>
-  activateFavoritesEntryKeyRef: React.MutableRefObject<(tabKey: string) => boolean>
+  activateFavoritesEntryKeyRef: React.MutableRefObject<(tabKey: string, opts?: { recordHistory?: boolean }) => boolean>
   activateExistingTabKeyRef: React.MutableRefObject<(tabKey: string, opts?: { recordHistory?: boolean }) => boolean>
   setFavoritesActiveScrollSignal: React.Dispatch<React.SetStateAction<number>>
   setActiveTabScrollSignal: React.Dispatch<React.SetStateAction<number>>
@@ -189,8 +189,8 @@ export function useGlobalShortcuts(opts: {
       const nextKey = String(keys[nextIndex] || '').trim()
       if (!nextKey || nextKey === cur) return false
       const activated = fromFavorites
-        ? activateFavoritesEntryKeyRef.current(nextKey)
-        : activateExistingTabKeyRef.current(nextKey, { recordHistory: false })
+        ? activateFavoritesEntryKeyRef.current(nextKey, { recordHistory: true })
+        : activateExistingTabKeyRef.current(nextKey, { recordHistory: true })
       if (activated) {
         if (fromFavorites) setFavoritesActiveScrollSignal(signal => signal + 1)
         else setActiveTabScrollSignal(signal => signal + 1)

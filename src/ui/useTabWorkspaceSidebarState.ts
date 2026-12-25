@@ -42,17 +42,21 @@ export function useTabWorkspaceSidebarState(opts: {
 } {
   const { tabsMode, tabsCollapsed, tabsSidebarWidth, handleSidebarPreviewHover } = opts
 
-  const [openTabKeys, setOpenTabKeys] = React.useState<TabKey[]>([])
+  const [openTabKeys, setOpenTabKeysState] = React.useState<TabKey[]>([])
   const openTabKeysRef = React.useRef<TabKey[]>([])
-  React.useEffect(() => {
-    openTabKeysRef.current = openTabKeys
-  }, [openTabKeys])
+  const setOpenTabKeys: React.Dispatch<React.SetStateAction<TabKey[]>> = React.useCallback(action => {
+    const next = typeof action === 'function' ? action(openTabKeysRef.current) : action
+    openTabKeysRef.current = next
+    setOpenTabKeysState(next)
+  }, [])
 
-  const [activeTabKey, setActiveTabKey] = React.useState<TabKey>('')
+  const [activeTabKey, setActiveTabKeyState] = React.useState<TabKey>('')
   const activeTabKeyRef = React.useRef<TabKey>('')
-  React.useEffect(() => {
-    activeTabKeyRef.current = activeTabKey
-  }, [activeTabKey])
+  const setActiveTabKey: React.Dispatch<React.SetStateAction<TabKey>> = React.useCallback(action => {
+    const next = typeof action === 'function' ? action(activeTabKeyRef.current) : action
+    activeTabKeyRef.current = next
+    setActiveTabKeyState(next)
+  }, [])
 
   const [workspaces, setWorkspaces] = React.useState<HyperCortexWorkspaceV1[]>([])
   const [activeWorkspaceId, setActiveWorkspaceId] = React.useState<string>('')

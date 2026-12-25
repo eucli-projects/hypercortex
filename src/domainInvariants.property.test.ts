@@ -43,6 +43,18 @@ import {
   normalizeFavoritesNav,
   reconcileFavoritesNav,
 } from './ui/favoritesNavigator'
+import {
+  createGlobalNavHistory,
+  GLOBAL_NAV_MAX_HISTORY,
+  isSameNavTarget,
+  navigateGlobalNav,
+  reconcileGlobalNavHistory,
+  rewriteGlobalNavNoteId,
+  stepGlobalNavHistory,
+  type GlobalNavAvailability,
+  type GlobalNavHistoryState,
+  type GlobalNavLocation,
+} from './ui/globalNavigation'
 
 // 属性测试统一锁定固定种子与运行次数：默认种子可复现，PROPERTY_SEED 可显式覆盖。
 // 这里绝不读取 Date.now() / Math.random()，随机性全部来自 fast-check 的种子化生成器。
@@ -531,6 +543,176 @@ describe('HTML 面引用提取与月份目录不变量', () => {
           expect(Number(month)).toBe(date.getMonth() + 1)
         },
       ),
+      RUN_OPTIONS,
+    )
+  })
+})
+
+describe('全局导航历史状态机不变量', () => {
+  const nonDetailPageArb = fc.constantFrom<'home' | 'index' | 'attachments' | 'all-notes' | 'graph' | 'settings' | 'trash'>(
+    'home',
+    'index',
+    'attachments',
+    'all-notes',
+    'graph',
+    'settings',
+    'trash',
+  )
+  const noteIdArb = fc.constantFrom('n1', 'n2', 'n3', 'draft_1')
+  const assetKeyArb = fc.constantFrom('a1.png', 'a2.pdf')
+  const folderIdArb = fc.constantFrom('root', 'f1', 'f2')
+
+  const navLocationArb: fc.Arbitrary<GlobalNavLocation> = fc.oneof(
+    nonDetailPageArb.map(page => ({ page })),
+    fc.record({
+      page: fc.constant<'note-detail'>('note-detail'),
+      tabKey: noteIdArb.map(id => `note:${id}`),
+      selectionSource: fc.constant<'tabs'>('tabs'),
+    }),
+    fc.record({
+      page: fc.constant<'note-detail'>('note-detail'),
+      tabKey: noteIdArb.map(id => `note:${id}`),
+      selectionSource: fc.constant<'favorites'>('favorites'),
+      favoritesFolderId: folderIdArb,
+    }),
+    fc.record({
+      page: fc.constant<'asset-detail'>('asset-detail'),
+      tabKey: assetKeyArb.map(key => `asset:${key}`),
+      selectionSource: fc.constant<'tabs'>('tabs'),
+    }),
+    fc.record({
+      page: fc.constant<'asset-detail'>('asset-detail'),
+      tabKey: assetKeyArb.map(key => `asset:${key}`),
+      selectionSource: fc.constant<'favorites'>('favorites'),
+      favoritesFolderId: folderIdArb,
+    }),
+  )
+
+  type NavOp =
+    | { kind: 'navigate'; loc: GlobalNavLocation; recordHistory: boolean }
+    | { kind: 'back' }
+    | { kind: 'forward' }
+    | { kind: 'toggleNote'; id: string }
+    | { kind: 'toggleAsset'; key: string }
+    | { kind: 'toggleOpenTab'; key: string }
+    | { kind: 'toggleFolder'; id: string }
+    | { kind: 'toggleModal'; page: 'index' | 'attachments' | 'all-notes' | 'settings' }
+    | { kind: 'promoteDraft' }
+
+  const navOpArb: fc.Arbitrary<NavOp> = fc.oneof(
+    fc.record({ kind: fc.constant<'navigate'>('navigate'), loc: navLocationArb, recordHistory: fc.boolean() }),
+    fc.constant<NavOp>({ kind: 'back' }),
+    fc.constant<NavOp>({ kind: 'forward' }),
+    fc.record({ kind: fc.constant<'toggleNote'>('toggleNote'), id: noteIdArb }),
+    fc.record({ kind: fc.constant<'toggleAsset'>('toggleAsset'), key: assetKeyArb }),
+    fc.record({
+      kind: fc.constant<'toggleOpenTab'>('toggleOpenTab'),
+      key: fc.oneof(noteIdArb.map(id => `note:${id}`), assetKeyArb.map(key => `asset:${key}`)),
+    }),
+    fc.record({ kind: fc.constant<'toggleFolder'>('toggleFolder'), id: fc.constantFrom('f1', 'f2') }),
+    fc.record({
+      kind: fc.constant<'toggleModal'>('toggleModal'),
+      page: fc.constantFrom<'index' | 'attachments' | 'all-notes' | 'settings'>('index', 'attachments', 'all-notes', 'settings'),
+    }),
+    fc.constant<NavOp>({ kind: 'promoteDraft' }),
+  )
+
+  function assertReconciledInvariants(state: GlobalNavHistoryState, availability: GlobalNavAvailability): void {
+    const reconciled = reconcileGlobalNavHistory(state, availability)
+    // 调和幂等且返回原引用。
+    expect(reconcileGlobalNavHistory(reconciled, availability)).toBe(reconciled)
+
+    // 长度边界。
+    expect(reconciled.back.length).toBeLessThanOrEqual(GLOBAL_NAV_MAX_HISTORY)
+    expect(reconciled.forward.length).toBeLessThanOrEqual(GLOBAL_NAV_MAX_HISTORY)
+
+    // 栈内无相邻重复目标，且栈顶与 current 目标不同。
+    for (const stack of [reconciled.back, reconciled.forward]) {
+      for (let i = 1; i < stack.length; i += 1) {
+        expect(isSameNavTarget(stack[i - 1], stack[i])).toBe(false)
+      }
+      if (stack.length > 0) {
+        expect(isSameNavTarget(stack[stack.length - 1], reconciled.current)).toBe(false)
+      }
+    }
+
+    // 核心等价不变量：按钮可用态 (length > 0) 与实际可回溯性 (step.target !== null) 100% 严格等价。
+    const backProbe = stepGlobalNavHistory(reconciled, 'back', availability)
+    expect(backProbe.target !== null).toBe(reconciled.back.length > 0)
+    const forwardProbe = stepGlobalNavHistory(reconciled, 'forward', availability)
+    expect(forwardProbe.target !== null).toBe(reconciled.forward.length > 0)
+  }
+
+  it('任意导航、实体增删、标签开关、模态切换与草稿转正序列下，历史不变量与按钮一致性恒成立', () => {
+    fc.assert(
+      fc.property(fc.array(navOpArb, { maxLength: 60 }), ops => {
+        const notes = new Set<string>(['n1', 'n2', 'n3', 'draft_1', 'n_promoted'])
+        const assets = new Set<string>(['a1.png', 'a2.pdf'])
+        const openTabs = new Set<string>(['note:n1', 'note:n2', 'asset:a1.png'])
+        const folders = new Set<string>(['root', 'f1', 'f2'])
+        const modals = new Set<string>()
+        let draftPromoted = false
+
+        const makeAvailability = (): GlobalNavAvailability => ({
+          isPageModal: page => modals.has(page),
+          resolveNoteId: id => (draftPromoted && id === 'draft_1' ? 'n_promoted' : id),
+          notesReady: true,
+          hasNote: id => notes.has(id),
+          assetsReady: true,
+          hasAsset: key => assets.has(key),
+          openTabKeys: openTabs,
+          favoritesReady: true,
+          hasFavoritesFolder: id => id === 'root' || folders.has(id),
+        })
+
+        let state = createGlobalNavHistory({ page: 'home' })
+        for (const op of ops) {
+          const availability = makeAvailability()
+          switch (op.kind) {
+            case 'navigate':
+              state = navigateGlobalNav(reconcileGlobalNavHistory(state, availability), op.loc, {
+                recordHistory: op.recordHistory,
+              })
+              break
+            case 'back':
+              state = stepGlobalNavHistory(state, 'back', availability).state
+              break
+            case 'forward':
+              state = stepGlobalNavHistory(state, 'forward', availability).state
+              break
+            case 'toggleNote':
+              if (notes.has(op.id)) notes.delete(op.id)
+              else notes.add(op.id)
+              break
+            case 'toggleAsset':
+              if (assets.has(op.key)) assets.delete(op.key)
+              else assets.add(op.key)
+              break
+            case 'toggleOpenTab':
+              if (openTabs.has(op.key)) openTabs.delete(op.key)
+              else openTabs.add(op.key)
+              break
+            case 'toggleFolder':
+              if (folders.has(op.id)) folders.delete(op.id)
+              else folders.add(op.id)
+              break
+            case 'toggleModal':
+              if (modals.has(op.page)) modals.delete(op.page)
+              else modals.add(op.page)
+              break
+            case 'promoteDraft':
+              if (!draftPromoted) {
+                draftPromoted = true
+                notes.delete('draft_1')
+                notes.add('n_promoted')
+                if (openTabs.delete('note:draft_1')) openTabs.add('note:n_promoted')
+                state = rewriteGlobalNavNoteId(state, 'draft_1', 'n_promoted')
+              }
+              break
+          }
+          assertReconciledInvariants(state, makeAvailability())
+        }
+      }),
       RUN_OPTIONS,
     )
   })

@@ -54,6 +54,19 @@ export function isFavoriteRefActive(ref: FavoriteItemRef, activeTabKey: string, 
   return !!key && key === String(activeTabKey || '').trim()
 }
 
+/** 判断指定收藏夹中是否包含指向某个详情目标键的引用。 */
+export function favoriteFolderContainsTabKey(
+  doc: HyperCortexFavoritesDocV1 | null,
+  folderId: string,
+  tabKey: string,
+  lookup: AssetLookup,
+): boolean {
+  const key = String(tabKey || '').trim()
+  if (!doc || !key) return false
+  const refs = getRefsByFolderId(doc, folderId)
+  return refs.some(ref => favoriteRefTabKey(ref, lookup) === key)
+}
+
 /**
  * 关闭当前激活条目后，在当前收藏夹页按原位置选下一个续接目标：
  * 先沿下方找下一条、再沿上方找上一条，跳过同批被关闭的条目；只认笔记与附件（entries 已过滤）。
