@@ -26,6 +26,14 @@ function normalizePath(value: unknown): string[] {
   return out
 }
 
+// 兼容读取旧版持久化单文件夹 ID（读旧写新：归一化后仅输出路径数组，装载文档调和时自动补全完整祖先链）。
+function normalizePathOrLegacyId(value: unknown): string[] {
+  if (Array.isArray(value)) return normalizePath(value)
+  const id = normalizeFolderId(value)
+  if (!id) return []
+  return id === FAVORITES_NAV_ROOT ? [FAVORITES_NAV_ROOT] : [FAVORITES_NAV_ROOT, id]
+}
+
 function samePath(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, index) => id === b[index])
 }
@@ -53,7 +61,7 @@ function normalizeHistoryStack(value: unknown): string[][] {
   if (!Array.isArray(value)) return []
   const out: string[][] = []
   for (const item of value) {
-    const path = normalizePath(item)
+    const path = normalizePathOrLegacyId(item)
     if (!path.length) continue
     if (out.length > 0 && samePath(out[out.length - 1], path)) continue
     out.push(path)
@@ -80,7 +88,8 @@ export function normalizeFavoritesNav(raw: unknown): HyperCortexFavoritesNavV1 {
   const rec = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null
   if (!rec) return createFavoritesNav()
   const rawCurrent = normalizePath(rec.currentPath)
-  const currentPath = rawCurrent.length ? rawCurrent : [FAVORITES_NAV_ROOT]
+  const legacyCurrent = rawCurrent.length ? [] : normalizePathOrLegacyId(rec.currentFolderId)
+  const currentPath = rawCurrent.length ? rawCurrent : legacyCurrent.length ? legacyCurrent : [FAVORITES_NAV_ROOT]
   const back = stripTopSamePath(normalizeHistoryStack(rec.back), currentPath)
   const forward = stripTopSamePath(normalizeHistoryStack(rec.forward), currentPath)
   return { currentPath, back, forward }

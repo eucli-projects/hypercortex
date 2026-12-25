@@ -132,6 +132,62 @@ describe('normalizeFavoritesNav', () => {
     expect(normalized.back[0]).toEqual(['root', 'f72'])
     expect(normalized.back[127]).toEqual(['root', 'f199'])
   })
+
+  it('reads legacy { currentFolderId, back: string[], forward: string[] } format and writes clean new format (读旧写新)', () => {
+    const legacyRaw = {
+      currentFolderId: ' d ',
+      back: ['root', 'a', 'b', 'b', 'd'], // 含相邻重复及栈顶与当前重复
+      forward: ['', null, 'f', 'd'],
+    }
+    const normalized = normalizeFavoritesNav(legacyRaw)
+    expect(normalized).toEqual({
+      currentPath: ['root', 'd'],
+      back: [['root'], ['root', 'a'], ['root', 'b']],
+      forward: [['root', 'f']],
+    })
+    // 输出不含旧字段 currentFolderId，且二次归一严格幂等
+    expect('currentFolderId' in (normalized as Record<string, unknown>)).toBe(false)
+    expect(normalizeFavoritesNav(normalized)).toEqual(normalized)
+
+    // 装载收藏夹文档后经 reconcileFavoritesNav 自动还原完整真实祖先路径
+    const doc = docFixture()
+    const reconciled = reconcileFavoritesNav(normalized, doc)
+    expect(reconciled).toEqual({
+      currentPath: ['root', 'a', 'b', 'd'],
+      back: [['root'], ['root', 'a'], ['root', 'a', 'b']],
+      forward: [['root', 'c', 'f']],
+    })
+  })
+
+  it('handles legacy root and deleted folders safely during read-old reconciliation', () => {
+    const legacyRoot = normalizeFavoritesNav({ currentFolderId: 'root', back: [], forward: [] })
+    expect(legacyRoot).toEqual({ currentPath: ['root'], back: [], forward: [] })
+
+    const legacyDeleted = normalizeFavoritesNav({
+      currentFolderId: 'deleted-folder',
+      back: ['root', 'deleted-folder', 'a'],
+      forward: ['deleted-folder', 'c'],
+    })
+    expect(reconcileFavoritesNav(legacyDeleted, docFixture())).toEqual({
+      currentPath: ['root'],
+      back: [['root'], ['root', 'a']],
+      forward: [['root', 'c']],
+    })
+  })
+
+  it('prefers new currentPath over stale legacy currentFolderId when both exist', () => {
+    const mixed = normalizeFavoritesNav({
+      currentPath: ['root', 'c', 'f'],
+      currentFolderId: 'a',
+      back: [['root', 'c']],
+      forward: [],
+    })
+    expect(mixed).toEqual({
+      currentPath: ['root', 'c', 'f'],
+      back: [['root', 'c']],
+      forward: [],
+    })
+  })
 })
 
 describe('层级面包屑与浏览历史彻底分离（核心缺陷复现与回归锁）', () => {
