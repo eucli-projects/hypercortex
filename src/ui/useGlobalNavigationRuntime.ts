@@ -6,6 +6,7 @@ import type { HyperCortexFavoritesDocV1 } from '../favorites'
 import { isModalCapablePageId, type PageDisplayModesV1 } from '../pageDisplay'
 import { assetRefKeyFromTabKey, noteIdFromTabKey, noteTabKey, type TabKey } from '../tabKey'
 import type { DraftIdentity } from './draftIdentity'
+import { currentFavoritesFolderId } from './favoritesNavigator'
 import { favoriteFolderContainsTabKey, type FavoriteFolderView } from './favoritesSidebarModel'
 import {
   isDetailNavLocation,
@@ -166,15 +167,16 @@ export function useGlobalNavigationRuntime(params: Params): {
       latestAssetLookup: ReturnType<typeof buildAssetLookup>,
       latestOpenTabKeys: ReadonlySet<string>,
     ): DetailSelectionRestorePlan => {
+      const currentFolderId = currentFavoritesFolderId(favoritesNavRef.current)
       const plan = resolveDetailSelectionRestore(entry, {
-        currentFavoritesFolderId: favoritesNavRef.current.currentFolderId || 'root',
+        currentFavoritesFolderId: currentFolderId,
         openTabKeys: latestOpenTabKeys,
         hasFavoritesFolder: folderId => folderId === 'root' || Boolean(latestDoc?.folders?.[folderId]),
         hasFavoritesEntry: (folderId, key) => favoriteFolderContainsTabKey(latestDoc, folderId, key, latestAssetLookup),
       })
 
       if (plan.selectionSource === 'favorites' && plan.targetFavoritesFolderId) {
-        if (favoritesNavRef.current.currentFolderId !== plan.targetFavoritesFolderId) {
+        if (currentFolderId !== plan.targetFavoritesFolderId) {
           handleFavoritesSidebarNavigate(plan.targetFavoritesFolderId)
         }
       }

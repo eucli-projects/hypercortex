@@ -6,6 +6,7 @@ import type { AssetEntry } from '../assetTypes'
 import { assetRefKey, assetTabId } from '../assetTypes'
 import type { FavoriteItemRef } from '../favorites'
 import type { TabKey } from '../tabKey'
+import { currentFavoritesFolderId } from './favoritesNavigator'
 import type { DetailNavLocation } from './globalNavigation'
 import { deriveSidebarFields, insertTabAsUngrouped, type SidebarItem } from './sidebarModel'
 import type { PageId } from './workspacePages'
@@ -186,7 +187,7 @@ export function useAssetPoolSessions(params: Params) {
       }
       const favoritesFolderId =
         source === 'favorites'
-          ? String(opts?.favoritesFolderId || '').trim() || favoritesNavRef.current.currentFolderId || 'root'
+          ? String(opts?.favoritesFolderId || '').trim() || currentFavoritesFolderId(favoritesNavRef.current)
           : undefined
       commitDetailLocation(
         source === 'favorites'

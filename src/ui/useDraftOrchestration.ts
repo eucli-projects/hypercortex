@@ -13,6 +13,7 @@ import {
   type DraftIdentity,
   type DraftSide,
 } from './draftIdentity'
+import { currentFavoritesFolderId } from './favoritesNavigator'
 import type { DetailNavLocation } from './globalNavigation'
 import { deriveSidebarFields, insertTabAsUngrouped, type SidebarItem } from './sidebarModel'
 import type { NoteDetailSnapshotV1 } from './NoteDetailSession'
@@ -211,7 +212,7 @@ export function useDraftOrchestration(opts: {
       }
       const favoritesFolderId =
         source === 'favorites'
-          ? String(folderId || '').trim() || favoritesNavRef.current.currentFolderId || 'root'
+          ? String(folderId || '').trim() || currentFavoritesFolderId(favoritesNavRef.current)
           : undefined
       commitDetailLocation(
         source === 'favorites'

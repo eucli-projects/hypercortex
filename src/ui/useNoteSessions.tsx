@@ -17,6 +17,7 @@ import type { DraftIdentity } from './draftIdentity'
 import type { DetailNavLocation } from './globalNavigation'
 import type { NoteDetailSnapshotV1 } from './NoteDetailSession'
 import { closeTabsInSidebar, deriveSidebarFields, insertTabAsUngrouped, type SidebarItem } from './sidebarModel'
+import { currentFavoritesFolderId } from './favoritesNavigator'
 import { nextFavoriteEntryAfterClose, type FavoriteFolderView } from './favoritesSidebarModel'
 import { buildNoteInitSnapshot, filterOpenNoteIdsForClose } from './useDraftOrchestration'
 import { useNoteCardMenus } from './useNoteCardMenus'
@@ -238,7 +239,7 @@ export function useNoteSessions(params: Params) {
       }
       const favoritesFolderId =
         source === 'favorites'
-          ? String(opts?.favoritesFolderId || '').trim() || favoritesNavRef.current.currentFolderId || 'root'
+          ? String(opts?.favoritesFolderId || '').trim() || currentFavoritesFolderId(favoritesNavRef.current)
           : undefined
       commitDetailLocation(
         source === 'favorites'

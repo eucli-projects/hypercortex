@@ -9,7 +9,7 @@ import type { HyperCortexFavoritesDocV1 } from '../favorites'
 import type { HyperCortexGateway } from '../gateway'
 import type { FavoritesLedger } from '../favoritesLedger'
 import { isDraftNoteId } from '../drafts'
-import { normalizeFavoritesNav } from './favoritesNavigator'
+import { currentFavoritesFolderId, normalizeFavoritesNav } from './favoritesNavigator'
 import { createWorkspaceId, normalizeActiveWorkspaceId, normalizeWorkspaces, updateWorkspaceById } from './workspaces'
 import { buildRepoStateSnapshot, normalizeScrollTops } from './workspaceModel'
 import { applySidebarItemsToWorkspace, deriveSidebarFields, ensureSidebarItems, insertTabAsUngrouped } from './sidebarModel'
@@ -243,7 +243,7 @@ export function useRepoStateBootstrap(opts: RepoStateBootstrapInput): RepoStateB
     [reportSidebarScrollTop],
   )
   const handleFavoritesScrollTopChange = React.useCallback(
-    (scrollTop: number) => reportFavoritesScrollTop(String(favoritesNavRef.current?.currentFolderId || '').trim(), scrollTop),
+    (scrollTop: number) => reportFavoritesScrollTop(currentFavoritesFolderId(favoritesNavRef.current), scrollTop),
     [reportFavoritesScrollTop],
   )
 

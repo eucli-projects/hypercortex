@@ -82,11 +82,12 @@ export type HyperCortexWorkspaceV1 = {
 export type HyperCortexHtmlFaceDisplayModeV1 = 'natural' | 'fit-window' | 'fixed-fit'
 export type HyperCortexSidebarSortModeV1 = 'precision' | 'sortable'
 
-// 收藏夹导航栏的浏览位置：当前位置 + 后退/前进历史（收藏夹标识序列），随仓库持久化。
+// 收藏夹导航栏的浏览位置：当前所在层级路径 + 后退/前进历史栈（每条记录为一次访问的层级路径），随仓库持久化。
+// 当前收藏夹标识由 currentPath 末尾派生，层级面包屑与浏览历史各自独立、互不污染。
 export type HyperCortexFavoritesNavV1 = {
-  currentFolderId: string
-  back: string[]
-  forward: string[]
+  currentPath: string[]
+  back: string[][]
+  forward: string[][]
 }
 
 // 应用设置身份：只描述「这个 App 怎么用」，全局唯一，所有仓库共用。

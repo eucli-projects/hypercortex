@@ -3,11 +3,12 @@ import * as React from 'react'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { HyperCortexAppSettingsV1, HyperCortexFavoritesNavV1, HyperCortexIndexV1, HyperCortexRepoStateV1, NoteMeta } from '../core'
+import type { HyperCortexAppSettingsV1, HyperCortexIndexV1, HyperCortexRepoStateV1, NoteMeta } from '../core'
 import type { AssetEntry } from '../assetTypes'
 import type { FavoriteItemRef, HyperCortexFavoritesDocV1 } from '../favorites'
 import type { HyperCortexGateway } from '../gateway'
 import { DEFAULT_SHORTCUT_BINDINGS } from '../shortcuts'
+import { createFavoritesNav, currentFavoritesFolderId } from './favoritesNavigator'
 import { HyperCortexShellProvider, type HyperCortexShellValue } from './shellContext'
 import { useRepoWorkspaceOrchestration, type RepoWorkspaceOrchestration } from './useRepoWorkspaceOrchestration'
 
@@ -142,7 +143,7 @@ function createFixture() {
     version: 1,
     activeWorkspaceId: 'ws_1',
     currentFolderId: 'root',
-    favoritesNav: { currentFolderId: 'root', back: [], forward: [] } as HyperCortexFavoritesNavV1,
+    favoritesNav: createFavoritesNav(),
     workspaces: [
       {
         id: 'ws_1',
@@ -368,7 +369,7 @@ describe('useRepoWorkspaceOrchestration 全局前进/后退与选中还原', () 
     expect(getO().page).toBe('asset-detail')
     expect(getO().activeTabKey).toBe('asset:a_right_1.png')
     expect(getO().detailSelectionSource).toBe('favorites')
-    expect(getO().favoritesNav.currentFolderId).toBe('folderA')
+    expect(currentFavoritesFolderId(getO().favoritesNav)).toBe('folderA')
     expect(getO().openTabKeys).not.toContain('asset:a_right_1.png')
 
     // 后退 2：精准回到右侧笔记 n_right_1
@@ -379,7 +380,7 @@ describe('useRepoWorkspaceOrchestration 全局前进/后退与选中还原', () 
     expect(getO().activeNoteId).toBe(f.noteRight1.id)
     expect(getO().activeTabKey).toBe(`note:${f.noteRight1.id}`)
     expect(getO().detailSelectionSource).toBe('favorites')
-    expect(getO().favoritesNav.currentFolderId).toBe('folderA')
+    expect(currentFavoritesFolderId(getO().favoritesNav)).toBe('folderA')
     expect(getO().openTabKeys).not.toContain(`note:${f.noteRight1.id}`)
 
     // 后退 3：回到主页
@@ -443,7 +444,7 @@ describe('useRepoWorkspaceOrchestration 全局前进/后退与选中还原', () 
     expect(getO().activeNoteId).toBe(f.noteShared.id)
     expect(getO().detailSelectionSource).toBe('favorites')
     expect(getO().resolvedSelectionSource).toBe('favorites')
-    expect(getO().favoritesNav.currentFolderId).toBe('folderA')
+    expect(currentFavoritesFolderId(getO().favoritesNav)).toBe('folderA')
   })
 
   it('Bug 3：使用快捷键在左侧标签栏和右侧收藏夹栏连续切换条目，轨迹完整记入全局历史', async () => {
@@ -504,7 +505,7 @@ describe('useRepoWorkspaceOrchestration 全局前进/后退与选中还原', () 
     expect(getO().page).toBe('asset-detail')
     expect(getO().activeTabKey).toBe('asset:a_right_1.png')
     expect(getO().detailSelectionSource).toBe('favorites')
-    expect(getO().favoritesNav.currentFolderId).toBe('folderA')
+    expect(currentFavoritesFolderId(getO().favoritesNav)).toBe('folderA')
 
     await act(async () => {
       await getO().goBackPage()
@@ -512,7 +513,7 @@ describe('useRepoWorkspaceOrchestration 全局前进/后退与选中还原', () 
     expect(getO().page).toBe('note-detail')
     expect(getO().activeNoteId).toBe(f.noteRight1.id)
     expect(getO().detailSelectionSource).toBe('favorites')
-    expect(getO().favoritesNav.currentFolderId).toBe('folderA')
+    expect(currentFavoritesFolderId(getO().favoritesNav)).toBe('folderA')
   })
 
   it('失效条目实时清理：关闭左侧标签、删除笔记或删除收藏夹后，按钮可用数始终与实际可达状态一致', async () => {
@@ -593,7 +594,7 @@ describe('useRepoWorkspaceOrchestration 全局前进/后退与选中还原', () 
     expect(getO().activeNoteId).toBe(promoted.id)
     expect(getO().activeTabKey).toBe(`note:${promoted.id}`)
     expect(getO().detailSelectionSource).toBe('favorites')
-    expect(getO().favoritesNav.currentFolderId).toBe('folderA')
+    expect(currentFavoritesFolderId(getO().favoritesNav)).toBe('folderA')
     expect(getO().openTabKeys).not.toContain(`note:${promoted.id}`)
     expect(f.toasts).not.toContain('没有上一页了')
   })
@@ -665,7 +666,7 @@ describe('useRepoWorkspaceOrchestration 全局前进/后退与选中还原', () 
     expect(getO().openAssetTabs.some(a => a.assetId === 'a_right_1')).toBe(true)
     expect(getO().openTabKeys).toEqual([])
     expect(getO().detailSelectionSource).toBe('favorites')
-    expect(getO().favoritesNav.currentFolderId).toBe('folderA')
+    expect(currentFavoritesFolderId(getO().favoritesNav)).toBe('folderA')
 
     // 继续后退回到笔记详情：自动补齐 openNoteTabs 以便渲染
     await act(async () => {
@@ -676,7 +677,7 @@ describe('useRepoWorkspaceOrchestration 全局前进/后退与选中还原', () 
     expect(getO().openNoteTabs.some(tab => tab.id === f.noteRight1.id)).toBe(true)
     expect(getO().openTabKeys).toEqual([])
     expect(getO().detailSelectionSource).toBe('favorites')
-    expect(getO().favoritesNav.currentFolderId).toBe('folderA')
+    expect(currentFavoritesFolderId(getO().favoritesNav)).toBe('folderA')
     expect(f.toasts).not.toContain('没有上一页了')
   })
 
@@ -693,7 +694,7 @@ describe('useRepoWorkspaceOrchestration 全局前进/后退与选中还原', () 
       getO().handleRevealNoteInFavorites('folderA')
     })
     expect(getO().detailSelectionSource).toBe('favorites')
-    expect(getO().favoritesNav.currentFolderId).toBe('folderA')
+    expect(currentFavoritesFolderId(getO().favoritesNav)).toBe('folderA')
     expect(getO().navStackSizes.back).toBe(1) // 原地更新归属，不新增假步
 
     await act(async () => {
@@ -708,7 +709,7 @@ describe('useRepoWorkspaceOrchestration 全局前进/后退与选中还原', () 
     expect(getO().page).toBe('note-detail')
     expect(getO().activeNoteId).toBe(f.noteShared.id)
     expect(getO().detailSelectionSource).toBe('favorites')
-    expect(getO().favoritesNav.currentFolderId).toBe('folderA')
+    expect(currentFavoritesFolderId(getO().favoritesNav)).toBe('folderA')
   })
 
   it('独立页被切换为模态窗模式后实时从历史栈除名，不残留可点击的失效记录', async () => {

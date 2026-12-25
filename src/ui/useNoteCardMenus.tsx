@@ -4,6 +4,7 @@ import { type HyperCortexFavoritesNavV1, type NoteMeta } from '../core'
 import type { HyperCortexGateway } from '../gateway'
 import { isDraftNoteId } from '../drafts'
 import { noteTabKey, type TabKey } from '../tabKey'
+import { currentFavoritesFolderId } from './favoritesNavigator'
 import type { DetailNavLocation } from './globalNavigation'
 import { menuDangerItemSx, menuPaperSx, softButtonSx } from './pluginUiStyles'
 import type { NoteDetailSessionHandle } from './NoteDetailSession'
@@ -150,7 +151,7 @@ export function useNoteCardMenus(params: Params) {
             page: 'note-detail',
             tabKey: key,
             selectionSource: 'favorites',
-            favoritesFolderId: favoritesNavRef.current.currentFolderId || 'root',
+            favoritesFolderId: currentFavoritesFolderId(favoritesNavRef.current),
           }
         : { page: 'note-detail', tabKey: key, selectionSource: 'tabs' },
     )
