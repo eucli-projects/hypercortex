@@ -567,7 +567,7 @@ func printRootHelp(w io.Writer) {
 命令组:
   config    管理便携配置（访问地址、输出上限、数据目录路径）
   repo      管理本地仓库密钥清单（list / add / remove）
-  note      笔记读写（search / read / relations / create / write / append / patch-face / update-meta）
+  note      笔记读写（search / read / relations / create / write / append / patch-face / update-meta / delete）
   face      面管理（kinds / list / order / settings / delete）
   version   CLI 版本与笔记版本快照（无参数查 CLI 版本；list / read / publish / diff 管笔记版本）
   asset     附件管理（search / list / upload / update-meta）

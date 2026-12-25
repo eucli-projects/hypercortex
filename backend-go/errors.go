@@ -14,6 +14,7 @@ import (
 
 // 机器可读错误码：文案可改，码不变，供调用方程序化区分错误类型。
 const (
+	codeInvalidArgument    = "INVALID_ARGUMENT"
 	codeVersionConflict    = "VERSION_CONFLICT"
 	codeVersionNotFound    = "VERSION_NOT_FOUND"
 	codeAlreadyUpToDate    = "ALREADY_UP_TO_DATE"

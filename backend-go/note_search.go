@@ -71,18 +71,24 @@ type noteSearchResult struct {
 	// AppliedFaceKinds 是本次实际生效的面类型筛选（规范化后的有序去重清单）；
 	// 未指定筛选时为空数组。调用方可据此判断筛选是否真实生效。
 	AppliedFaceKinds []string `json:"appliedFaceKinds"`
+	// AppliedUnfiled 与 AppliedSort 回显本次实际生效的未归夹筛选与排序模式，
+	// 供外部调用方确认服务端已原生执行筛选与排序。
+	AppliedUnfiled bool   `json:"appliedUnfiled,omitempty"`
+	AppliedSort    string `json:"appliedSort,omitempty"`
 	// Total 是过滤命中的总数（与分页窗口无关），供调用方判断是否还有下一页。
 	Total int             `json:"total"`
 	Items []noteSearchHit `json:"items"`
 }
 
-// noteSearchQuery 是一次搜索请求的全部条件：匹配维度、面类型、收藏夹范围、更新时间范围与分段。
+// noteSearchQuery 是一次搜索请求的全部条件：匹配维度、面类型、收藏夹/未归夹范围、排序、更新时间范围与分段。
 type noteSearchQuery struct {
 	Scope         string
 	Query         string
 	Fields        []string
 	FaceKinds     []string
 	FolderID      string
+	Unfiled       bool
+	Sort          string
 	UpdatedFromMs float64
 	UpdatedToMs   float64
 	Limit         int
@@ -356,8 +362,9 @@ func makeSearchSnippet(text string, tokens []string) string {
 // queryNoteSearch 按笔记聚合返回搜索结果：
 // fields 选择参与匹配的维度（title/description/tags/content 可自由组合；缺省为全量：笔记字段 + ID + 面内容）；
 // faceKinds 限定 content 匹配的面类型（缺省为全部可搜面）；
+// folderId 限定在指定收藏夹（含嵌套子收藏夹）中搜索，unfiled 仅筛选未归入任何收藏夹的孤儿笔记（二者互斥）；
+// sort 支持 relevance（缺省：有关键词按相关性、无关键词按更新时间倒序）、updated（或 updated-desc，更新时间倒序）与 updated-asc（更新时间正序）；
 // updatedFromMs/updatedToMs 按笔记更新时间过滤（0 表示不限）；
-// 未提供关键词时与附件搜索同语义：按过滤条件列出全部笔记（按更新时间倒序）；
 // limit 为本次返回条数（<=0 时取默认上限，可自由指定），offset 为在排序结果中的起始位置（懒加载续读）。
 func (svc *service) queryNoteSearch(query noteSearchQuery) (noteSearchResult, error) {
 	result := noteSearchResult{Kinds: listSearchableFaceKinds(), AppliedFaceKinds: []string{}}
@@ -366,26 +373,32 @@ func (svc *service) queryNoteSearch(query noteSearchQuery) (noteSearchResult, er
 	if err != nil {
 		return result, err
 	}
+	sortMode, err := normalizeNoteSearchSort(query.Sort)
+	if err != nil {
+		return result, err
+	}
 	matcher := newNoteSearchMatcher(query.Query, fieldSet)
 
-	// 面类型筛选先校验再读索引：未知类型在产生任何检索副作用之前快速失败。
+	// 面类型与收藏夹/未归夹筛选先校验再读索引：非法参数在产生检索副作用之前快速失败。
 	kindSet, appliedKinds, err := normalizeSearchFaceKinds(query.FaceKinds)
 	if err != nil {
 		return result, err
 	}
-	result.AppliedFaceKinds = appliedKinds
-	idx, err := svc.loadNoteSearchIndex(query.Scope)
+	favScope, err := svc.searchFavoriteScope(query)
 	if err != nil {
 		return result, err
 	}
-	folderNoteIDs, err := svc.searchFolderNoteIDs(query)
+	result.AppliedFaceKinds = appliedKinds
+	result.AppliedUnfiled = query.Unfiled
+	result.AppliedSort = sortMode
+	idx, err := svc.loadNoteSearchIndex(query.Scope)
 	if err != nil {
 		return result, err
 	}
 
 	hits := []noteSearchHit{}
 	for noteID, entry := range idx.Notes {
-		if !noteSearchMatches(noteID, entry, query, folderNoteIDs, kindSet) {
+		if !noteSearchMatches(noteID, entry, query, favScope, kindSet) {
 			continue
 		}
 		hit, matched := matcher.score(noteID, entry, kindSet)
@@ -394,18 +407,52 @@ func (svc *service) queryNoteSearch(query noteSearchQuery) (noteSearchResult, er
 		}
 		hits = append(hits, hit)
 	}
-	sort.Slice(hits, func(i, j int) bool {
-		if hits[i].score != hits[j].score {
-			return hits[i].score > hits[j].score
-		}
-		if hits[i].UpdatedAtMs != hits[j].UpdatedAtMs {
-			return hits[i].UpdatedAtMs > hits[j].UpdatedAtMs
-		}
-		return hits[i].NoteID < hits[j].NoteID
-	})
+	sortNoteSearchHits(hits, sortMode)
 	result.Total = len(hits)
 	result.Items = paginateNoteSearchHits(hits, limit, offset)
 	return result, nil
+}
+
+// normalizeNoteSearchSort 规范化笔记搜索排序模式；非法值快速失败并列出可选值。
+func normalizeNoteSearchSort(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "":
+		return "", nil
+	case "relevance":
+		return "relevance", nil
+	case "updated", "updated-desc":
+		return "updated", nil
+	case "updated-asc":
+		return "updated-asc", nil
+	default:
+		return "", coded(codeInvalidArgument, "未知的排序方式：%q（可选值：relevance、updated、updated-desc、updated-asc）", strings.TrimSpace(raw))
+	}
+}
+
+// sortNoteSearchHits 按规范化后的排序模式对命中结果稳定排序。
+func sortNoteSearchHits(hits []noteSearchHit, sortMode string) {
+	sort.Slice(hits, func(i, j int) bool {
+		switch sortMode {
+		case "updated":
+			if hits[i].UpdatedAtMs != hits[j].UpdatedAtMs {
+				return hits[i].UpdatedAtMs > hits[j].UpdatedAtMs
+			}
+			return hits[i].NoteID < hits[j].NoteID
+		case "updated-asc":
+			if hits[i].UpdatedAtMs != hits[j].UpdatedAtMs {
+				return hits[i].UpdatedAtMs < hits[j].UpdatedAtMs
+			}
+			return hits[i].NoteID < hits[j].NoteID
+		default:
+			if hits[i].score != hits[j].score {
+				return hits[i].score > hits[j].score
+			}
+			if hits[i].UpdatedAtMs != hits[j].UpdatedAtMs {
+				return hits[i].UpdatedAtMs > hits[j].UpdatedAtMs
+			}
+			return hits[i].NoteID < hits[j].NoteID
+		}
+	})
 }
 
 // noteSearchMatcher 汇总一次笔记搜索的关键词与匹配维度开关。
@@ -483,9 +530,18 @@ func scoreNoteFaceHits(faces []noteSearchFaceEntry, kindSet map[string]bool, tok
 	return hits
 }
 
-// noteSearchMatches 判断笔记是否满足收藏夹范围、更新时间与面类型过滤。
-func noteSearchMatches(noteID string, entry noteSearchEntry, query noteSearchQuery, folderNoteIDs map[string]bool, kindSet map[string]bool) bool {
-	if folderNoteIDs != nil && !folderNoteIDs[noteID] {
+// noteSearchFavoriteScope 表达收藏夹维度的包含 / 排除集合（二者互斥）。
+type noteSearchFavoriteScope struct {
+	include map[string]bool
+	exclude map[string]bool
+}
+
+// noteSearchMatches 判断笔记是否满足收藏夹/未归夹范围、更新时间与面类型过滤。
+func noteSearchMatches(noteID string, entry noteSearchEntry, query noteSearchQuery, favScope noteSearchFavoriteScope, kindSet map[string]bool) bool {
+	if favScope.include != nil && !favScope.include[noteID] {
+		return false
+	}
+	if favScope.exclude != nil && favScope.exclude[noteID] {
 		return false
 	}
 	if query.UpdatedFromMs > 0 && entry.UpdatedAtMs < query.UpdatedFromMs {
@@ -501,17 +557,31 @@ func noteSearchMatches(noteID string, entry noteSearchEntry, query noteSearchQue
 	return true
 }
 
-// searchFolderNoteIDs 解析收藏夹范围：非空时只在「该收藏夹（含嵌套子收藏夹）所含笔记」中搜索。
-func (svc *service) searchFolderNoteIDs(query noteSearchQuery) (map[string]bool, error) {
+// searchFavoriteScope 解析收藏夹 / 未归夹范围：二者互斥，不可同时传入。
+func (svc *service) searchFavoriteScope(query noteSearchQuery) (noteSearchFavoriteScope, error) {
 	folderID := strings.TrimSpace(query.FolderID)
-	if folderID == "" {
-		return nil, nil
+	if query.Unfiled && folderID != "" {
+		return noteSearchFavoriteScope{}, coded(codeInvalidArgument, "参数 unfiled 与 folderId 不能同时使用")
+	}
+	if folderID != "" {
+		doc, _, err := svc.tryLoadFavorites(query.Scope)
+		if err != nil {
+			return noteSearchFavoriteScope{}, err
+		}
+		include, err := collectFavoriteNoteIDs(doc, folderID)
+		if err != nil {
+			return noteSearchFavoriteScope{}, err
+		}
+		return noteSearchFavoriteScope{include: include}, nil
+	}
+	if !query.Unfiled {
+		return noteSearchFavoriteScope{}, nil
 	}
 	doc, _, err := svc.tryLoadFavorites(query.Scope)
 	if err != nil {
-		return nil, err
+		return noteSearchFavoriteScope{}, err
 	}
-	return collectFavoriteNoteIDs(doc, folderID)
+	return noteSearchFavoriteScope{exclude: collectAllFavoriteNoteIDs(doc)}, nil
 }
 
 // paginateNoteSearchHits 按窗口截取命中结果。

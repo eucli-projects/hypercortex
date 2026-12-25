@@ -9,7 +9,7 @@ import (
 // 各命令组接受的子命令清单：既用于未知子命令的 did you mean 提示，
 // 也作为帮助与路由的唯一事实源。别名与主名并列登记。
 var groupSubcommands = map[string][]string{
-	"note":    {"search", "read", "relations", "create", "write", "patch-face", "update-meta", "append"},
+	"note":    {"search", "read", "relations", "create", "write", "patch-face", "update-meta", "append", "delete", "rm"},
 	"face":    {"kinds", "list", "order", "settings", "delete"},
 	"version": {"list", "read", "publish", "diff"},
 	"asset":   {"search", "list", "upload", "update-meta"},

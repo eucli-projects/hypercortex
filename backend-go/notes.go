@@ -91,6 +91,33 @@ func (svc *service) loadNoteManifest(scope string, packageDir string) (noteManif
 	return manifest, nil
 }
 
+// resolveNotePackageDir 统一解析笔记读取的目录寻址：
+//   - packageDir 非空时直接使用（保持既有调用方契约与优先级）；
+//   - packageDir 为空且 noteId 非空时，校验标识合法性并从笔记索引解析出真实目录；
+//   - 索引中找不到时报 NOTE_NOT_FOUND，非法标识报 INVALID_ARGUMENT。
+func (svc *service) resolveNotePackageDir(scope string, packageDir string, noteID string) (string, error) {
+	if dir := strings.TrimSpace(packageDir); dir != "" {
+		return dir, nil
+	}
+	id := strings.TrimSpace(noteID)
+	if id == "" {
+		return "", coded(codeNoteNotFound, "笔记不存在")
+	}
+	cleanID, err := normalizeNotePackageID(id)
+	if err != nil {
+		return "", coded(codeInvalidArgument, "%s", err.Error())
+	}
+	idx, err := svc.loadNoteIndex(scope)
+	if err != nil {
+		return "", err
+	}
+	meta, ok := idx.Notes[cleanID]
+	if !ok || strings.TrimSpace(meta.Dir) == "" {
+		return "", coded(codeNoteNotFound, "笔记不存在：%s", cleanID)
+	}
+	return strings.TrimSpace(meta.Dir), nil
+}
+
 // createNote 创建一篇空笔记：按提交的元数据与面类型清单建立笔记包，
 // 为每个类型补齐协议默认面并写入空白内容，然后写 manifest、更新笔记索引、刷新派生索引。
 // 提交字段：id、title、description、tags、createdAtMs、resources、faceKinds。

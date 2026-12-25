@@ -325,3 +325,19 @@ func collectFavoriteNoteIDs(doc favoritesDoc, folderID string) (map[string]bool,
 	walk(folderID)
 	return noteIDs, nil
 }
+
+// collectAllFavoriteNoteIDs 收集收藏夹文档中已归入任意收藏夹（含根目录与子收藏夹）的全部笔记标识。
+func collectAllFavoriteNoteIDs(doc favoritesDoc) map[string]bool {
+	noteIDs := map[string]bool{}
+	for _, refs := range doc.RefsByFolderID {
+		for _, ref := range refs {
+			if strings.TrimSpace(ref.Kind) != "note" {
+				continue
+			}
+			if target := strings.TrimSpace(ref.TargetID); target != "" {
+				noteIDs[target] = true
+			}
+		}
+	}
+	return noteIDs
+}
