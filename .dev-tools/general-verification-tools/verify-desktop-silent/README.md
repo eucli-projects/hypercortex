@@ -18,7 +18,7 @@ node .dev-tools/general-verification-tools/verify-desktop-silent/run.mjs --build
 或经动作清单：
 
 ```bash
-node scripts/run-eucli-actions.mjs atom-desktop-silent
+go -C .dev-tools run ./cmd/run-actions --root .. atom-desktop-silent
 ```
 
 ## 验收内容

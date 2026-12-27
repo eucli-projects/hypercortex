@@ -34,7 +34,9 @@ async function copyTextToClipboard(text: string, writeClipboardText?: (text: str
   try {
     if (typeof writeClipboardText === 'function') { await writeClipboardText(t); return true }
     if (navigator?.clipboard?.writeText) { await navigator.clipboard.writeText(t); return true }
-  } catch (_) {}
+  } catch {
+    // 异步剪贴板写入失败时降级到隐藏 textarea + execCommand。
+  }
   try {
     const ta = document.createElement('textarea')
     ta.value = t
@@ -48,8 +50,9 @@ async function copyTextToClipboard(text: string, writeClipboardText?: (text: str
     const ok = document.execCommand('copy')
     ta.remove()
     return !!ok
-  } catch (_) {}
-  return false
+  } catch {
+    return false
+  }
 }
 
 export class InlineMathWidget extends WidgetType {
@@ -76,8 +79,10 @@ export class InlineMathWidget extends WidgetType {
       e.preventDefault()
       e.stopPropagation()
       copyTextToClipboard(`$${this.tex}$`, this.writeClipboardText?.())
-        .then((ok) => { if (ok) { try { void this.showToast?.()?.('已复制公式') } catch (_) {} } })
-        .catch(() => {})
+        .then((ok) => {
+          if (ok) void Promise.resolve(this.showToast?.()?.('已复制公式')).catch(() => undefined)
+        })
+        .catch(() => undefined)
     })
     span.appendChild(inner)
     span.appendChild(btn)

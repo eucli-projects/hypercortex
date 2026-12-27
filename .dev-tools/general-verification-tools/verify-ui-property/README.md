@@ -17,7 +17,7 @@ node .dev-tools/general-verification-tools/verify-ui-property/run.mjs --seed 202
 或经动作清单：
 
 ```bash
-node scripts/run-eucli-actions.mjs atom-ui-property
+go -C .dev-tools run ./cmd/run-actions --root .. atom-ui-property
 ```
 
 ## 动作池与不变量

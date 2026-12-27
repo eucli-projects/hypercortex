@@ -339,8 +339,8 @@ func printRefPinHelp(w io.Writer) {
   - 笔记不存在或已进回收站时拒绝写入并返回退出码 5。
 
 示例:
-  hyp ref pin management/README.md -r 开发规范仓库 --note-id 20261205204103396
-  hyp ref pin management/README.md -r 开发规范仓库 --note-id 20261205204103396 --with-version
+  hyp ref pin docs/architecture.md -r 示例知识库 --note-id 20261205204103396
+  hyp ref pin docs/architecture.md -r 示例知识库 --note-id 20261205204103396 --with-version
   hyp ref pin docs/design.md -r notes --note-id 20261205204103396 --with-version --dry-run
 `)
 }

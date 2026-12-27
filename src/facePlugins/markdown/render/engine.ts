@@ -130,7 +130,9 @@ export function createMarkdownRenderEngine(init?: { clipboard?: ClipboardGateway
       const writeText = init?.clipboard?.writeText
       if (typeof writeText === 'function') { await writeText(t); return true }
       if (navigator?.clipboard?.writeText) { await navigator.clipboard.writeText(t); return true }
-    } catch (_) {}
+    } catch {
+      // 异步剪贴板写入失败时降级到隐藏 textarea + execCommand。
+    }
     try {
       const ta = document.createElement('textarea')
       ta.value = t
@@ -144,8 +146,9 @@ export function createMarkdownRenderEngine(init?: { clipboard?: ClipboardGateway
       const ok = document.execCommand('copy')
       ta.remove()
       return !!ok
-    } catch (_) {}
-    return false
+    } catch {
+      return false
+    }
   }
 
   /* ---------- 代码块复制按钮 ---------- */
@@ -254,13 +257,15 @@ export function createMarkdownRenderEngine(init?: { clipboard?: ClipboardGateway
         state: { htmlLabels: false },
         class: { htmlLabels: false },
       })
-    } catch (_) {}
+    } catch (err) {
+      console.warn('[HyperCortex][markdown] Mermaid 初始化异常:', err)
+    }
   }
 
   function ensureRenderer() {
     if (rendererPromise) return rendererPromise
     rendererPromise = (async () => {
-      try { initMermaidOnce() } catch (_) {}
+      initMermaidOnce()
     })()
     return rendererPromise
   }
@@ -319,7 +324,11 @@ export function createMarkdownRenderEngine(init?: { clipboard?: ClipboardGateway
         holder.innerHTML = safe
         holder.setAttribute('data-mermaid', '1')
         if (r && typeof r.bindFunctions === 'function') {
-          try { r.bindFunctions(holder) } catch (_) {}
+          try {
+            r.bindFunctions(holder)
+          } catch (bindErr) {
+            console.warn('[HyperCortex][markdown] Mermaid bindFunctions 异常:', bindErr)
+          }
         }
       } catch (e) {
         const errRaw = String((e as any)?.message || e || '').trim()
@@ -353,7 +362,11 @@ export function createMarkdownRenderEngine(init?: { clipboard?: ClipboardGateway
     })
 
     if (!pending.length) {
-      try { onAsyncLayout() } catch (_) {}
+      try {
+        onAsyncLayout()
+      } catch (err) {
+        console.warn('[HyperCortex][markdown] 媒体就绪布局回调异常:', err)
+      }
       return
     }
 
@@ -361,7 +374,11 @@ export function createMarkdownRenderEngine(init?: { clipboard?: ClipboardGateway
     const done = () => {
       remaining -= 1
       if (remaining > 0) return
-      try { onAsyncLayout() } catch (_) {}
+      try {
+        onAsyncLayout()
+      } catch (err) {
+        console.warn('[HyperCortex][markdown] 媒体异步布局回调异常:', err)
+      }
     }
     for (const { el, event } of pending) {
       el.addEventListener(event, done, { once: true })
@@ -380,7 +397,7 @@ export function createMarkdownRenderEngine(init?: { clipboard?: ClipboardGateway
       if (!src) continue
       if (img.getAttribute('data-fw-img') === '1') continue
       img.setAttribute('data-fw-img', '1')
-      try { img.style.cursor = 'zoom-in' } catch (_) {}
+      img.style.cursor = 'zoom-in'
     }
   }
 
@@ -411,10 +428,12 @@ export function createMarkdownRenderEngine(init?: { clipboard?: ClipboardGateway
 
         copyTextToClipboard(copyText)
           .then(() => {
-            try { void init?.host?.toast?.('已复制公式') } catch (_) {}
+            void Promise.resolve(init?.host?.toast?.('已复制公式')).catch(() => undefined)
           })
-          .catch(() => {})
-      } catch (_) {}
+          .catch(() => undefined)
+      } catch (err) {
+        console.warn('[HyperCortex][markdown] 公式复制事件处理异常:', err)
+      }
     })
   }
 
@@ -546,13 +565,21 @@ export function createMarkdownRenderEngine(init?: { clipboard?: ClipboardGateway
       for (const b of blocks) {
         if (!(b instanceof HTMLElement)) continue
         const tex = b.getAttribute('data-tex') || ''
-        try { katex.render(tex, b, { displayMode: true, throwOnError: false }) } catch (_) {}
+        try {
+          katex.render(tex, b, { displayMode: true, throwOnError: false })
+        } catch (err) {
+          console.warn('[HyperCortex][markdown] KaTeX 块公式渲染异常:', err)
+        }
       }
       const inlines = Array.from(el.querySelectorAll?.('.math-inline[data-tex]') || [])
       for (const s of inlines) {
         if (!(s instanceof HTMLElement)) continue
         const tex = s.getAttribute('data-tex') || ''
-        try { katex.render(tex, s, { displayMode: false, throwOnError: false }) } catch (_) {}
+        try {
+          katex.render(tex, s, { displayMode: false, throwOnError: false })
+        } catch (err) {
+          console.warn('[HyperCortex][markdown] KaTeX 行内公式渲染异常:', err)
+        }
       }
       enhanceMathCopyButtons(el)
     }
@@ -562,16 +589,30 @@ export function createMarkdownRenderEngine(init?: { clipboard?: ClipboardGateway
     // Mermaid 图表异步渲染
     tasks.push(
       renderMermaidInto(el, renderSafetyPolicy)
-        .catch(() => {})
-        .finally(() => { if (onAsyncLayout) { try { onAsyncLayout() } catch (_) {} } }),
+        .catch(() => undefined)
+        .finally(() => {
+          if (!onAsyncLayout) return
+          try {
+            onAsyncLayout()
+          } catch (err) {
+            console.warn('[HyperCortex][markdown] Mermaid 布局回调异常:', err)
+          }
+        }),
     )
 
     // 附件/资源渲染（MVP：作为统一后处理链路的一环）
     if (defaultAssets) {
       tasks.push(
         resolveAssetsInElement(el, defaultAssets, defaultScope, { inline: assetInline })
-          .catch(() => {})
-          .finally(() => { if (onAsyncLayout) { try { onAsyncLayout() } catch (_) {} } }),
+          .catch(() => undefined)
+          .finally(() => {
+            if (!onAsyncLayout) return
+            try {
+              onAsyncLayout()
+            } catch (err) {
+              console.warn('[HyperCortex][markdown] 附件布局回调异常:', err)
+            }
+          }),
       )
     }
 

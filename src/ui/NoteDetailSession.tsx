@@ -5,13 +5,10 @@ import { type HyperCortexNoteManifestV1, type HyperCortexNoteResourceRef } from 
 import type { EntityIcon } from '../entityIcon'
 import { mergeNoteResources } from '../noteResources'
 import { uploadPastedAssetFiles } from '../services/pastedAssetUpload'
-import type { NoteMeta, VaultScope } from '../core'
-import type { HyperCortexGateway } from '../gateway'
 import { resolveNoteFaceOrder } from '../facePreferences'
 import type { HyperCortexNoteFaceManifestV2 } from '../noteFaces'
-import type { HyperCortexGraphSettingsV1 } from '../graphSettings'
 import { isDraftNoteId } from '../drafts'
-import { collectFoldersForTarget, type HyperCortexFavoritesDocV1 } from '../favorites'
+import { collectFoldersForTarget } from '../favorites'
 import {
   faceManifestFromDeclaration,
   filterCreatableFaceDeclarations,
@@ -33,6 +30,13 @@ import {
   type NoteBaseFields,
   type NoteFaceId,
 } from './note-detail/noteDetailTools'
+import type {
+  NoteConflictState,
+  NoteDetailSessionHandle,
+  NoteDetailSessionProps,
+  NoteDetailSnapshotV1,
+} from './note-detail/noteDetailTypes'
+import { buildNotePackageStores, loadNotePackageRaw } from './note-detail/notePackageIO'
 import {
   buildLoadedBaseFields,
   decideExternalSnapshotAction,
@@ -50,82 +54,11 @@ import { useNoteDetailReferences } from './useNoteDetailReferences'
 import { useNoteDetailToolbar } from './useNoteDetailToolbar'
 import { folderTitle } from './index-page/helpers'
 
-export type NoteDetailSnapshotV1 = {
-  baseFields: NoteBaseFields
-  faceManifests: Record<string, HyperCortexNoteFaceManifestV2>
-  /** 会话迁移时带走的面草稿内容（含未保存改动）。 */
-  faceContents: Record<string, string>
-  /** 会话迁移时带走的各面已保存内容（放弃改动时回退用）。 */
-  savedFaceContents: Record<string, string>
-  editing: boolean
-  faceViewState: Record<string, unknown>
-  face: NoteFaceId
-  faces: NoteFaceId[]
-  editTitle: string
-  editDescription: string
-  editTags: string[]
-  editResources: HyperCortexNoteResourceRef[]
-  /** 未回车的标签输入文本（会话迁移时保留）。 */
-  tagInput: string
-  noteTimes: { createdAtMs: number; updatedAtMs: number }
-  infoSidebarVisible: boolean
-}
-
-export type { PersistedNoteMetaPatch }
-
-export type NoteDetailSessionHandle = {
-  isDirty: () => boolean
-  isSaving: () => boolean
-  enterEditMode: () => void
-  toggleMode: () => void
-  cycleFace: () => void
-  save: () => Promise<void>
-  discardChanges: () => void
-  reload: () => Promise<void>
-  /** 采纳应用内别处（索引页/侧边栏）已落盘的元信息或图标变更，同步基线与版本标记。 */
-  syncPersistedMeta: (patch: PersistedNoteMetaPatch) => void
-}
-
-/** 外部改动冲突：本地未保存改动与外部传入的同一笔记改动并存时，暂存外部版本供三栏对照与选择。 */
-type NoteConflictState = {
-  manifest: HyperCortexNoteManifestV1
-  contents: Record<string, string>
-}
-
-export type NoteDetailSessionProps = {
-  gateway: HyperCortexGateway
-  scope: VaultScope
-  note: NoteMeta
-  visible: boolean
-  bodyScrollRef?: React.Ref<HTMLDivElement>
-  noteIndexMap: Record<string, { title: string; faceIds?: string[] }>
-  allNotesById: Record<string, NoteMeta>
-  refRelationsEpoch: number
-  /** 外部改动信号：仓库笔记被外部改动时自增，会话据此就地刷新或提示冲突。 */
-  externalChangeSignal?: number
-  faceSwitchRequest?: { noteId: string; faceId: string; seq: number } | null
-  faceSwitchLatestSeq?: number
-  onFaceSwitchConsumed?: (seq: number) => void
-  consumeInitSnapshot: (noteId: string) => NoteDetailSnapshotV1 | null
-  onOpenNote: (note: NoteMeta, faceId?: string) => void
-  onEnsureNoteCardInfoLoaded?: (meta: NoteMeta) => void | Promise<void>
-  onDirtyChange?: (payload: { noteId: string; dirty: boolean }) => void
-  onSaved: (payload: {
-    originalId: string
-    meta: NoteMeta
-    snapshotForNewId?: NoteDetailSnapshotV1
-  }) => void
-  trashEnabled: boolean
-  onRequestDeleteNote: (payload: { note: NoteMeta; mode: 'trash' | 'permanent' }) => Promise<void> | void
-  favoritesDoc?: HyperCortexFavoritesDocV1 | null
-  onFavoriteSaved?: (doc: HyperCortexFavoritesDocV1) => void
-  /** 「收藏于」标签点击：把右侧收藏夹栏切到该收藏夹并指明该笔记条目。 */
-  onRevealNoteInFavorites?: (folderId: string) => void
-  onPlayingChange?: (playing: boolean) => void
-  facePluginGlobalSettings?: Record<string, Record<string, unknown>>
-  globalFaceKindOrder?: readonly string[]
-  /** 全局关系图的持久化外观设置：局部关系图复用其外观，但不可在此修改。 */
-  graphSettings: HyperCortexGraphSettingsV1
+export type {
+  NoteDetailSessionHandle,
+  NoteDetailSessionProps,
+  NoteDetailSnapshotV1,
+  PersistedNoteMetaPatch,
 }
 
 export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteDetailSessionProps>(function NoteDetailSession(props, ref) {
@@ -390,26 +323,9 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
   loadedRef.current = loaded
 
   /** 统一读取通道：按笔记包读取清单与各面内容，构建内容存储与已保存基线。 */
-  const readNotePackage = React.useCallback(async (packageDir: string): Promise<{
-    manifest: HyperCortexNoteManifestV1
-    stores: Record<string, FaceContentStore>
-    savedContents: Record<string, string>
-  }> => {
-    const manifest = await gateway.notes.loadNoteManifest(scope, packageDir)
-    const faceIds = Object.keys(manifest.faces)
-    const faceDocs = await Promise.all(
-      faceIds.map(id => gateway.notes.loadNoteFace(scope, packageDir, id).catch(() => null)),
-    )
-    const stores: Record<string, FaceContentStore> = {}
-    const savedContents: Record<string, string> = {}
-    for (let i = 0; i < faceIds.length; i++) {
-      const faceId = faceIds[i]
-      const content = faceDocs[i]?.content ?? ''
-      savedContents[faceId] = content
-      const store = createFaceStore(faceId, manifest.faces[faceId].kind, content)
-      if (store) stores[faceId] = store
-    }
-    return { manifest, stores, savedContents }
+  const readNotePackage = React.useCallback(async (packageDir: string) => {
+    const raw = await loadNotePackageRaw(gateway, scope, packageDir)
+    return buildNotePackageStores(raw, createFaceStore)
   }, [createFaceStore, gateway, scope])
 
   /** 统一装载应用：把读取结果一次性落到会话状态（内容存储、面清单、笔记级字段与时间）。 */
@@ -436,38 +352,21 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     setTagInput('')
   }, [applyNoteManifest, replaceFaceStores, savedFaceIdsRef, setBaseFields, setEditDescription, setEditResources, setEditTags, setEditTitle, setNoteTimes, setTagInput])
 
-  /** 只读外部版本：读取清单与各面内容原文，不建立会话内容存储（用于冲突对照与干净刷新）。 */
-  const readNotePackageRaw = React.useCallback(async (packageDir: string): Promise<{ manifest: HyperCortexNoteManifestV1; contents: Record<string, string> }> => {
-    const manifest = await gateway.notes.loadNoteManifest(scope, packageDir)
-    const faceIds = Object.keys(manifest.faces)
-    const faceDocs = await Promise.all(
-      faceIds.map(id => gateway.notes.loadNoteFace(scope, packageDir, id).catch(() => null)),
-    )
-    const contents: Record<string, string> = {}
-    for (let i = 0; i < faceIds.length; i++) contents[faceIds[i]] = faceDocs[i]?.content ?? ''
-    return { manifest, contents }
-  }, [gateway, scope])
-
   /** 应用外部版本快照：以外部内容建立会话内容存储与已保存基线，就地替换当前笔记内容。 */
   const applyExternalSnapshot = React.useCallback((snapshot: NoteConflictState) => {
-    const stores: Record<string, FaceContentStore> = {}
-    for (const [faceId, faceManifest] of Object.entries(snapshot.manifest.faces)) {
-      const content = snapshot.contents[faceId] ?? ''
-      const store = createFaceStore(faceId, faceManifest.kind, content, content)
-      if (store) stores[faceId] = store
-    }
-    applyLoadedNote(snapshot.manifest, stores, { ...snapshot.contents })
+    const { manifest, stores, savedContents } = buildNotePackageStores(snapshot, createFaceStore, true)
+    applyLoadedNote(manifest, stores, savedContents)
   }, [applyLoadedNote, createFaceStore])
 
   /** 抓取外部版本（失败返回 null）；冲突对照与干净刷新共用同一读取通道。 */
   const fetchExternalSnapshot = React.useCallback(async (): Promise<NoteConflictState | null> => {
     if (isDraft || !String(note.dir || '').trim()) return null
     try {
-      return await readNotePackageRaw(note.dir)
+      return await loadNotePackageRaw(gateway, scope, note.dir)
     } catch {
       return null
     }
-  }, [isDraft, note.dir, readNotePackageRaw])
+  }, [gateway, isDraft, note.dir, scope])
 
   /** 抓取外部版本并进入冲突态（唤出三栏窗）：保存被版本保险丝拦下时调用。 */
   const captureExternalConflict = React.useCallback(async () => {

@@ -1,4 +1,3 @@
-import * as React from 'react'
 import { Box, FormControlLabel, Radio, RadioGroup, Typography } from '@mui/material'
 import type { HyperCortexSidebarSortModeV1 } from '../core'
 import { settingsSelectableSurfaceSx } from './settingsUiStyles'

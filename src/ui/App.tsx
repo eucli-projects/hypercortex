@@ -287,7 +287,7 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
       const target = e.target as Node | null
       if (!target || !e.currentTarget.contains(target)) return
       if (isInteractiveTarget(e.target)) return
-      gateway.host.startDragging()
+      void gateway.host.startDragging()
     },
     [gateway],
   )

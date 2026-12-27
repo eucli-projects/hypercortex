@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   addInitScript,
   attachPageTarget,
@@ -28,7 +28,7 @@ import {
   setViewport,
   waitForCondition,
   waitForPageTarget,
-} from '../../common/localinst/index.mjs'
+} from '../../common/node-cdp/index.mjs'
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..', '..', '..')
@@ -46,6 +46,7 @@ const DEFAULT_STEPS = 24
 const MAX_SEED = 0xffffffff
 const MAX_STEPS = 500
 const REPRODUCE_ENTRY = '.dev-tools/general-verification-tools/verify-ui-property/run.mjs'
+const DEV_ENDPOINT_REQUEST_TIMEOUT_MS = 5_000
 
 const ACTION_POOL = [
   { name: 'open_and_close_repo_switcher', weight: 3 },
@@ -90,7 +91,7 @@ function parseSafeInt(raw, optionName, min, max) {
   return value
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const options = { seed: DEFAULT_SEED, steps: DEFAULT_STEPS, backendExe: '', help: false }
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index]
@@ -135,7 +136,7 @@ function buildBackend(tempDir) {
   return backendExe
 }
 
-function mulberry32(seed) {
+export function mulberry32(seed) {
   let state = seed >>> 0
   return () => {
     state = (state + 0x6d2b79f5) | 0
@@ -231,7 +232,7 @@ async function waitForDevEndpoint(webPort, dataDir, harness) {
       }
       let response
       try {
-        response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(5_000) })
+        response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(DEV_ENDPOINT_REQUEST_TIMEOUT_MS) })
       } catch {
         return null
       }
@@ -569,4 +570,10 @@ async function main() {
   process.exitCode = await runVerification(options)
 }
 
-main()
+const isDirectRun =
+  process.argv[1] !== undefined &&
+  pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
+
+if (isDirectRun) {
+  main()
+}

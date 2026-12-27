@@ -90,7 +90,9 @@ export function ImageDialog(props: { open: boolean; controller: any; viewer: any
         const py = parseFloat(cs.paddingTop || '0') + parseFloat(cs.paddingBottom || '0')
         w = w - (isFinite(px) ? px : 0)
         h = h - (isFinite(py) ? py : 0)
-      } catch (_) {}
+      } catch {
+        // getComputedStyle 不可用时退回未扣 padding 的容器尺寸。
+      }
 
       w = Math.max(0, w)
       h = Math.max(0, h)
@@ -249,7 +251,9 @@ export function ImageDialog(props: { open: boolean; controller: any; viewer: any
         const pt = parseFloat(cs.paddingTop || '0')
         localX -= isFinite(pl) ? pl : 0
         localY -= isFinite(pt) ? pt : 0
-      } catch (_) {}
+      } catch {
+        // 读取滚轮目标几何信息失败时按 (0, 0) 锚点缩放。
+      }
 
       const factor = dy < 0 ? 1.12 : 1 / 1.12
       zoomAt(localX, localY, zoomRef.current * factor)
@@ -274,7 +278,9 @@ export function ImageDialog(props: { open: boolean; controller: any; viewer: any
       const r = el.getBoundingClientRect()
       localX = Number(e.clientX || 0) - r.left
       localY = Number(e.clientY || 0) - r.top
-    } catch (_) {}
+    } catch {
+      // 几何测量失败时保留默认坐标 (0, 0)。
+    }
 
     const iw = Number(imgSize.w || 0) * effectiveScale
     const ih = Number(imgSize.h || 0) * effectiveScale

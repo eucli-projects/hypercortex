@@ -11,6 +11,7 @@ import (
 const defaultThumbnailWidth = 320
 const defaultThumbnailHeight = 180
 const maxThumbnailDimension = 1920
+const videoThumbnailTimeout = 45 * time.Second
 
 func generateVideoThumbnailFile(source string, output string, width int, height int) error {
 	width, height = normalizeThumbnailSize(width, height)
@@ -43,7 +44,7 @@ func runFFmpeg(args []string) error {
 		Args:            args,
 		DependencyLabel: "视频缩略图依赖 ffmpeg ",
 		FailureLabel:    "视频缩略图生成失败",
-		Timeout:         45 * time.Second,
+		Timeout:         videoThumbnailTimeout,
 	})
 }
 

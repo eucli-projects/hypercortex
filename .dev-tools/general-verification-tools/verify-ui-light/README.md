@@ -17,7 +17,7 @@ node .dev-tools/general-verification-tools/verify-ui-light/run.mjs --backend-exe
 或经动作清单：
 
 ```bash
-node scripts/run-eucli-actions.mjs atom-ui-light
+go -C .dev-tools run ./cmd/run-actions --root .. atom-ui-light
 ```
 
 ## 验收内容

@@ -105,7 +105,8 @@ export function useOpenTabsPointerDnd(opts: OpenTabsPointerDndOptions) {
     cleanupRef.current = null
     try {
       fn?.()
-    } catch {
+    } catch (err) {
+      console.warn('[HyperCortex][tabs-dnd] 拖拽清理异常:', err)
     }
   }, [])
 

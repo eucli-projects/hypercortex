@@ -190,9 +190,9 @@ export function AssetPoolPanel({ gateway, scope, activeRepoId, onOpenAsset, filt
       upsertUploadTask(task)
       setUploadTaskView('active')
       setUploadPanelOpen(true)
-      gateway.host.toast('上传任务已开始')
+      void gateway.host.toast('上传任务已开始')
     } catch (err: any) {
-      gateway.host.toast(`上传失败：${String(err?.message || err || '未知错误')}`)
+      void gateway.host.toast(`上传失败：${String(err?.message || err || '未知错误')}`)
     } finally {
       uploadLaunchPendingRef.current = false
       setStartingUpload(false)
@@ -201,7 +201,7 @@ export function AssetPoolPanel({ gateway, scope, activeRepoId, onOpenAsset, filt
 
   const handleStartPastedUploadTask = React.useCallback(async (files: File[]) => {
     if (uploadLaunchPending || uploadLaunchPendingRef.current) {
-      gateway.host.toast('正在处理粘贴的附件，请稍后再试')
+      void gateway.host.toast('正在处理粘贴的附件，请稍后再试')
       return
     }
     uploadLaunchPendingRef.current = true
@@ -212,9 +212,9 @@ export function AssetPoolPanel({ gateway, scope, activeRepoId, onOpenAsset, filt
       upsertUploadTask(task)
       setUploadTaskView('active')
       setUploadPanelOpen(true)
-      gateway.host.toast(files.length > 1 ? `已开始上传 ${files.length} 个粘贴附件` : '已开始上传粘贴附件')
+      void gateway.host.toast(files.length > 1 ? `已开始上传 ${files.length} 个粘贴附件` : '已开始上传粘贴附件')
     } catch (err: any) {
-      gateway.host.toast(`粘贴附件失败：${String(err?.message || err || '未知错误')}`)
+      void gateway.host.toast(`粘贴附件失败：${String(err?.message || err || '未知错误')}`)
     } finally {
       uploadLaunchPendingRef.current = false
       setStartingPastedUpload(false)
@@ -227,7 +227,7 @@ export function AssetPoolPanel({ gateway, scope, activeRepoId, onOpenAsset, filt
     try {
       await pauseUploadTask(taskId)
     } catch (err: any) {
-      gateway.host.toast(`暂停失败：${String(err?.message || err || '未知错误')}`)
+      void gateway.host.toast(`暂停失败：${String(err?.message || err || '未知错误')}`)
     }
   }, [gateway, pauseUploadTask])
 
@@ -235,7 +235,7 @@ export function AssetPoolPanel({ gateway, scope, activeRepoId, onOpenAsset, filt
     try {
       await resumeUploadTask(taskId)
     } catch (err: any) {
-      gateway.host.toast(`继续失败：${String(err?.message || err || '未知错误')}`)
+      void gateway.host.toast(`继续失败：${String(err?.message || err || '未知错误')}`)
     }
   }, [gateway, resumeUploadTask])
 
@@ -243,7 +243,7 @@ export function AssetPoolPanel({ gateway, scope, activeRepoId, onOpenAsset, filt
     try {
       await cancelUploadTask(taskId)
     } catch (err: any) {
-      gateway.host.toast(`取消失败：${String(err?.message || err || '未知错误')}`)
+      void gateway.host.toast(`取消失败：${String(err?.message || err || '未知错误')}`)
     }
   }, [gateway, cancelUploadTask])
 
@@ -282,9 +282,9 @@ export function AssetPoolPanel({ gateway, scope, activeRepoId, onOpenAsset, filt
         setAssets(prev => prev.filter(asset => !deletedKeySet.has(assetRefKey(asset))))
         setSelectedAssetKeys(prev => new Set(Array.from(prev).filter(key => !deletedKeySet.has(key))))
       }
-      gateway.host.toast(failed ? `已移入回收站 ${deletedKeys.length} 个，失败 ${failed} 个` : `已移入回收站 ${deletedKeys.length} 个附件`)
+      void gateway.host.toast(failed ? `已移入回收站 ${deletedKeys.length} 个，失败 ${failed} 个` : `已移入回收站 ${deletedKeys.length} 个附件`)
     } catch (err: any) {
-      gateway.host.toast(`删除失败：${String(err?.message || err || '未知错误')}`)
+      void gateway.host.toast(`删除失败：${String(err?.message || err || '未知错误')}`)
     } finally {
       setDeleting(false)
       setDeleteTargets([])
@@ -325,7 +325,7 @@ export function AssetPoolPanel({ gateway, scope, activeRepoId, onOpenAsset, filt
   const handleCopySelectedMarkers = React.useCallback(() => {
     if (!selectedAssets.length) return
     const markers = selectedAssets.map(buildAssetMarker).join('\n')
-    gateway.clipboard.writeText(markers).then(
+    void gateway.clipboard.writeText(markers).then(
       () => gateway.host.toast(`已复制 ${selectedAssets.length} 个引用标记`),
       () => gateway.host.toast('复制失败'),
     )
@@ -336,11 +336,11 @@ export function AssetPoolPanel({ gateway, scope, activeRepoId, onOpenAsset, filt
     try {
       const thumbnailUrl = await loadAssetThumbnail({ gateway, scope, asset, width: 320, height: 180, force: true })
       setAssets(prev => updateAssetThumbnailState(prev, asset, { thumbnailUrl, thumbnailError: undefined }))
-      gateway.host.toast('缩略图已重建')
+      void gateway.host.toast('缩略图已重建')
     } catch (err: any) {
       const message = String(err?.message || err || '未知错误')
       setAssets(prev => updateAssetThumbnailState(prev, asset, { thumbnailUrl: undefined, thumbnailError: message }))
-      gateway.host.toast(`重建缩略图失败：${message}`)
+      void gateway.host.toast(`重建缩略图失败：${message}`)
     }
   }, [gateway, scope])
 
@@ -369,7 +369,7 @@ export function AssetPoolPanel({ gateway, scope, activeRepoId, onOpenAsset, filt
       if (thumbnailUrlsByKey.size || thumbnailErrorsByKey.size) {
         setAssets(prev => applyAssetThumbnailResults(prev, { thumbnailUrlsByKey, thumbnailErrorsByKey }))
       }
-      gateway.host.toast(failed ? `缩略图重建完成，失败 ${failed} 个` : `已重建 ${thumbnailUrlsByKey.size} 个缩略图`)
+      void gateway.host.toast(failed ? `缩略图重建完成，失败 ${failed} 个` : `已重建 ${thumbnailUrlsByKey.size} 个缩略图`)
     } finally {
       setRebuildingThumbnails(false)
     }
@@ -392,9 +392,9 @@ export function AssetPoolPanel({ gateway, scope, activeRepoId, onOpenAsset, filt
         }
       }
       setAssets(prev => applyAssetThumbnailResults(prev, { thumbnailUrlsByKey, thumbnailErrorsByKey }))
-      gateway.host.toast(thumbnailErrorsByKey.size ? `全部支持类型缩略图重建完成，失败 ${thumbnailErrorsByKey.size} 个` : `已重建 ${thumbnailUrlsByKey.size} 个缩略图`)
+      void gateway.host.toast(thumbnailErrorsByKey.size ? `全部支持类型缩略图重建完成，失败 ${thumbnailErrorsByKey.size} 个` : `已重建 ${thumbnailUrlsByKey.size} 个缩略图`)
     } catch (err: any) {
-      gateway.host.toast(`全部重建失败：${String(err?.message || err || '未知错误')}`)
+      void gateway.host.toast(`全部重建失败：${String(err?.message || err || '未知错误')}`)
     } finally {
       setRebuildingThumbnails(false)
     }

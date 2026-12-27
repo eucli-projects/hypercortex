@@ -1,4 +1,3 @@
-import * as React from 'react'
 import { Box, Button, Typography } from '@mui/material'
 import {
   MODAL_CAPABLE_PAGE_IDS,

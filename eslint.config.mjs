@@ -207,11 +207,18 @@ export default tseslint.config(
       'hyp-cli/**',
       '.tmp/**',
       'scripts/**',
+      '.dev-tools/**',
     ],
   },
   {
     files: SOURCE_FILES,
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
     linterOptions: {
       reportUnusedDisableDirectives: 'off',
     },
@@ -226,7 +233,8 @@ export default tseslint.config(
           destructuredArrayIgnorePattern: '^_',
         },
       ],
-      'no-empty': ['error', { allowEmptyCatch: true }],
+      '@typescript-eslint/no-floating-promises': 'error',
+      'no-empty': ['error', { allowEmptyCatch: false }],
     },
   },
   {

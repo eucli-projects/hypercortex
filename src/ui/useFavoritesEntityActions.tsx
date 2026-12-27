@@ -99,9 +99,13 @@ export function deleteEntityThenRemoveRefs(opts: {
   removeRefs: (refIds: readonly string[]) => void
 }): void {
   const pending = opts.deleteEntity()
-  Promise.resolve(pending).then(deleted => {
-    if (opts.refIds.length && deleted) opts.removeRefs(opts.refIds)
-  })
+  void Promise.resolve(pending)
+    .then(deleted => {
+      if (opts.refIds.length && deleted) opts.removeRefs(opts.refIds)
+    })
+    .catch(err => {
+      console.warn('[HyperCortex][favorites] 删除本体回调异常，保留收藏引用:', err)
+    })
 }
 
 export function useFavoritesEntityActions(caps: FavoritesEntityCapabilities) {
