@@ -42,6 +42,6 @@ Go 侧车对数据目录持有跨进程排他文件锁（`.hypercortex.lock`）�
 - App 启动时按 `CLI > Env > 本体旁边 launch.local.json > 默认值` 解析配置。
 - `pnpm run dev`（vite 配置）与 `pnpm run tauri:dev` 都按 `HYPERCORTEX_DEV_SERVER_PORT > devServerPort > 1432` 对齐前端开发服务器端口；可通过 `HYPERCORTEX_VITE_CACHE_DIR` 隔离 Vite 缓存目录。
 - 正式发版包从不包含 `launch.local.json`。
-- 自动化实机验证由仓内零依赖 `.dev-tools/common/localinst/` 会话驱动，见 [verify-isolation](../.dev-tools/general-verification-tools/verify-isolation/README.md) 与 [通用验证原子](../.dev-tools/general-verification-tools/README.md)。
+- 自动化实机验证由仓内零依赖 `.dev-tools/common/node-cdp/` 会话驱动，见 [verify-app-isolation](../.dev-tools/general-verification-tools/verify-app-isolation/README.md) 与 [应用验证插件](../.dev-tools/general-verification-tools/README.md)。
 
 <!-- edm-dep: launch/launch.example.json @ a8319309bf42 -->

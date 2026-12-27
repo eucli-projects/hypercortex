@@ -99,7 +99,10 @@ function ensureHook() {
         if (!v) data.keepAttr = false
         else data.attrValue = v
       }
-    } catch (_) {}
+    } catch {
+      // 属性消毒钩子异常时默认保守丢弃该属性，避免放行未校验内容。
+      data.keepAttr = false
+    }
   })
 }
 
@@ -131,7 +134,9 @@ export function sanitizeHtml(html: unknown, policy?: RenderSafetyPolicy): string
       } finally {
         activeMode = prevMode
       }
-    } catch (_) {}
+    } catch (err) {
+      console.warn('[HyperCortex][sanitizer] DOMPurify HTML 消毒异常，改用白名单降级过滤:', err)
+    }
   }
 
   // DOMPurify 不可用时的降级方案：TreeWalker 白名单过滤
@@ -191,7 +196,11 @@ export function sanitizeSvg(svg: unknown, policy?: RenderSafetyPolicy): string {
       .replace(/\shref\s*=\s*("\s*javascript:[^"]*"|'\s*javascript:[^']*'|\s*javascript:[^\s>]+)/gi, '')
   }
   if (DOMPurify && typeof DOMPurify.sanitize === 'function') {
-    try { return DOMPurify.sanitize(raw, { USE_PROFILES: { svg: true, svgFilters: true } }) } catch (_) {}
+    try {
+      return DOMPurify.sanitize(raw, { USE_PROFILES: { svg: true, svgFilters: true } })
+    } catch (err) {
+      console.warn('[HyperCortex][sanitizer] DOMPurify SVG 消毒异常，回退原始输出:', err)
+    }
   }
   return raw
 }

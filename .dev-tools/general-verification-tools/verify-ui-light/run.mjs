@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   addInitScript,
   attachPageTarget,
@@ -27,7 +27,7 @@ import {
   setViewport,
   waitForCondition,
   waitForPageTarget,
-} from '../../common/localinst/index.mjs'
+} from '../../common/node-cdp/index.mjs'
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..', '..', '..')
@@ -40,6 +40,7 @@ const REPORT_FILE = 'verify-ui-light.report.json'
 const SCREENSHOT_FILE = 'ui-light-verified.png'
 const SCREENSHOT_MIN_BYTES = 1024
 const EXPECTED_REPO_TITLE = '烟测仓库-01'
+const DEV_ENDPOINT_REQUEST_TIMEOUT_MS = 5_000
 
 const HELP_TEXT = `轻量快检档界面自动化验收（verify-ui-light）
 
@@ -51,7 +52,7 @@ const HELP_TEXT = `轻量快检档界面自动化验收（verify-ui-light）
   -h, --help            显示本帮助
 `
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const options = { backendExe: '', help: false }
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
@@ -123,7 +124,7 @@ async function waitForDevEndpoint(webPort, dataDir, harness) {
       }
       let response
       try {
-        response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(5_000) })
+        response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(DEV_ENDPOINT_REQUEST_TIMEOUT_MS) })
       } catch {
         return null
       }
@@ -432,4 +433,10 @@ async function main() {
   process.exitCode = await runVerification(options)
 }
 
-main()
+const isDirectRun =
+  process.argv[1] !== undefined &&
+  pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
+
+if (isDirectRun) {
+  main()
+}

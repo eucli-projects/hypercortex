@@ -20,6 +20,8 @@ hyp-cli/*.exe
 hyp-cli/*.test
 hyp-cli/hyp-data/
 hyp-cli/dist/
+.dev-tools/*.exe
+.dev-tools/*.test
 *.test.exe
 
 # ---------- 运行时数据（应用运行期落盘，不入库）----------

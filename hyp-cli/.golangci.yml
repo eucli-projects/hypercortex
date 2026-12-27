@@ -9,6 +9,7 @@ linters:
     - unused
     - ineffassign
     - bodyclose
+    - depguard
     - nilerr
     - errorlint
     - unconvert
@@ -35,6 +36,17 @@ linters:
       forbid:
         - pattern: '^time\.Sleep$'
           msg: "禁用 time.Sleep：请改用事件通知、状态流转或可取消的 context + time.NewTimer"
+    depguard:
+      rules:
+        hypcore-no-cli-coupling:
+          list-mode: lax
+          files:
+            - '**/internal/hypcore/**'
+          deny:
+            - pkg: hyp-cli/internal/cli
+              desc: "核心引擎 hypcore 禁止反向依赖 CLI 命令层，保持单向分层边界"
+            - pkg: hyp-cli/cmd
+              desc: "核心引擎 hypcore 禁止反向依赖 cmd 入口层"
   exclusions:
     rules:
       - path: '(_test\.go|/testdata/|\\testdata\\)'

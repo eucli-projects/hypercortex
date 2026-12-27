@@ -58,7 +58,8 @@ export function useIndexLayoutEditor(opts: Options) {
     return () => {
       try {
         cleanupRef.current?.()
-      } catch {
+      } catch (err) {
+        console.warn('[HyperCortex][index-layout] 卸载清理异常:', err)
       }
     }
   }, [])

@@ -229,7 +229,7 @@ export function EpubAssetReader({ blobUrl, toolbarHost }: AssetPreviewContext) {
     setAtStart(true)
     setAtEnd(false)
 
-    ;(async () => {
+    void (async () => {
       try {
         const arrayBuffer = await blobUrlToArrayBuffer(blobUrl)
         if (cancelled) return

@@ -1,4 +1,3 @@
-import * as React from 'react'
 import { Box, Typography } from '@mui/material'
 import type { HyperCortexColorPresetIdV1 } from '../core'
 import { HYPERCORTEX_COLOR_PRESETS } from './colorPresets'

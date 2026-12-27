@@ -76,8 +76,10 @@ export function useNoteDetailReferences(input: UseNoteDetailReferencesInput): No
       const meta = allNotesById[id]
       if (!meta) continue
       try {
-        void Promise.resolve(onEnsureNoteCardInfoLoaded(meta)).catch(() => {})
-      } catch (_) {}
+        void Promise.resolve(onEnsureNoteCardInfoLoaded(meta)).catch(() => undefined)
+      } catch (err) {
+        console.warn('[HyperCortex][refs] 预加载引用卡片信息失败:', err)
+      }
     }
   }, [allNotesById, draftRefIds, loaded, onEnsureNoteCardInfoLoaded])
 

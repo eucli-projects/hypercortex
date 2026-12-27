@@ -18,7 +18,7 @@ func TestParseMarkdownRefsSkipsCodeAndParsesValidAndInvalid(t *testing.T) {
 		"",
 		"普通注释忽略：<!-- TODO: 普通说明 --> 和 <!-- edm-dep: README.md @ abcdef -->",
 		"行内反引号示例应跳过：`<!-- hyp-ref: fake @ 1 -->` 与 ``<!-- hyp-ref: fake2 @ 2 -->`` 与 ```<!-- hyp-ref: fake3 @ 3 -->```",
-		"单个未闭合反引号 ` 不应吞掉后面的真实引用：<!-- hyp-ref: 开发规范仓库 @ 20261205204103396 -->",
+		"单个未闭合反引号 ` 不应吞掉后面的真实引用：<!-- hyp-ref: 示例知识库 @ 20261205204103396 -->",
 		"",
 		"```markdown",
 		"<!-- hyp-ref: fenced-backtick @ 100 -->",
@@ -51,7 +51,7 @@ func TestParseMarkdownRefsSkipsCodeAndParsesValidAndInvalid(t *testing.T) {
 	}
 
 	// 第 1 条：中文仓库 id，无版本号。
-	if refs[0].FormatError != "" || refs[0].RepoID != "开发规范仓库" || refs[0].NoteID != "20261205204103396" || refs[0].HasVersion || refs[0].Line != 5 {
+	if refs[0].FormatError != "" || refs[0].RepoID != "示例知识库" || refs[0].NoteID != "20261205204103396" || refs[0].HasVersion || refs[0].Line != 5 {
 		t.Fatalf("ref[0] = %#v", refs[0])
 	}
 	// 第 2 条：带版本号。

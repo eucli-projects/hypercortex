@@ -112,11 +112,11 @@ func TestSearchQueryUnfiledFilter(t *testing.T) {
 	}
 	scope := testRepoID(t, svc)
 	idx := noteSearchIndex{Version: noteSearchIndexVersion, Notes: map[string]noteSearchEntry{
-		"note-in-root":   {Title: "根夹笔记", Dir: "Notes/2026-12/note-in-root", UpdatedAtMs: 4000},
-		"note-in-sub":    {Title: "子夹笔记", Dir: "Notes/2026-12/note-in-sub", UpdatedAtMs: 3000},
-		"note-orphan-1":  {Title: "孤儿新", Dir: "Notes/2026-12/note-orphan-1", UpdatedAtMs: 5000},
-		"note-orphan-2":  {Title: "孤儿旧", Dir: "Notes/2026-12/note-orphan-2", UpdatedAtMs: 1000},
-		"note-orphan-3":  {Title: "孤儿中", Dir: "Notes/2026-12/note-orphan-3", UpdatedAtMs: 2000},
+		"note-in-root":  {Title: "根夹笔记", Dir: "Notes/2026-12/note-in-root", UpdatedAtMs: 4000},
+		"note-in-sub":   {Title: "子夹笔记", Dir: "Notes/2026-12/note-in-sub", UpdatedAtMs: 3000},
+		"note-orphan-1": {Title: "孤儿新", Dir: "Notes/2026-12/note-orphan-1", UpdatedAtMs: 5000},
+		"note-orphan-2": {Title: "孤儿旧", Dir: "Notes/2026-12/note-orphan-2", UpdatedAtMs: 1000},
+		"note-orphan-3": {Title: "孤儿中", Dir: "Notes/2026-12/note-orphan-3", UpdatedAtMs: 2000},
 	}}
 	if err := svc.saveNoteSearchIndex(scope, idx); err != nil {
 		t.Fatal(err)

@@ -11,7 +11,7 @@
 node .dev-tools/general-verification-tools/verify-external-sync/run.mjs
 
 # 经动作清单运行
-node scripts/run-eucli-actions.mjs atom-external-sync
+go -C .dev-tools run ./cmd/run-actions --root .. atom-external-sync
 ```
 
 ## 验收内容

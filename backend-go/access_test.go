@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/hex"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -36,8 +37,11 @@ func TestCreateExternalAccessKeyPersistsWithIdentity(t *testing.T) {
 	if entry.Name != "主力密钥" {
 		t.Fatalf("name = %q, want 主力密钥", entry.Name)
 	}
-	if len(entry.Key) != 64 || strings.Trim(entry.Key, "0123456789abcdef") != "" {
-		t.Fatalf("key format = %q, want 64-hex", entry.Key)
+	if len(entry.Key) != 64 || entry.Key != strings.ToLower(entry.Key) {
+		t.Fatalf("key format = %q, want 64-char lowercase hex", entry.Key)
+	}
+	if _, err := hex.DecodeString(entry.Key); err != nil {
+		t.Fatalf("key hex decode failed for %q: %v", entry.Key, err)
 	}
 	if entry.RepoID != repoID || entry.CreatedAtMs <= 0 {
 		t.Fatalf("entry = %#v", entry)

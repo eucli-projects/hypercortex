@@ -1,5 +1,5 @@
 # gitleaks 配置：在默认规则集之上，仅排除非源码的构建、依赖、缓存与运行产物。
-# 测试源码不得整目录放行；确需放行的单点误报必须在下方以精确路径 + 精确字面量声明。
+# 测试源码不得整目录放行；确需放行的单点误报必须在下方以精确提交/字面量声明并注明原因。
 [extend]
 useDefault = true
 
@@ -29,11 +29,11 @@ paths = [
   '''(?i)\.tsbuildinfo$''',
 ]
 
-# 已知测试误报的最小放行：backend-go/access_test.go 用 "0123456789abcdef" 校验
-# 64 位十六进制字符集，会被 generic-api-key 规则误判。仅放行该文件中的该字面量，
-# 严禁放行整个测试目录或整个文件。condition = "AND" 保证路径与字面量必须同时命中。
+# 历史提交单点误报的最小放行：历史提交 d09d6b6 中校验 64 位十六进制字符集时曾使用
+# 字面量 "0123456789abcdef"，被 generic-api-key 规则误判。现行源码已改用 encoding/hex
+# 校验；此处仅按精确提交 SHA + 精确字面量放行历史扫描（condition = "AND"）。
 [[allowlists]]
-description = "backend-go/access_test.go 的十六进制字符集校验串误报"
+description = "历史提交 d09d6b6 的十六进制字符集校验串误报（现行源码已改用 encoding/hex）"
 condition = "AND"
-paths = ['''(^|[\\/])backend-go[\\/]access_test\.go$''']
+commits = ["d09d6b6f5dbbf0c336c8e782505447b62f0de633"]
 regexes = ['''0123456789abcdef''']

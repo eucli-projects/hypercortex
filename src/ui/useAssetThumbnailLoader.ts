@@ -41,7 +41,7 @@ export function useAssetThumbnailLoader({
     let cancelled = false
     const loadPlan = loadPlanKey.split('\n').map(parseThumbnailLoadPlanEntry)
 
-    ;(async () => {
+    void (async () => {
       for (const plannedAsset of loadPlan) {
         if (cancelled) break
         const asset = assetsByKeyRef.current.get(plannedAsset.key)

@@ -1,4 +1,3 @@
-import * as React from 'react'
 import { Box, ClickAwayListener, Paper, Popper, Slider, Switch, Typography } from '@mui/material'
 import {
   GRAPH_CENTER_STRENGTH_MAX,

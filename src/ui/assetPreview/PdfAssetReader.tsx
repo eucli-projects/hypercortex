@@ -92,7 +92,7 @@ export function PdfAssetReader({ blobUrl, toolbarHost }: AssetPreviewContext) {
     visiblePagesRef.current = new Set([1])
     documentKeyRef.current = `${blobUrl}:${Date.now()}`
 
-    ;(async () => {
+    void (async () => {
       try {
         const arrayBuffer = await fetch(blobUrl).then(response => {
           if (!response.ok) throw new Error(`读取 PDF 文件失败：${response.status}`)
@@ -110,7 +110,7 @@ export function PdfAssetReader({ blobUrl, toolbarHost }: AssetPreviewContext) {
 
     return () => {
       cancelled = true
-      loadingTask?.destroy()
+      void loadingTask?.destroy()
     }
   }, [blobUrl])
 
@@ -122,7 +122,7 @@ export function PdfAssetReader({ blobUrl, toolbarHost }: AssetPreviewContext) {
     if (!pdf) return
     let cancelled = false
 
-    ;(async () => {
+    void (async () => {
       let page: PdfPageProxy | null = null
       try {
         page = await pdf.getPage(1)

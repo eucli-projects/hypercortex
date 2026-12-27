@@ -1,4 +1,3 @@
-import * as React from 'react'
 import { Typography } from '@mui/material'
 import type { AssetEntry } from '../../assetTypes'
 import type { ImageViewController } from '../preview/useImageViewerController'

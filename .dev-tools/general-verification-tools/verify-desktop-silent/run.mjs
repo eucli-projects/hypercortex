@@ -29,7 +29,7 @@ import {
   reserveLoopbackPort,
   runCleanPowerShell,
   waitForCondition,
-} from '../../common/localinst/index.mjs'
+} from '../../common/node-cdp/index.mjs'
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..', '..', '..')
@@ -58,7 +58,7 @@ const HELP_TEXT = `完整静默实机档桌面验收（verify-desktop-silent）
   -h, --help           显示本帮助
 `
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const options = { appDir: '', buildIfMissing: false, help: false }
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
@@ -82,7 +82,7 @@ function parseArgs(argv) {
   return options
 }
 
-function isAppPageUrl(url) {
+export function isAppPageUrl(url) {
   return APP_PAGE_URL_PREFIXES.some((prefix) => String(url ?? '').startsWith(prefix))
 }
 
@@ -266,7 +266,7 @@ function runWindowProbe(appDir, expectedWebviewDir, poisonWebviewDir) {
   return JSON.parse(stdout)
 }
 
-function checkMainWindowHandles(mainWindowHandles) {
+export function checkMainWindowHandles(mainWindowHandles) {
   if (!Array.isArray(mainWindowHandles) || mainWindowHandles.length === 0) return false
   return mainWindowHandles.every(
     (item) =>

@@ -19,7 +19,7 @@ export function WordAssetReader({ blobUrl, title }: AssetPreviewContext) {
     setSrcDoc('')
     setError(null)
 
-    ;(async () => {
+    void (async () => {
       try {
         const arrayBuffer = await blobToArrayBuffer(blobUrl)
         const result = await renderDocxArrayBufferToHtml(arrayBuffer)
