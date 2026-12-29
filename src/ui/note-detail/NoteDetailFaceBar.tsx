@@ -6,6 +6,7 @@ import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded'
 
 import type { HyperCortexNoteFaceManifestV2 } from '../../noteFaces'
 import { resolveFaceLabel, type FaceDeclaration } from '../../facePlugins'
+import { ContextMenu, type ContextMenuItem } from '../ContextMenu'
 import { menuPaperSx } from '../pluginUiStyles'
 import { useWorkspaceVisible } from '../workspaceVisibility'
 import { estimateFaceItemWidth, partitionFaceBarItems } from './faceBarOverflow'
@@ -25,9 +26,13 @@ export type NoteDetailFaceBarProps = {
   faces: readonly string[]
   faceManifests: Record<string, HyperCortexNoteFaceManifestV2>
   creatableFaceDeclarations: readonly FaceDeclaration[]
+  deletableFaceIds?: readonly string[]
   onSelectFace: (faceId: string) => void
   onCopyFaceRef: (faceId: string) => void
   onAddFace: (kind: string) => void
+  onRequestDeleteFace?: (faceId: string) => void
+  onOpenFaceSettings?: () => void
+  canOpenFaceSettings?: boolean
   /** 供单测注入容器可用宽度；生产环境由 ResizeObserver 实时测量槽位宽度。 */
   availableWidthOverride?: number
 }
@@ -38,9 +43,13 @@ export function NoteDetailFaceBar(props: NoteDetailFaceBarProps): React.ReactNod
     faces,
     faceManifests,
     creatableFaceDeclarations,
+    deletableFaceIds,
     onSelectFace,
     onCopyFaceRef,
     onAddFace,
+    onRequestDeleteFace,
+    onOpenFaceSettings,
+    canOpenFaceSettings = false,
     availableWidthOverride,
   } = props
 
@@ -49,6 +58,56 @@ export function NoteDetailFaceBar(props: NoteDetailFaceBarProps): React.ReactNod
   const observerRef = React.useRef<ResizeObserver | null>(null)
   const [overflowAnchorEl, setOverflowAnchorEl] = React.useState<HTMLElement | null>(null)
   const [addMenuAnchorEl, setAddMenuAnchorEl] = React.useState<HTMLElement | null>(null)
+  const [contextMenu, setContextMenu] = React.useState<{ x: number; y: number; faceId: string } | null>(null)
+
+  const openFaceContextMenu = React.useCallback((event: React.MouseEvent, targetFaceId: string) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setOverflowAnchorEl(null)
+    setAddMenuAnchorEl(null)
+    setContextMenu({ x: event.clientX, y: event.clientY, faceId: targetFaceId })
+  }, [])
+
+  const closeFaceContextMenu = React.useCallback(() => {
+    setContextMenu(null)
+  }, [])
+
+  const contextMenuItems = React.useMemo<ContextMenuItem[]>(() => {
+    if (!contextMenu) return []
+    const targetFaceId = contextMenu.faceId
+    const items: ContextMenuItem[] = []
+    if (targetFaceId !== face) {
+      items.push({
+        id: 'switch-face',
+        label: '切换到此面',
+        onSelect: () => onSelectFace(targetFaceId),
+      })
+    }
+    items.push({
+      id: 'copy-face-ref',
+      label: '复制此面引用占位符',
+      onSelect: () => onCopyFaceRef(targetFaceId),
+    })
+    if (onOpenFaceSettings) {
+      items.push({
+        id: 'face-settings',
+        label: '面顺序与设置…',
+        disabled: !canOpenFaceSettings,
+        onSelect: () => onOpenFaceSettings(),
+      })
+    }
+    if (onRequestDeleteFace) {
+      const deletable = deletableFaceIds ? deletableFaceIds.includes(targetFaceId) : false
+      items.push({
+        id: 'delete-face',
+        label: '删除此面…',
+        danger: true,
+        disabled: !deletable,
+        onSelect: () => onRequestDeleteFace(targetFaceId),
+      })
+    }
+    return items
+  }, [canOpenFaceSettings, contextMenu, deletableFaceIds, face, onCopyFaceRef, onOpenFaceSettings, onRequestDeleteFace, onSelectFace])
 
   // 用回调 ref 挂载/卸载 ResizeObserver，避免引入额外 useEffect。
   const handleContainerRef = React.useCallback((node: HTMLDivElement | null) => {
@@ -145,6 +204,7 @@ export function NoteDetailFaceBar(props: NoteDetailFaceBarProps): React.ReactNod
           return (
             <Box
               key={f}
+              onContextMenu={e => openFaceContextMenu(e, f)}
               sx={{
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -262,6 +322,7 @@ export function NoteDetailFaceBar(props: NoteDetailFaceBarProps): React.ReactNod
                   <MenuItem
                     key={f}
                     data-overflow-face-item={f}
+                    onContextMenu={e => openFaceContextMenu(e, f)}
                     onClick={() => {
                       setOverflowAnchorEl(null)
                       onSelectFace(f)
@@ -338,6 +399,14 @@ export function NoteDetailFaceBar(props: NoteDetailFaceBarProps): React.ReactNod
           </>
         ) : null}
       </Box>
+
+      <ContextMenu
+        open={Boolean(contextMenu)}
+        x={contextMenu?.x ?? 0}
+        y={contextMenu?.y ?? 0}
+        items={contextMenuItems}
+        onClose={closeFaceContextMenu}
+      />
     </Box>
   )
 }

@@ -31,6 +31,7 @@ export type NoteDetailDialogsProps = {
   setDeleteNoteConfirmOpen: React.Dispatch<React.SetStateAction<boolean>>
   confirmDeleteNote: () => Promise<void>
   deleteFaceTarget: NoteFaceId | null
+  deleteFacePersisted: boolean
   setDeleteFaceTarget: React.Dispatch<React.SetStateAction<NoteFaceId | null>>
   faceManifests: Record<string, HyperCortexNoteFaceManifestV2>
   faceStoresRef: React.MutableRefObject<Record<string, FaceContentStore>>
@@ -65,6 +66,7 @@ export function NoteDetailDialogs(props: NoteDetailDialogsProps): React.ReactNod
     setDeleteNoteConfirmOpen,
     confirmDeleteNote,
     deleteFaceTarget,
+    deleteFacePersisted,
     setDeleteFaceTarget,
     faceManifests,
     faceStoresRef,
@@ -115,14 +117,16 @@ export function NoteDetailDialogs(props: NoteDetailDialogsProps): React.ReactNod
       </Dialog>
 
       <Dialog open={workspaceVisible && !!deleteFaceTarget} onClose={() => setDeleteFaceTarget(null)} maxWidth="xs" fullWidth>
-        <DialogTitle>{trashEnabled ? '移入回收站' : '永久删除面'}</DialogTitle>
+        <DialogTitle>{!deleteFacePersisted ? '移除未保存的面' : trashEnabled ? '移入回收站' : '永久删除面'}</DialogTitle>
         <DialogContent>
           <Typography sx={{ fontSize: 13, lineHeight: 1.6, color: 'rgba(0,0,0,.72)' }}>
-            {trashEnabled
-              ? `确定将笔记的「${deleteFaceTarget ? resolveFaceLabel(deleteFaceTarget, faceManifests) : ''}」面移入回收站吗？删除后可在回收站恢复。`
-              : `回收站当前未启用。确定永久删除笔记的「${deleteFaceTarget ? resolveFaceLabel(deleteFaceTarget, faceManifests) : ''}」面吗？此操作不可撤销。`}
+            {!deleteFacePersisted
+              ? `确定移除尚未保存的「${deleteFaceTarget ? resolveFaceLabel(deleteFaceTarget, faceManifests) : ''}」面吗？这会直接丢弃该面的未保存内容。`
+              : trashEnabled
+                ? `确定将笔记的「${deleteFaceTarget ? resolveFaceLabel(deleteFaceTarget, faceManifests) : ''}」面移入回收站吗？删除后可在回收站恢复。`
+                : `回收站当前未启用。确定永久删除笔记的「${deleteFaceTarget ? resolveFaceLabel(deleteFaceTarget, faceManifests) : ''}」面吗？此操作不可撤销。`}
           </Typography>
-          {dirty && !!faceStoresRef.current[String(deleteFaceTarget || '').trim()]?.isDirty() ? (
+          {deleteFacePersisted && dirty && !!faceStoresRef.current[String(deleteFaceTarget || '').trim()]?.isDirty() ? (
             <Typography sx={{ mt: 1, fontSize: 12, lineHeight: 1.6, color: 'rgba(0,0,0,.56)' }}>
               提示：会丢弃该面的未保存改动。
             </Typography>
@@ -131,7 +135,7 @@ export function NoteDetailDialogs(props: NoteDetailDialogsProps): React.ReactNod
         <DialogActions>
           <Button onClick={() => setDeleteFaceTarget(null)} disabled={deleting === 'face'}>取消</Button>
           <Button variant="contained" color="error" onClick={() => void confirmDeleteFace()} disabled={deleting === 'face' || saving}>
-            {deleting === 'face' ? '处理中…' : trashEnabled ? '移入回收站' : '永久删除'}
+            {deleting === 'face' ? '处理中…' : !deleteFacePersisted ? '移除' : trashEnabled ? '移入回收站' : '永久删除'}
           </Button>
         </DialogActions>
       </Dialog>

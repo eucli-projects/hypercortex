@@ -4,9 +4,11 @@ import { buildNotePlaceholderForCopy } from '../notePlaceholder'
 import type { HyperCortexGateway } from '../gateway'
 import type { NoteMeta, VaultScope } from '../core'
 import type { HyperCortexNoteManifestV1 } from '../noteSchema'
+import type { HyperCortexNoteFaceManifestV2 } from '../noteFaces'
 import type { FaceContentStore } from '../facePlugins'
 import type { HyperCortexFavoritesDocV1 } from '../favorites'
 import type { NoteFaceId } from './note-detail/noteDetailTools'
+import { isFacePersistedOnDisk, mergeUnsavedFacesIntoManifest } from './note-detail/noteFaceDirty'
 import type { NoteDetailSnapshotV1 } from './NoteDetailSession'
 import { useFavoriteTargets } from './useFavoriteTargets'
 
@@ -29,8 +31,13 @@ export type UseNoteDetailToolbarInput = {
   applyNoteManifest: (manifest: HyperCortexNoteManifestV1) => void
   resetFaceViewState: () => void
   setEditing: React.Dispatch<React.SetStateAction<boolean>>
+  faces: NoteFaceId[]
+  faceManifests: Record<string, HyperCortexNoteFaceManifestV2>
   faceStoresRef: React.MutableRefObject<Record<string, FaceContentStore>>
   faceSavedContentsRef: React.MutableRefObject<Record<string, string>>
+  savedFaceIdsRef: React.MutableRefObject<Set<string>>
+  setSavedFaceIds: (next: Set<string>) => void
+  removeInMemoryFace: (faceId: string, opts?: { dropFromBaseline?: boolean }) => void
   readNotePackage: (packageDir: string) => Promise<{
     manifest: HyperCortexNoteManifestV1
     stores: Record<string, FaceContentStore>
@@ -87,8 +94,13 @@ export function useNoteDetailToolbar(input: UseNoteDetailToolbarInput): NoteDeta
     applyNoteManifest,
     resetFaceViewState,
     setEditing,
+    faces,
+    faceManifests,
     faceStoresRef,
     faceSavedContentsRef,
+    savedFaceIdsRef,
+    setSavedFaceIds,
+    removeInMemoryFace,
     readNotePackage,
     applyLoadedNote,
   } = input
@@ -167,15 +179,37 @@ export function useNoteDetailToolbar(input: UseNoteDetailToolbarInput): NoteDeta
 
   const confirmDeleteFace = React.useCallback(async () => {
     const targetFaceId = String(deleteFaceTarget || '').trim()
+    if (!targetFaceId || deleting || saving) return
+    const persisted = isFacePersistedOnDisk({
+      isDraft,
+      noteDir: note.dir,
+      faceId: targetFaceId,
+      baselineFaceIds: savedFaceIdsRef.current,
+    })
+    if (!persisted) {
+      removeInMemoryFace(targetFaceId, { dropFromBaseline: isDraft })
+      setDeleteFaceTarget(null)
+      void gateway.host.toast('已移除未保存的面')
+      return
+    }
     const dir = String(note.dir || '').trim()
-    if (!targetFaceId || !dir || deleting || saving) return
     setDeleting('face')
     try {
       const mode: 'trash' | 'permanent' = trashEnabled ? 'trash' : 'permanent'
       const result = await gateway.notes.deleteNoteFace(scope, dir, targetFaceId, mode)
+      const previousBaseline = savedFaceIdsRef.current
       delete faceStoresRef.current[targetFaceId]
       delete faceSavedContentsRef.current[targetFaceId]
-      applyNoteManifest(result.manifest)
+      setSavedFaceIds(new Set(Object.keys(result.manifest.faces)))
+      applyNoteManifest(
+        mergeUnsavedFacesIntoManifest({
+          persistedManifest: result.manifest,
+          previousBaselineFaceIds: previousBaseline,
+          currentFaces: faces,
+          currentFaceManifests: faceManifests,
+          deletedFaceId: targetFaceId,
+        }),
+      )
       setDeleteFaceTarget(null)
       onSaved({ originalId: noteId, meta: result.meta })
       void gateway.host.toast(mode === 'trash' ? '已移入回收站（可在回收站恢复）' : '已删除面')
@@ -184,7 +218,7 @@ export function useNoteDetailToolbar(input: UseNoteDetailToolbarInput): NoteDeta
     } finally {
       setDeleting('')
     }
-  }, [applyNoteManifest, deleteFaceTarget, deleting, gateway, note.dir, noteId, onSaved, saving, scope, trashEnabled])
+  }, [applyNoteManifest, deleteFaceTarget, deleting, faceManifests, faceSavedContentsRef, faceStoresRef, faces, gateway, isDraft, note.dir, noteId, onSaved, removeInMemoryFace, savedFaceIdsRef, saving, scope, setDeleting, setSavedFaceIds, trashEnabled])
 
   const handleRestoreVersion = React.useCallback(async (versionId: string) => {
     const dir = String(note.dir || '').trim()

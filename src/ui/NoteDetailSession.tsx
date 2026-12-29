@@ -45,6 +45,7 @@ import {
   type PersistedNoteMetaPatch,
 } from './note-detail/noteExternalSync'
 import { NoteDetailFaceBar } from './note-detail/NoteDetailFaceBar'
+import { hasFaceSetDiff, isFacePersistedOnDisk } from './note-detail/noteFaceDirty'
 import { NoteDetailFileMenus } from './note-detail/NoteDetailFileMenus'
 import { NoteDetailStage } from './note-detail/NoteDetailStage'
 import { NoteDetailInfoSidebar } from './note-detail/NoteDetailInfoSidebar'
@@ -255,7 +256,10 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
   const {
     faceStoresRef,
     faceSavedContentsRef,
+    savedFaceIds,
     savedFaceIdsRef,
+    setSavedFaceIds,
+    removeInMemoryFace,
     createFaceStore,
     replaceFaceStores,
     faceDirtyVersion,
@@ -331,7 +335,7 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
   ) => {
     // 整体替换内容存储（含刷新脏标记版本）：采用外部版本后未保存状态随之清除。
     replaceFaceStores(stores, savedContents)
-    savedFaceIdsRef.current = new Set(Object.keys(manifest.faces))
+    setSavedFaceIds(new Set(Object.keys(manifest.faces)))
     applyNoteManifest(manifest)
     const nextBase = buildLoadedBaseFields(manifest)
     baseFieldsRef.current = nextBase
@@ -345,7 +349,7 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     noteTimesRef.current = nextTimes
     setNoteTimes(nextTimes)
     setTagInput('')
-  }, [applyNoteManifest, replaceFaceStores, savedFaceIdsRef, setBaseFields, setEditDescription, setEditResources, setEditTags, setEditTitle, setNoteTimes, setTagInput])
+  }, [applyNoteManifest, replaceFaceStores, setBaseFields, setEditDescription, setEditResources, setEditTags, setEditTitle, setNoteTimes, setSavedFaceIds, setTagInput])
 
   /** 应用外部版本快照：以外部内容建立会话内容存储与已保存基线，就地替换当前笔记内容。 */
   const applyExternalSnapshot = React.useCallback((snapshot: NoteConflictState) => {
@@ -525,8 +529,13 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     applyNoteManifest,
     resetFaceViewState,
     setEditing,
+    faces,
+    faceManifests,
     faceStoresRef,
     faceSavedContentsRef,
+    savedFaceIdsRef,
+    setSavedFaceIds,
+    removeInMemoryFace,
     readNotePackage,
     applyLoadedNote,
   })
@@ -798,6 +807,11 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
   if (!noteId) return null
 
   const toolbarReady = !loading && !loadError && loaded
+  const canOpenFaceSettings = packageAvailable && !hasFaceSetDiff(faces, savedFaceIds)
+  const deleteFacePersisted = Boolean(
+    deleteFaceTarget
+    && isFacePersistedOnDisk({ isDraft, noteDir: note.dir, faceId: deleteFaceTarget, baselineFaceIds: savedFaceIds }),
+  )
 
   return (
     <>
@@ -808,9 +822,13 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
               faces={faces}
               faceManifests={faceManifests}
               creatableFaceDeclarations={creatableFaceDeclarations}
+              deletableFaceIds={deletableFaceIds}
               onSelectFace={setFace}
               onCopyFaceRef={copyFaceRef}
               onAddFace={kind => void handleAddFace(kind)}
+              onRequestDeleteFace={requestDeleteFace}
+              onOpenFaceSettings={() => setNoteSettingsOpen(true)}
+              canOpenFaceSettings={canOpenFaceSettings}
             />,
             faceBarSlot,
           )
@@ -898,6 +916,7 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
         setDeleteNoteConfirmOpen={setDeleteNoteConfirmOpen}
         confirmDeleteNote={confirmDeleteNote}
         deleteFaceTarget={deleteFaceTarget}
+        deleteFacePersisted={deleteFacePersisted}
         setDeleteFaceTarget={setDeleteFaceTarget}
         faceManifests={faceManifests}
         faceStoresRef={faceStoresRef}
