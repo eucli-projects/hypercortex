@@ -10,6 +10,7 @@ import { StandaloneWindowControls, type WindowControlActions } from './Standalon
 import { RepoWorkspace } from './RepoWorkspace'
 import { HyperCortexShellProvider, type HyperCortexShellValue, type HyperCortexToolbarSlots } from './shellContext'
 import { ErrorBoundary } from './ErrorBoundary'
+import { bindTopbarWindowDrag } from './topbarWindowDrag'
 import { normalizeDefaultFaceKinds, normalizeFaceKindOrder } from '../facePreferences'
 import { filterCreatableFaceDeclarations, setFaceDeclarations, type FaceDeclaration } from '../facePlugins'
 import { normalizeFacePluginSettingsContainer } from '../facePlugins/settings'
@@ -18,12 +19,6 @@ import { normalizeFacePluginShortcutsContainer } from '../facePlugins/shortcuts'
 export type HyperCortexWindowControls = {
   standalone: boolean
   actions: WindowControlActions
-}
-
-function isInteractiveTarget(target: EventTarget | null): boolean {
-  const t = target as any
-  if (!t || typeof t.closest !== 'function') return false
-  return !!t.closest('button, a, input, textarea, select, [role="button"], [data-window-controls="true"]')
 }
 
 /**
@@ -286,18 +281,19 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
   const theme = React.useMemo(() => createHyperCortexTheme(colorPreset), [colorPreset])
   const colorPresetVars = React.useMemo(() => colorPresetCssVars(colorPreset), [colorPreset])
 
-  const onTopbarPointerDown = React.useCallback(
-    (e: React.PointerEvent) => {
-      if (e.button !== 0) return
-      // Portal 浮层（下拉菜单、弹窗）中的按下事件会沿 React 组件树冒泡到这里；
-      // 只有真正落在工具栏 DOM 内的按下才触发窗口拖动，否则会吞掉浮层自身的点击。
-      const target = e.target as Node | null
-      if (!target || !e.currentTarget.contains(target)) return
-      if (isInteractiveTarget(e.target)) return
-      void gateway.host.startDragging()
-    },
-    [gateway],
-  )
+  // 顶部栏原生拖拽监听：覆盖跨 React 子树 Portal 挂入顶栏槽位的全部空白区，
+  // 同时天然隔离挂到 document.body 的菜单/弹窗浮层。
+  const gatewayRef = React.useRef(gateway)
+  gatewayRef.current = gateway
+  const topbarDragCleanupRef = React.useRef<(() => void) | null>(null)
+  const handleTopbarRef = React.useCallback((node: HTMLDivElement | null) => {
+    topbarDragCleanupRef.current?.()
+    topbarDragCleanupRef.current = node
+      ? bindTopbarWindowDrag(node, () => {
+          void gatewayRef.current.host.startDragging()
+        })
+      : null
+  }, [])
 
   const appCommands = React.useMemo(() => ({
     queue: appCommandQueue,
@@ -383,6 +379,7 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
         <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden', bgcolor: 'var(--hc-app-bg)' }}>
           <AppBar position="static" elevation={0} sx={{ bgcolor: 'var(--hc-surface)', color: 'var(--hc-text)' }}>
             <Toolbar
+              ref={handleTopbarRef}
               variant="dense"
               sx={{
                 gap: 0.5,
@@ -392,7 +389,6 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
                 '&.MuiToolbar-root': { minHeight: 40, paddingLeft: 0, paddingRight: 0 },
                 justifyContent: 'space-between',
               }}
-              onPointerDown={onTopbarPointerDown}
             >
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flex: '0 0 auto' }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ml: 6 }}>
@@ -411,6 +407,7 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
                 ref={setToolbarCenterSlot}
                 sx={{
                   flex: '1 1 0',
+                  alignSelf: 'stretch',
                   minWidth: 0,
                   display: 'flex',
                   alignItems: 'center',
