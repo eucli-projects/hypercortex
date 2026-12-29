@@ -55,9 +55,8 @@ function NavIconButton(props: {
   disabled?: boolean
   onClick: () => void
   children: React.ReactNode
-  label?: string
 }) {
-  const { ariaLabel, active, disabled, onClick, children, label } = props
+  const { ariaLabel, active, disabled, onClick, children } = props
   return (
     <IconButton
       size="small"
@@ -65,8 +64,6 @@ function NavIconButton(props: {
       onClick={onClick}
       disabled={disabled}
       sx={{
-        gap: 0.5,
-        px: label ? 1.5 : undefined,
         borderRadius: 2,
         color: active ? 'var(--hc-primary)' : 'var(--hc-text-muted)',
         bgcolor: active ? 'var(--hc-primary-soft)' : 'transparent',
@@ -75,11 +72,6 @@ function NavIconButton(props: {
       }}
     >
       {children}
-      {label ? (
-        <Typography sx={{ fontSize: 12, fontWeight: 700, lineHeight: 1.2, whiteSpace: 'nowrap' }}>
-          {label}
-        </Typography>
-      ) : null}
     </IconButton>
   )
 }
@@ -141,27 +133,17 @@ export function RepoWorkspaceToolbar(props: RepoWorkspaceToolbarProps) {
       <NavIconButton ariaLabel="前进" disabled={goForwardDisabled} onClick={navigation.onForward}>
         <ArrowForwardRoundedIcon fontSize="small" />
       </NavIconButton>
-      <NavIconButton
-        ariaLabel="收藏夹"
-        label="收藏夹"
-        active={navigation.page === 'index'}
-        onClick={() => navigation.onGoTo('index')}
-      >
-        <StarRoundedIcon fontSize="small" />
-      </NavIconButton>
-      <NavIconButton
-        ariaLabel="全局关系图"
-        label="全局关系图"
-        active={navigation.page === 'graph'}
-        onClick={() => navigation.onGoTo('graph')}
-      >
-        <HubRoundedIcon fontSize="small" />
-      </NavIconButton>
     </Box>
   )
 
   const rightNode = (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
+      <NavIconButton ariaLabel="收藏夹" active={navigation.page === 'index'} onClick={() => navigation.onGoTo('index')}>
+        <StarRoundedIcon fontSize="small" />
+      </NavIconButton>
+      <NavIconButton ariaLabel="全局关系图" active={navigation.page === 'graph'} onClick={() => navigation.onGoTo('graph')}>
+        <HubRoundedIcon fontSize="small" />
+      </NavIconButton>
       <NavIconButton ariaLabel="主页" active={navigation.page === 'home'} onClick={() => navigation.onGoTo('home')}>
         <HomeRoundedIcon fontSize="small" />
       </NavIconButton>
