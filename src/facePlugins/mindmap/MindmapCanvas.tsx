@@ -8,6 +8,7 @@ import { filesFromClipboardData } from '../../services/pastedAssetUpload'
 import { ContextMenu } from '../../ui/ContextMenu'
 import { useImageViewerController } from '../../ui/preview/useImageViewerController'
 import { areMindmapDataEquivalent, parseMindmapForRender, serializeMindmap, type MindmapNode } from './mindmapContent'
+import { attachMindmapDragAndSelectPolicy } from './mindmapCanvasDrag'
 import { buildMindmapNodeContextMenuItems, isShortRightClick, type Point2D } from './mindmapContextMenu'
 import { MindMap } from './mindmapEngine'
 import { MindmapMediaDialogs, type MindmapVideoPreview } from './MindmapMediaDialogs'
@@ -133,6 +134,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     let mind: MindMap | null = null
     let observer: ResizeObserver | null = null
     let detachRichNodes: (() => void) | null = null
+    let detachDragPolicy: (() => void) | null = null
     let disposed = false
     let didDragCanvas = false
     let hadInitialViewport = false
@@ -264,9 +266,9 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           customHandleMousewheel: (event: WheelEvent) => {
             smoothZoomRef.current?.handleWheel(event)
           },
-          // 编辑态：左键拖拽节点/框选多选，右键拖动画布（短按节点弹出右键菜单）；
-          // 阅读态：左键直接拖动画布，并经 mousemove 桥接同时保留右键拖动画布。
-          useLeftKeySelectionRightKeyDrag: !readonly,
+          // 阅读态与编辑态统一由左键拖动画布（编辑态左键拖非根节点仍走节点拖拽），
+          // 同时经 attachMindmapDragAndSelectPolicy 保留右键拖动画布并把框选严格收敛到 Ctrl+左键。
+          useLeftKeySelectionRightKeyDrag: false,
           // 键盘快捷键作用域统一交由 customCheckEnableShortcut 守卫（编辑态可见且无遮罩时放行），
           // 不因鼠标移出画布而让方向键失效，同时规避隐藏页签与阅读态误接管。
           enableShortcutOnlyWhenMouseInSvg: false,
@@ -305,6 +307,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       lastCommittedViewportRef.current = initialViewport
       userMovedViewportRef.current = false
       detachRichNodes = richNodes.attach(mind, { isReadonly: () => propsRef.current.readonly })
+      detachDragPolicy = attachMindmapDragAndSelectPolicy(mind)
       smoothZoomRef.current = attachMindmapSmoothZoom(mind, {
         minScale: MIN_SCALE,
         maxScale: MAX_SCALE,
@@ -405,14 +408,6 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         el.addEventListener('mousedown', handleRightMousedown, true)
         window.addEventListener('keydown', handleDeclaredShortcut, true)
         window.addEventListener('paste', handleAssetPaste, true)
-      } else {
-        // 阅读态左键由导图库原生拖动画布；此处补桥接单按右键移动，确保右键同样可拖动画布。
-        mind.on('mousemove', (event: MouseEvent, state: { isLeftMousedown?: boolean; isRightMousedown?: boolean; isMiddleMousedown?: boolean }) => {
-          if (state?.isRightMousedown && !state.isLeftMousedown && !state.isMiddleMousedown) {
-            event.preventDefault?.()
-            mind?.event?.emit?.('drag', event, state)
-          }
-        })
       }
 
       if (initialViewport) {
@@ -458,6 +453,8 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       }
       smoothZoomRef.current?.detach()
       smoothZoomRef.current = null
+      detachDragPolicy?.()
+      detachDragPolicy = null
       detachRichNodes?.()
       detachRichNodes = null
       richNodesRef.current = null
