@@ -14,21 +14,42 @@ const mocks = vi.hoisted(() => {
   const instances: FakeMindMap[] = []
   const observers: FakeResizeObserver[] = []
 
-  const root = { isRoot: true, getData: (key: string) => (key === 'uid' ? 'root-uid' : '') }
-  const childNode = { isRoot: false, getData: (key: string) => (key === 'uid' ? 'node-uid' : '') }
+  const root = {
+    isRoot: true,
+    children: [{}],
+    getData: (key: string) => (key === 'uid' ? 'root-uid' : key === 'expand' ? true : key === 'text' ? '根' : ''),
+  }
+  const childNode = {
+    isRoot: false,
+    children: [{}],
+    getData: (key: string) => (key === 'uid' ? 'node-uid' : key === 'expand' ? true : key === 'text' ? '子节点' : ''),
+  }
+  const collapsedLeafNode = {
+    isRoot: false,
+    children: [],
+    getData: (key: string) => (key === 'uid' ? 'leaf-uid' : key === 'expand' ? false : key === 'text' ? '叶节点' : ''),
+  }
 
   class FakeMindMap {
     handlers = new Map<string, Array<(...args: any[]) => void>>()
     options: Record<string, unknown>
     callOrder: string[] = []
     editNodeClassList = ['smm-node-edit-wrap']
-    view = { setScale: vi.fn() }
+    view = { setScale: vi.fn(), fit: vi.fn() }
     destroy = vi.fn()
     setData = vi.fn()
     setLayout = vi.fn()
     setThemeConfig = vi.fn()
     render = vi.fn()
+    reRender = vi.fn()
     execCommand = vi.fn()
+    export = vi.fn(async () => '')
+    associativeLine = {
+      createLine: vi.fn(),
+    }
+    rainbowLines = {
+      updateRainLinesConfig: vi.fn(),
+    }
     keyCommand = {
       removeShortcut: vi.fn(),
     }
@@ -39,7 +60,12 @@ const mocks = vi.hoisted(() => {
     }
     renderer = {
       root,
+      activeNodeList: [] as unknown[],
       findNodeByUid: vi.fn((uid: string) => (uid === 'node-uid' ? childNode : null)),
+      setRootNodeCenter: vi.fn(),
+      copy: vi.fn(),
+      cut: vi.fn(),
+      paste: vi.fn(),
       textEdit: {
         isShowTextEdit: vi.fn(() => false),
       },
@@ -73,7 +99,7 @@ const mocks = vi.hoisted(() => {
     }
   }
 
-  return { instances, observers, FakeMindMap, FakeResizeObserver, root, childNode }
+  return { instances, observers, FakeMindMap, FakeResizeObserver, root, childNode, collapsedLeafNode }
 })
 
 vi.mock('./mindmapEngine', () => ({ MindMap: mocks.FakeMindMap }))
@@ -130,9 +156,15 @@ function renderCanvas(
   readonly = true,
   extra?: {
     content?: string
+    theme?: string
+    rainbowLines?: boolean
     visible?: boolean
     shortcuts?: Record<string, string>
     onContentChange?: (next: string) => void
+    onToggleRainbowLines?: (next: boolean) => void
+    onUploadFiles?: (files: File[]) => Promise<any[]>
+    onResourcesAdded?: (resources: any[]) => void
+    onPlayingChange?: (playing: boolean) => void
   },
 ): HTMLDivElement {
   host = document.createElement('div')
@@ -145,11 +177,16 @@ function renderCanvas(
         content: extra?.content ?? '{"data":{"text":"根"},"children":[]}',
         readonly,
         layout: 'mindMap',
-        theme: 'default',
+        theme: extra?.theme ?? 'default',
+        rainbowLines: extra?.rainbowLines ?? false,
         scale: 1,
         visible: extra?.visible,
         shortcuts: extra?.shortcuts,
         onContentChange: extra?.onContentChange,
+        onToggleRainbowLines: extra?.onToggleRainbowLines,
+        onUploadFiles: extra?.onUploadFiles,
+        onResourcesAdded: extra?.onResourcesAdded,
+        onPlayingChange: extra?.onPlayingChange,
       }),
     )
   })
@@ -653,5 +690,198 @@ describe('MindmapCanvas 节点右键菜单', () => {
     const readonlyInstance = mocks.instances[1]
     dispatchNodeContextMenu(readonlyInstance, mocks.childNode, { clientX: 100, clientY: 100 })
     expect(findMenuItem('删除节点（含子节点）')).toBeNull()
+  })
+
+  it('编辑态右键菜单支持展开收起、复制剪切粘贴、概要、关联线与外框，根节点禁用剪切/概要/外框', async () => {
+    mockSize(800, 600)
+    const rootEl = renderCanvas(false, { visible: true })
+    const instance = mocks.instances[0]
+
+    // 普通有子节点节点
+    dispatchRightMousedown(rootEl, { clientX: 120, clientY: 140 })
+    dispatchNodeContextMenu(instance, mocks.childNode, { clientX: 120, clientY: 140 })
+    expect(findMenuItem('收起子节点')?.getAttribute('aria-disabled')).not.toBe('true')
+    act(() => findMenuItem('收起子节点')!.click())
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(instance.execCommand).toHaveBeenCalledWith('SET_NODE_EXPAND', mocks.childNode, false)
+
+    dispatchRightMousedown(rootEl, { clientX: 120, clientY: 140 })
+    dispatchNodeContextMenu(instance, mocks.childNode, { clientX: 120, clientY: 140 })
+    act(() => findMenuItem('复制节点')!.click())
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(instance.renderer.copy).toHaveBeenCalledTimes(1)
+
+    dispatchRightMousedown(rootEl, { clientX: 120, clientY: 140 })
+    dispatchNodeContextMenu(instance, mocks.childNode, { clientX: 120, clientY: 140 })
+    act(() => findMenuItem('剪切节点')!.click())
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(instance.renderer.cut).toHaveBeenCalledTimes(1)
+
+    dispatchRightMousedown(rootEl, { clientX: 120, clientY: 140 })
+    dispatchNodeContextMenu(instance, mocks.childNode, { clientX: 120, clientY: 140 })
+    act(() => findMenuItem('粘贴节点')!.click())
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(instance.renderer.paste).toHaveBeenCalledTimes(1)
+
+    dispatchRightMousedown(rootEl, { clientX: 120, clientY: 140 })
+    dispatchNodeContextMenu(instance, mocks.childNode, { clientX: 120, clientY: 140 })
+    act(() => findMenuItem('添加概要')!.click())
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(instance.execCommand).toHaveBeenCalledWith('ADD_GENERALIZATION')
+
+    dispatchRightMousedown(rootEl, { clientX: 120, clientY: 140 })
+    dispatchNodeContextMenu(instance, mocks.childNode, { clientX: 120, clientY: 140 })
+    act(() => findMenuItem('添加关联线')!.click())
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(instance.associativeLine.createLine).toHaveBeenCalledWith(mocks.childNode)
+
+    dispatchRightMousedown(rootEl, { clientX: 120, clientY: 140 })
+    dispatchNodeContextMenu(instance, mocks.childNode, { clientX: 120, clientY: 140 })
+    act(() => findMenuItem('添加外框')!.click())
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    expect(instance.execCommand).toHaveBeenCalledWith('ADD_OUTER_FRAME', [mocks.childNode])
+
+    // 根节点禁用剪切/概要/外框
+    dispatchRightMousedown(rootEl, { clientX: 100, clientY: 100 })
+    dispatchNodeContextMenu(instance, mocks.root, { clientX: 100, clientY: 100 })
+    expect(findMenuItem('剪切节点')?.getAttribute('aria-disabled')).toBe('true')
+    expect(findMenuItem('添加概要')?.getAttribute('aria-disabled')).toBe('true')
+    expect(findMenuItem('添加外框')?.getAttribute('aria-disabled')).toBe('true')
+    expect(findMenuItem('添加关联线')?.getAttribute('aria-disabled')).not.toBe('true')
+  })
+})
+
+describe('MindmapCanvas 悬浮工具条增强、暗色适配与导出', () => {
+  it('编辑态提供撤销/重做（跟随 back_forward 状态），通用提供适配全图、回到中心、彩虹线条与导出 PNG/SVG/XMind', async () => {
+    mockSize(800, 600)
+    const onToggleRainbowLines = vi.fn()
+    const rootEl = renderCanvas(false, { visible: true, theme: 'dark', rainbowLines: true, onToggleRainbowLines })
+    const instance = mocks.instances[0]
+
+    expect(instance.options.rainbowLinesConfig).toEqual({ open: true })
+
+    // 暗色主题下工具条不使用亮白背景
+    const toolbar = rootEl.querySelector('[data-mindmap-toolbar="1"]') as HTMLElement | null
+    expect(toolbar).not.toBeNull()
+    expect(toolbar!.getAttribute('data-theme')).toBe('dark')
+
+    const undoBtn = rootEl.querySelector<HTMLButtonElement>('button[aria-label="撤销"]')!
+    const redoBtn = rootEl.querySelector<HTMLButtonElement>('button[aria-label="重做"]')!
+    expect(undoBtn.disabled).toBe(true)
+    expect(redoBtn.disabled).toBe(true)
+
+    act(() => {
+      for (const h of instance.handlers.get('back_forward') ?? []) h(1, 3)
+    })
+    expect(undoBtn.disabled).toBe(false)
+    expect(redoBtn.disabled).toBe(false)
+    act(() => undoBtn.click())
+    expect(instance.execCommand).toHaveBeenCalledWith('BACK')
+    act(() => redoBtn.click())
+    expect(instance.execCommand).toHaveBeenCalledWith('FORWARD')
+
+    act(() => rootEl.querySelector<HTMLButtonElement>('button[aria-label="适配全图"]')!.click())
+    expect(instance.view.fit).toHaveBeenCalledTimes(1)
+
+    act(() => rootEl.querySelector<HTMLButtonElement>('button[aria-label="回到中心"]')!.click())
+    expect(instance.renderer.setRootNodeCenter).toHaveBeenCalledTimes(1)
+
+    act(() => rootEl.querySelector<HTMLButtonElement>('button[aria-label="彩虹线条"]')!.click())
+    expect(onToggleRainbowLines).toHaveBeenCalledWith(false)
+
+    // 导出菜单
+    act(() => rootEl.querySelector<HTMLButtonElement>('button[aria-label="导出"]')!.click())
+    act(() => findMenuItem('导出 PNG 图片')!.click())
+    expect(instance.export).toHaveBeenCalledWith('png', true, expect.any(String))
+
+    act(() => rootEl.querySelector<HTMLButtonElement>('button[aria-label="导出"]')!.click())
+    act(() => findMenuItem('导出 SVG 矢量图')!.click())
+    expect(instance.export).toHaveBeenCalledWith('svg', true, expect.any(String))
+
+    act(() => rootEl.querySelector<HTMLButtonElement>('button[aria-label="导出"]')!.click())
+    act(() => findMenuItem('导出 XMind')!.click())
+    expect(instance.export).toHaveBeenCalledWith('xmind', true, expect.any(String))
+  })
+})
+
+describe('MindmapCanvas 粘贴上传附件与媒体弹窗', () => {
+  it('编辑态粘贴图片文件时上传并登记笔记资源，把 {{asset:...}} 追加到当前选中节点', async () => {
+    mockSize(800, 600)
+    const onUploadFiles = vi.fn(async () => [{ assetId: 'img9', ext: 'png', kind: 'image', mime: 'image/png', name: '截图.png' }])
+    const onResourcesAdded = vi.fn()
+    renderCanvas(false, { visible: true, onUploadFiles, onResourcesAdded })
+    const instance = mocks.instances[0]
+    instance.renderer.activeNodeList = [mocks.childNode]
+
+    const file = new File([new Uint8Array([1, 2, 3])], 'clip.png', { type: 'image/png' })
+    const pasteEvent = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent
+    Object.defineProperty(pasteEvent, 'clipboardData', {
+      value: { files: [file], items: [] },
+    })
+
+    await act(async () => {
+      document.body.dispatchEvent(pasteEvent)
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+
+    expect(pasteEvent.defaultPrevented).toBe(true)
+    expect(onUploadFiles).toHaveBeenCalledWith([file])
+    expect(onResourcesAdded).toHaveBeenCalledWith([{ assetId: 'img9', ext: 'png', kind: 'image', mime: 'image/png', name: '截图.png' }])
+    expect(instance.execCommand).toHaveBeenCalledWith('SET_NODE_TEXT', mocks.childNode, '子节点\n{{asset:img9.png||320}}')
+  })
+
+  it('阅读态点击导图节点内的图片或视频卡片时打开对应预览弹窗并上报播放态', () => {
+    mockSize(800, 600)
+    const onPlayingChange = vi.fn()
+    const rootEl = renderCanvas(true, { visible: true, onPlayingChange })
+    const container = getCanvasContainer(rootEl)
+
+    const img = document.createElement('img')
+    img.setAttribute('data-mindmap-asset-image', '1')
+    img.setAttribute('src', 'blob:mindmap-pic')
+    img.setAttribute('alt', '架构图')
+    container.appendChild(img)
+
+    act(() => {
+      img.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    expect(document.querySelector('img[src="blob:mindmap-pic"]')).not.toBeNull()
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+
+    const videoBtn = document.createElement('button')
+    videoBtn.setAttribute('data-mindmap-asset-video', 'blob:mindmap-vid')
+    videoBtn.setAttribute('data-mindmap-asset-title', '演示片段')
+    container.appendChild(videoBtn)
+
+    act(() => {
+      videoBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    const videoEl = document.querySelector<HTMLVideoElement>('video[src="blob:mindmap-vid"]')
+    expect(videoEl).not.toBeNull()
+    act(() => {
+      videoEl!.dispatchEvent(new Event('play'))
+    })
+    expect(onPlayingChange).toHaveBeenCalledWith(true)
+  })
+
+  it('阅读态切换主题时调用 reRender 清空节点缓存池以刷新自定义节点暗色配色', () => {
+    mockSize(800, 600)
+    renderCanvas(true, { visible: true, theme: 'default' })
+    const instance = mocks.instances[0]
+
+    act(() => {
+      activeRoot!.render(
+        React.createElement(MindmapCanvas, {
+          content: '{"data":{"text":"根"},"children":[]}',
+          readonly: true,
+          layout: 'mindMap',
+          theme: 'dark',
+          rainbowLines: false,
+          scale: 1,
+          visible: true,
+        }),
+      )
+    })
+    expect(instance.reRender).toHaveBeenCalledTimes(1)
   })
 })

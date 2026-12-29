@@ -3,12 +3,18 @@ declare module 'simple-mind-map' {
 
   export type SimpleMindMapNode = {
     isRoot?: boolean
+    children?: unknown[]
     getData(key: string): unknown
   }
 
   export type SimpleMindMapRenderer = {
     root: SimpleMindMapNode | null
+    activeNodeList?: SimpleMindMapNode[]
     findNodeByUid(uid: string): SimpleMindMapNode | null
+    setRootNodeCenter?: () => void
+    copy?: () => void
+    cut?: () => void
+    paste?: () => void
     textEdit?: {
       isShowTextEdit?: () => boolean
     }
@@ -28,8 +34,10 @@ declare module 'simple-mind-map' {
     setThemeConfig(config: Record<string, unknown>, notRender?: boolean): void
     setMode(mode: string): void
     render(callback?: (() => void) | null, source?: string): void
+    reRender?(callback?: (() => void) | null, source?: string): void
     resize(): void
     destroy(): void
+    export?(type: string, isDownload?: boolean, name?: string, ...args: unknown[]): Promise<unknown>
     editNodeClassList?: string[]
     keyCommand?: {
       addShortcut?: (key: string, fn: () => void) => void
@@ -37,6 +45,12 @@ declare module 'simple-mind-map' {
     }
     command?: {
       originAddHistory?: () => void
+    }
+    associativeLine?: {
+      createLine?: (fromNode: SimpleMindMapNode) => void
+    }
+    rainbowLines?: {
+      updateRainLinesConfig?: (config: { open: boolean; colorsList?: string[] }) => void
     }
     renderer: SimpleMindMapRenderer
     view: {
@@ -62,6 +76,31 @@ declare module 'simple-mind-map/src/plugins/MindMapLayoutPro.js' {
 }
 
 declare module 'simple-mind-map/src/plugins/KeyboardNavigation.js' {
+  const plugin: unknown
+  export default plugin
+}
+
+declare module 'simple-mind-map/src/plugins/AssociativeLine.js' {
+  const plugin: unknown
+  export default plugin
+}
+
+declare module 'simple-mind-map/src/plugins/OuterFrame.js' {
+  const plugin: unknown
+  export default plugin
+}
+
+declare module 'simple-mind-map/src/plugins/RainbowLines.js' {
+  const plugin: unknown
+  export default plugin
+}
+
+declare module 'simple-mind-map/src/plugins/Export.js' {
+  const plugin: unknown
+  export default plugin
+}
+
+declare module 'simple-mind-map/src/plugins/ExportXMind.js' {
   const plugin: unknown
   export default plugin
 }

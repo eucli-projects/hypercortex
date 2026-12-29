@@ -1,39 +1,62 @@
 import * as React from 'react'
 
+import { buildAssetMarkerBlock } from '../../assetMarker'
+import type { VaultScope } from '../../core'
+import type { AssetsService } from '../../gateway/types'
+import type { HyperCortexNoteResourceRef } from '../../noteSchema'
+import { filesFromClipboardData } from '../../services/pastedAssetUpload'
 import { ContextMenu } from '../../ui/ContextMenu'
+import { useImageViewerController } from '../../ui/preview/useImageViewerController'
 import { areMindmapDataEquivalent, parseMindmapForRender, serializeMindmap, type MindmapNode } from './mindmapContent'
 import { buildMindmapNodeContextMenuItems, isShortRightClick, type Point2D } from './mindmapContextMenu'
 import { MindMap } from './mindmapEngine'
+import { MindmapMediaDialogs, type MindmapVideoPreview } from './MindmapMediaDialogs'
+import { createMindmapAssetResolver, type MindmapAssetResolver } from './mindmapNodeAssets'
 import { buildMindmapNodeContent } from './mindmapNodeRefs'
+import { appendAssetMarkersToNodeText } from './mindmapPasteUpload'
 import {
   resolveMindmapDeclaredShortcutCommand,
   shouldEnableMindmapLibraryShortcut,
   stripOverriddenMindmapShortcuts,
 } from './mindmapShortcuts'
 import { mindmapThemeConfig } from './mindmapTheme'
-import { MindmapFloatingToolbar } from './toolbar'
+import { MindmapFloatingToolbar, type MindmapExportFormat } from './toolbar'
 
 export type MindmapCanvasProps = {
   content: string
   readonly: boolean
   layout: string
   theme: string
+  rainbowLines?: boolean
   scale: number
   visible?: boolean
   shortcuts?: Record<string, string>
+  assets?: AssetsService
+  scope?: VaultScope
   onContentChange?: (next: string) => void
   onOpenRef?: (noteId: string, faceId?: string) => void
   resolveRefTitle?: (noteId: string) => string
+  onUploadFiles?: (files: File[]) => Promise<HyperCortexNoteResourceRef[]>
+  onResourcesAdded?: (resources: HyperCortexNoteResourceRef[]) => void
+  onPlayingChange?: (playing: boolean) => void
+  onToast?: (message: string) => Promise<void> | void
   onSelectLayout?: (layout: string) => void
   onSelectTheme?: (theme: string) => void
+  onToggleRainbowLines?: (next: boolean) => void
 }
 
-type MindMapNodeLike = { isRoot?: boolean; getData: (key: string) => unknown }
+type MindMapNodeLike = {
+  isRoot?: boolean
+  children?: unknown[]
+  getData: (key: string) => unknown
+}
 
 type MindmapNodeMenuState = {
   x: number
   y: number
   isRoot: boolean
+  hasChildren: boolean
+  expanded: boolean
   node: MindMapNodeLike
 }
 
@@ -42,33 +65,46 @@ const MAX_SCALE = 4
 const CANVAS_MIN_HEIGHT = 520
 
 /**
- * 思维导图面画布：内嵌导图库实例，并在画布内提供悬浮工具条与节点右键菜单。
- * 编辑态双向同步内容，支持键盘方向键导航与声明式面快捷键；阅读态只读渲染，并把节点文本里的引用渲染为可点击链接。
- * 导图库要求容器有非零尺寸才能初始化，因此先等容器就绪再实例化。
+ * 思维导图面画布：内嵌导图库实例，并在画布内提供悬浮工具条、节点右键菜单与媒体预览弹窗。
+ * 编辑态支持方向键导航、声明式快捷键、右键完整编辑/表达能力与粘贴上传附件；
+ * 阅读态把节点文本里的笔记引用与附件占位符渲染为可交互链接、图片、视频、音频或文档徽标。
  */
 export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
   const containerRef = React.useRef<HTMLDivElement>(null)
   const mindRef = React.useRef<MindMap | null>(null)
+  const assetResolverRef = React.useRef<MindmapAssetResolver | null>(null)
   const lastSentRef = React.useRef('')
   // 外部 setData 后的语义基线：用于识别导图引擎延迟 100ms 发出的水合回声，避免无改动标脏。
   const pendingSyncBaselineRef = React.useRef<MindmapNode | null>(null)
   const propsRef = React.useRef(props)
   propsRef.current = props
   const [viewScale, setViewScale] = React.useState(props.scale)
-  // 当前选中节点数（导图库节点激活态）：决定悬浮工具条「添加子节点」是否可用。
   const [activeNodeCount, setActiveNodeCount] = React.useState(0)
-  // 最近一次选中的节点标识：空白单击会先清空选中，双击空白新增时据此定位父节点。
+  const [canUndo, setCanUndo] = React.useState(false)
+  const [canRedo, setCanRedo] = React.useState(false)
+  const [videoPreview, setVideoPreview] = React.useState<MindmapVideoPreview | null>(null)
   const lastActiveUidRef = React.useRef('')
-  // 右键按下起点：用于区分原地短按右键（弹节点菜单）与右键拖拽（拖动画布）。
   const rightDownPosRef = React.useRef<Point2D | null>(null)
   const [nodeMenu, setNodeMenu] = React.useState<MindmapNodeMenuState | null>(null)
   const nodeMenuOpen = Boolean(nodeMenu) && !props.readonly && props.visible !== false
   const nodeMenuOpenRef = React.useRef(nodeMenuOpen)
   nodeMenuOpenRef.current = nodeMenuOpen
 
+  const toastCb = React.useCallback((message: string) => propsRef.current.onToast?.(message), [])
+  const imageViewer = useImageViewerController({ toast: toastCb })
+  const openImageViewerRef = React.useRef(imageViewer.controller.actions.openImageViewer)
+  openImageViewerRef.current = imageViewer.controller.actions.openImageViewer
+
   const closeNodeMenu = React.useCallback(() => {
     setNodeMenu(null)
   }, [])
+
+  const prevDisplayRef = React.useRef({
+    layout: props.layout,
+    theme: props.theme,
+    rainbowLines: Boolean(props.rainbowLines),
+    scale: props.scale,
+  })
 
   React.useEffect(() => {
     const el = containerRef.current
@@ -77,7 +113,21 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     let frame = 0
     let observer: ResizeObserver | null = null
 
-    // 双击空白处：在最近选中的节点（缺省根节点）下新增子节点；节点双击由导图库自行阻止冒泡。
+    const assetResolver = createMindmapAssetResolver({
+      assets: propsRef.current.assets,
+      scope: propsRef.current.scope,
+      onResolved: () => {
+        try {
+          // 必须调用 reRender 清空节点缓存池，才会重新执行 customCreateNodeContent 替换加载中占位。
+          if (typeof mindRef.current?.reRender === 'function') mindRef.current.reRender()
+          else mindRef.current?.render?.()
+        } catch {
+          /* 资源就绪重绘失败忽略 */
+        }
+      },
+    })
+    assetResolverRef.current = assetResolver
+
     const handleBlankDblclick = () => {
       const current = mindRef.current
       if (!current || propsRef.current.readonly) return
@@ -110,6 +160,41 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       current.execCommand(command)
     }
 
+    const handleAssetPaste = (event: ClipboardEvent) => {
+      const current = mindRef.current
+      const upload = propsRef.current.onUploadFiles
+      if (!current || !upload || propsRef.current.readonly || propsRef.current.visible === false || nodeMenuOpenRef.current) {
+        return
+      }
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) {
+        const overlays = Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"]'))
+        if (overlays.some(ov => !ov.closest('[aria-hidden="true"], [hidden], .MuiModal-hidden'))) return
+      }
+      const files = filesFromClipboardData(event.clipboardData)
+      if (!files.length) return
+      event.preventDefault()
+      event.stopPropagation()
+
+      const activeList = current.renderer?.activeNodeList
+      const activeNode = Array.isArray(activeList) && activeList.length > 0 ? activeList[0] : null
+      const uid = lastActiveUidRef.current
+      const target = activeNode || (uid ? current.renderer?.findNodeByUid?.(uid) : null) || current.renderer?.root || null
+      if (!target) return
+
+      void upload(files)
+        .then(uploaded => {
+          if (!uploaded?.length || mindRef.current !== current) return
+          propsRef.current.onResourcesAdded?.(uploaded)
+          const markerBlock = buildAssetMarkerBlock(uploaded)
+          if (!markerBlock) return
+          const existingText = String(target.getData('text') ?? '')
+          current.execCommand('SET_NODE_TEXT', target, appendAssetMarkersToNodeText(existingText, markerBlock))
+        })
+        .catch(err => {
+          void propsRef.current.onToast?.(`粘贴附件上传失败：${String(err?.message || err || '未知错误')}`)
+        })
+    }
+
     const init = () => {
       if (mind || el.clientWidth <= 0 || el.clientHeight <= 0) return
       const initial = propsRef.current
@@ -125,6 +210,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           layout: initial.layout,
           theme: 'default',
           themeConfig: mindmapThemeConfig(initial.theme),
+          rainbowLinesConfig: { open: Boolean(initial.rainbowLines) },
           mousewheelAction: 'zoom',
           mousewheelZoomActionReverse: true,
           // 左键：拖拽节点 / 空白处框选多选；右键：拖动画布（短按节点弹出右键菜单）。
@@ -146,6 +232,10 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
                 buildMindmapNodeContent(
                   String(node.getData('text') ?? ''),
                   noteId => propsRef.current.resolveRefTitle?.(noteId) || noteId,
+                  {
+                    theme: propsRef.current.theme,
+                    resolveAsset: (_ref, parsed) => assetResolver.resolve(parsed),
+                  },
                 )
             : undefined,
         })
@@ -156,6 +246,12 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       mindRef.current = mind
       lastSentRef.current = initial.content
       pendingSyncBaselineRef.current = null
+      prevDisplayRef.current = {
+        layout: initial.layout,
+        theme: initial.theme,
+        rainbowLines: Boolean(initial.rainbowLines),
+        scale: initial.scale,
+      }
 
       if (!readonly) {
         stripOverriddenMindmapShortcuts(mind)
@@ -175,6 +271,10 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         lastSentRef.current = next
         propsRef.current.onContentChange?.(next)
       })
+      mind.on('back_forward', (index: number, len: number) => {
+        setCanUndo(Number(index) > 0)
+        setCanRedo(Number(index) < Number(len) - 1)
+      })
       mind.on('scale', () => {
         setNodeMenu(null)
         const current = (mindRef.current as unknown as { view?: { scale?: number } })?.view?.scale
@@ -189,9 +289,9 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       })
 
       if (readonly) {
-        bindRefLinkClicks(el, propsRef)
+        bindReadonlyNodeInteractions(el, propsRef, openImageViewerRef, setVideoPreview)
         mind.on('node_tree_render_end', () => {
-          bindRefLinkClicks(el, propsRef)
+          bindReadonlyNodeInteractions(el, propsRef, openImageViewerRef, setVideoPreview)
         })
       } else {
         mind.on('node_contextmenu', (event: MouseEvent, node: MindMapNodeLike) => {
@@ -199,10 +299,14 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           rightDownPosRef.current = null
           if (propsRef.current.readonly || propsRef.current.visible === false || !node) return
           if (!isShortRightClick(downPos, { x: event.clientX, y: event.clientY })) return
+          const hasChildren = Array.isArray(node.children) && node.children.length > 0
+          const expanded = node.getData('expand') !== false
           setNodeMenu({
             x: event.clientX,
             y: event.clientY,
             isRoot: Boolean(node.isRoot),
+            hasChildren,
+            expanded,
             node,
           })
         })
@@ -211,6 +315,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         el.addEventListener('dblclick', handleBlankDblclick)
         el.addEventListener('mousedown', handleRightMousedown, true)
         window.addEventListener('keydown', handleDeclaredShortcut, true)
+        window.addEventListener('paste', handleAssetPaste, true)
       }
 
       frame = window.requestAnimationFrame(() => {
@@ -235,9 +340,12 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     return () => {
       if (frame) window.cancelAnimationFrame(frame)
       observer?.disconnect()
+      assetResolver.dispose()
+      assetResolverRef.current = null
       el.removeEventListener('dblclick', handleBlankDblclick)
       el.removeEventListener('mousedown', handleRightMousedown, true)
       window.removeEventListener('keydown', handleDeclaredShortcut, true)
+      window.removeEventListener('paste', handleAssetPaste, true)
       mind?.destroy?.()
       mindRef.current = null
     }
@@ -254,27 +362,38 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       pendingSyncBaselineRef.current = null
       return
     }
-    // 取 setData 后引擎/布局插件（如 MindMapLayoutPro 补齐 dir）水合完毕的树作为回声基线。
     const hydrated = mind.getData?.()
     pendingSyncBaselineRef.current = (hydrated && typeof hydrated === 'object' ? hydrated : parsed) as MindmapNode
   }, [props.content])
 
+  // 合并布局、主题、彩虹线条与缩放同步为单次检查，避免分散监听并保持副作用收敛。
   React.useEffect(() => {
-    mindRef.current?.setLayout(props.layout)
-  }, [props.layout])
-
-  React.useEffect(() => {
-    mindRef.current?.setThemeConfig(mindmapThemeConfig(props.theme))
-  }, [props.theme])
-
-  React.useEffect(() => {
-    try {
-      mindRef.current?.view.setScale(props.scale)
-    } catch {
-      /* 缩放失败不影响渲染 */
+    const mind = mindRef.current
+    const prev = prevDisplayRef.current
+    const nextRainbow = Boolean(props.rainbowLines)
+    if (mind) {
+      if (props.layout !== prev.layout) mind.setLayout(props.layout)
+      if (props.theme !== prev.theme) {
+        mind.setThemeConfig(mindmapThemeConfig(props.theme))
+        if (propsRef.current.readonly) {
+          if (typeof mind.reRender === 'function') mind.reRender()
+          else mind.render?.()
+        }
+      }
+      if (nextRainbow !== prev.rainbowLines) {
+        mind.rainbowLines?.updateRainLinesConfig?.({ open: nextRainbow })
+      }
+      if (props.scale !== prev.scale) {
+        try {
+          mind.view.setScale(props.scale)
+        } catch {
+          /* 缩放失败不影响渲染 */
+        }
+      }
     }
-    setViewScale(props.scale)
-  }, [props.scale])
+    if (props.scale !== prev.scale) setViewScale(props.scale)
+    prevDisplayRef.current = { layout: props.layout, theme: props.theme, rainbowLines: nextRainbow, scale: props.scale }
+  }, [props.layout, props.theme, props.rainbowLines, props.scale])
 
   React.useEffect(() => {
     if (!props.visible) {
@@ -303,15 +422,52 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     setViewScale(clamped)
   }, [])
 
-  // 悬浮工具条「添加子节点」：作用于当前选中节点，未选中时按钮置灰不可用。
   const handleAddChild = React.useCallback(() => {
     mindRef.current?.execCommand('INSERT_CHILD_NODE')
   }, [])
 
+  const handleUndo = React.useCallback(() => {
+    mindRef.current?.execCommand('BACK')
+  }, [])
+
+  const handleRedo = React.useCallback(() => {
+    mindRef.current?.execCommand('FORWARD')
+  }, [])
+
+  const handleFitView = React.useCallback(() => {
+    try {
+      mindRef.current?.view.fit()
+    } catch {
+      /* 适配失败忽略 */
+    }
+  }, [])
+
+  const handleCenterRoot = React.useCallback(() => {
+    try {
+      mindRef.current?.renderer.setRootNodeCenter?.()
+    } catch {
+      /* 居中失败忽略 */
+    }
+  }, [])
+
+  const handleExport = React.useCallback((format: MindmapExportFormat) => {
+    const current = mindRef.current
+    if (!current?.export) return
+    const rootText = String(current.renderer?.root?.getData?.('text') ?? '').trim()
+    const fileName = (rootText || '思维导图').replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 60) || '思维导图'
+    void current.export(format, true, fileName).catch(err => {
+      void propsRef.current.onToast?.(`导图导出失败：${String(err?.message || err || '未知错误')}`)
+    })
+  }, [])
+
   const nodeMenuItems = React.useMemo(() => {
     const target = nodeMenu?.node
+    const expanded = nodeMenu?.expanded ?? true
+    const hasChildren = Boolean(nodeMenu?.hasChildren)
     return buildMindmapNodeContextMenuItems({
       isRoot: Boolean(nodeMenu?.isRoot),
+      hasChildren,
+      expanded,
       onInsertChild: () => {
         if (!target || propsRef.current.readonly) return
         mindRef.current?.execCommand('INSERT_CHILD_NODE', true, [target])
@@ -319,6 +475,34 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       onInsertSibling: () => {
         if (!target || target.isRoot || propsRef.current.readonly) return
         mindRef.current?.execCommand('INSERT_NODE', true, [target])
+      },
+      onToggleExpand: () => {
+        if (!target || !hasChildren || propsRef.current.readonly) return
+        mindRef.current?.execCommand('SET_NODE_EXPAND', target, !expanded)
+      },
+      onCopy: () => {
+        if (!target || propsRef.current.readonly) return
+        mindRef.current?.renderer.copy?.()
+      },
+      onCut: () => {
+        if (!target || target.isRoot || propsRef.current.readonly) return
+        mindRef.current?.renderer.cut?.()
+      },
+      onPaste: () => {
+        if (!target || propsRef.current.readonly) return
+        mindRef.current?.renderer.paste?.()
+      },
+      onAddGeneralization: () => {
+        if (!target || target.isRoot || propsRef.current.readonly) return
+        mindRef.current?.execCommand('ADD_GENERALIZATION')
+      },
+      onAddAssociativeLine: () => {
+        if (!target || propsRef.current.readonly) return
+        mindRef.current?.associativeLine?.createLine?.(target)
+      },
+      onAddOuterFrame: () => {
+        if (!target || target.isRoot || propsRef.current.readonly) return
+        mindRef.current?.execCommand('ADD_OUTER_FRAME', [target])
       },
       onRemoveNode: () => {
         if (!target || target.isRoot || propsRef.current.readonly) return
@@ -344,12 +528,21 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           onZoomIn={() => applyScale(viewScale + 0.1)}
           onZoomOut={() => applyScale(viewScale - 0.1)}
           onResetZoom={() => applyScale(1)}
+          onFitView={handleFitView}
+          onCenterRoot={handleCenterRoot}
           onAddChild={props.readonly ? undefined : handleAddChild}
           addChildDisabled={activeNodeCount === 0}
+          onUndo={props.readonly ? undefined : handleUndo}
+          onRedo={props.readonly ? undefined : handleRedo}
+          canUndo={canUndo}
+          canRedo={canRedo}
           layout={props.layout}
           theme={props.theme}
+          rainbowLines={Boolean(props.rainbowLines)}
           onSelectLayout={props.onSelectLayout}
           onSelectTheme={props.onSelectTheme}
+          onToggleRainbowLines={props.onToggleRainbowLines}
+          onExport={handleExport}
         />
       </div>
       {!props.readonly ? (
@@ -361,25 +554,88 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           onClose={closeNodeMenu}
           disableRestoreFocus
         />
-      ) : null}
+      ) : (
+        <MindmapMediaDialogs
+          imageOpen={imageViewer.modal === 'image'}
+          imageController={imageViewer.controller}
+          imageViewer={imageViewer.imageViewer}
+          video={videoPreview}
+          onCloseVideo={() => setVideoPreview(null)}
+          onPlayingChange={props.onPlayingChange}
+        />
+      )}
     </div>
   )
 }
 
-function bindRefLinkClicks(el: HTMLElement, propsRef: React.MutableRefObject<MindmapCanvasProps>): void {
+function bindReadonlyNodeInteractions(
+  el: HTMLElement,
+  propsRef: React.MutableRefObject<MindmapCanvasProps>,
+  openImageViewerRef: React.MutableRefObject<(rootEl: unknown, srcEl: unknown) => void>,
+  setVideoPreview: React.Dispatch<React.SetStateAction<MindmapVideoPreview | null>>,
+): void {
   if (el.dataset.mindmapRefClickBound === '1') return
   el.dataset.mindmapRefClickBound = '1'
+  el.addEventListener(
+    'mousedown',
+    event => {
+      const target = event.target as HTMLElement | null
+      if (target?.closest?.('audio[data-mindmap-asset-audio]')) {
+        event.stopPropagation()
+      }
+    },
+    true,
+  )
   el.addEventListener(
     'click',
     event => {
       const target = event.target as HTMLElement | null
-      const anchor = target?.closest?.('a[data-mindmap-ref-note]') as HTMLElement | null
-      if (!anchor) return
-      event.preventDefault()
-      event.stopPropagation()
-      const noteId = anchor.getAttribute('data-mindmap-ref-note') || ''
-      const faceId = anchor.getAttribute('data-mindmap-ref-face') || undefined
-      if (noteId) propsRef.current.onOpenRef?.(noteId, faceId)
+      if (!target) return
+      const anchor = target.closest?.('a[data-mindmap-ref-note]') as HTMLElement | null
+      if (anchor) {
+        event.preventDefault()
+        event.stopPropagation()
+        const noteId = anchor.getAttribute('data-mindmap-ref-note') || ''
+        const faceId = anchor.getAttribute('data-mindmap-ref-face') || undefined
+        if (noteId) propsRef.current.onOpenRef?.(noteId, faceId)
+        return
+      }
+      const img = target.closest?.('img[data-mindmap-asset-image]') as HTMLImageElement | null
+      if (img) {
+        event.preventDefault()
+        event.stopPropagation()
+        openImageViewerRef.current(el, img)
+        return
+      }
+      const videoTrigger = target.closest?.('[data-mindmap-asset-video]') as HTMLElement | null
+      if (videoTrigger) {
+        event.preventDefault()
+        event.stopPropagation()
+        const src = videoTrigger.getAttribute('data-mindmap-asset-video') || ''
+        const title = videoTrigger.getAttribute('data-mindmap-asset-title') || '视频预览'
+        if (src) setVideoPreview({ src, title })
+      }
+    },
+    true,
+  )
+  el.addEventListener(
+    'play',
+    event => {
+      if (event.target instanceof HTMLAudioElement) propsRef.current.onPlayingChange?.(true)
+    },
+    true,
+  )
+  el.addEventListener(
+    'pause',
+    event => {
+      if (event.target instanceof HTMLAudioElement) propsRef.current.onPlayingChange?.(false)
+    },
+    true,
+  )
+  el.addEventListener(
+    'ended',
+    event => {
+      if (event.target instanceof HTMLAudioElement) propsRef.current.onPlayingChange?.(false)
     },
     true,
   )

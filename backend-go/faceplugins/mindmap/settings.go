@@ -29,6 +29,16 @@ func settingsDeclaration() []faceplugin.SettingField {
 			},
 		},
 		{
+			Key:     "rainbowLines",
+			Kind:    faceplugin.SettingKindEnum,
+			Label:   "彩虹线条",
+			Default: "off",
+			Options: []faceplugin.SettingOption{
+				{Value: "off", Label: "关闭"},
+				{Value: "on", Label: "开启"},
+			},
+		},
+		{
 			Key:             "scale",
 			Kind:            faceplugin.SettingKindNumber,
 			Label:           "默认缩放",

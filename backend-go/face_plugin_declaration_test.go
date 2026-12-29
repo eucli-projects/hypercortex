@@ -84,16 +84,31 @@ func TestListFacePluginsDeclaresMarkdownHtmlAndMindmap(t *testing.T) {
 	if mindmapCapabilities["editable"] != true || mindmapCapabilities["searchable"] != true || mindmapCapabilities["previewable"] != true || mindmapCapabilities["creatable"] != true || mindmapCapabilities["deletable"] != true {
 		t.Fatalf("mindmap capabilities = %#v", mindmapCapabilities)
 	}
-	if mindmap["settingsTitle"] != "思维导图面设置" || mindmap["settingsIntro"] != "思维导图面的默认布局、主题与缩放。" {
+	if mindmap["settingsTitle"] != "思维导图面设置" || mindmap["settingsIntro"] != "思维导图面的默认布局、主题、彩虹线条与缩放。" {
 		t.Fatalf("mindmap settings texts = %#v", mindmap)
 	}
 	mindmapSettings, ok := mindmap["settings"].([]any)
-	if !ok || len(mindmapSettings) != 3 {
-		t.Fatalf("mindmap settings = %#v, want 3 fields", mindmap["settings"])
+	if !ok || len(mindmapSettings) != 4 {
+		t.Fatalf("mindmap settings = %#v, want 4 fields", mindmap["settings"])
 	}
 	assertMindmapLayoutSetting(t, mindmapSettings[0].(map[string]any))
 	assertMindmapThemeSetting(t, mindmapSettings[1].(map[string]any))
-	assertMindmapScaleSetting(t, mindmapSettings[2].(map[string]any))
+	assertMindmapRainbowLinesSetting(t, mindmapSettings[2].(map[string]any))
+	assertMindmapScaleSetting(t, mindmapSettings[3].(map[string]any))
+}
+
+func assertMindmapRainbowLinesSetting(t *testing.T, field map[string]any) {
+	t.Helper()
+	if field["key"] != "rainbowLines" || field["kind"] != "enum" || field["label"] != "彩虹线条" || field["default"] != "off" {
+		t.Fatalf("rainbowLines field = %#v", field)
+	}
+	options, ok := field["options"].([]any)
+	if !ok || len(options) != 2 {
+		t.Fatalf("rainbowLines options = %#v", field["options"])
+	}
+	if options[0].(map[string]any)["value"] != "off" || options[1].(map[string]any)["value"] != "on" {
+		t.Fatalf("rainbowLines options = %#v", field["options"])
+	}
 }
 
 func assertMindmapLayoutSetting(t *testing.T, field map[string]any) {
