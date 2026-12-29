@@ -80,6 +80,9 @@ declare module 'simple-mind-map' {
       offsetY: number
       drawTransform?: { scaleX: number; scaleY: number; translateX: number; translateY: number }
     }
+    select?: {
+      onMousedown?: (event: MouseEvent) => void
+    }
     editNodeClassList?: string[]
     keyCommand?: {
       addShortcut?: (key: string, fn: () => void) => void

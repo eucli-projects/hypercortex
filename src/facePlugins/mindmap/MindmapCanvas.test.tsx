@@ -60,6 +60,9 @@ const mocks = vi.hoisted(() => {
       mousemovePos: { x: 0, y: 0 },
       emit: vi.fn(),
     }
+    select = {
+      onMousedown: vi.fn(),
+    }
     drag = {
       isDragging: false,
       offsetX: 0,
@@ -321,7 +324,7 @@ function dispatchBlankDblclick(root: HTMLElement): void {
 }
 
 describe('MindmapCanvas 引擎装配与交互配置', () => {
-  it('左键选择/拖节点、右键拖画布并接管自定义连续滚轮缩放，未传彩虹线条时默认开启', () => {
+  it('编辑态同样启用左键拖动画布、保留右键拖动画布，并把框选收敛为 Ctrl+左键', () => {
     mockSize(800, 600)
     host = document.createElement('div')
     document.body.appendChild(host)
@@ -338,9 +341,31 @@ describe('MindmapCanvas 引擎装配与交互配置', () => {
         }),
       )
     })
-    expect(mocks.instances[0].options.useLeftKeySelectionRightKeyDrag).toBe(true)
-    expect(typeof mocks.instances[0].options.customHandleMousewheel).toBe('function')
-    expect(mocks.instances[0].options.rainbowLinesConfig).toEqual({ open: true })
+    const instance = mocks.instances[0]
+    expect(instance.options.useLeftKeySelectionRightKeyDrag).toBe(false)
+    expect(typeof instance.options.customHandleMousewheel).toBe('function')
+    expect(instance.options.rainbowLinesConfig).toEqual({ open: true })
+
+    // 普通右键按下不得触发 Select 框选；仅 Ctrl + 左键触发 Select 框选
+    for (const h of instance.handlers.get('mousedown') ?? []) {
+      h({ ctrlKey: false, metaKey: false, button: 2, which: 3 })
+    }
+    expect(instance.select.onMousedown).not.toHaveBeenCalled()
+
+    const ctrlLeft = { ctrlKey: true, metaKey: false, button: 0, which: 1 }
+    for (const h of instance.handlers.get('mousedown') ?? []) {
+      h(ctrlLeft)
+    }
+    expect(instance.select.onMousedown).toHaveBeenCalledTimes(1)
+    expect(instance.select.onMousedown).toHaveBeenCalledWith(ctrlLeft)
+
+    // 编辑态同样保留右键拖动画布桥接
+    const rightMoveEvent = { ctrlKey: false, metaKey: false, preventDefault: vi.fn() }
+    const rightState = { isLeftMousedown: false, isRightMousedown: true, isMiddleMousedown: false }
+    for (const h of instance.handlers.get('mousemove') ?? []) {
+      h(rightMoveEvent, rightState)
+    }
+    expect(instance.event.emit).toHaveBeenCalledWith('drag', rightMoveEvent, rightState)
   })
 
   it('阅读态启用左键拖动画布，同时保留右键拖动画布能力', () => {

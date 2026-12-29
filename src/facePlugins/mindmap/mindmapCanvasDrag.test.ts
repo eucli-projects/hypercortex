@@ -1,0 +1,77 @@
+import { describe, expect, it, vi } from 'vitest'
+
+import { attachMindmapDragAndSelectPolicy, shouldStartMindmapBoxSelect } from './mindmapCanvasDrag'
+
+describe('mindmapCanvasDrag 画布拖拽与 Ctrl+左键框选策略', () => {
+  it('仅 Ctrl/Meta + 左键允许触发框选，普通左键、普通右键、Ctrl+右键与中键一律拒绝框选', () => {
+    expect(shouldStartMindmapBoxSelect({ ctrlKey: true, metaKey: false, button: 0, which: 1 })).toBe(true)
+    expect(shouldStartMindmapBoxSelect({ ctrlKey: false, metaKey: true, button: 0, which: 1 })).toBe(true)
+
+    expect(shouldStartMindmapBoxSelect({ ctrlKey: false, metaKey: false, button: 0, which: 1 })).toBe(false)
+    expect(shouldStartMindmapBoxSelect({ ctrlKey: false, metaKey: false, button: 2, which: 3 })).toBe(false)
+    expect(shouldStartMindmapBoxSelect({ ctrlKey: true, metaKey: false, button: 2, which: 3 })).toBe(false)
+    expect(shouldStartMindmapBoxSelect({ ctrlKey: true, metaKey: false, button: 1, which: 2 })).toBe(false)
+  })
+
+  it('接管 Select 插件 mousedown 使其只响应 Ctrl/Meta + 左键，同时桥接普通右键拖动画布并在卸载后还原', () => {
+    const handlers = new Map<string, Array<(...args: any[]) => void>>()
+    const origSelectMousedown = vi.fn()
+    const eventEmit = vi.fn()
+
+    const mind = {
+      on: vi.fn((name: string, fn: (...args: any[]) => void) => {
+        const list = handlers.get(name) ?? []
+        list.push(fn)
+        handlers.set(name, list)
+      }),
+      off: vi.fn((name: string, fn: (...args: any[]) => void) => {
+        const list = handlers.get(name) ?? []
+        handlers.set(
+          name,
+          list.filter(item => item !== fn),
+        )
+      }),
+      event: { emit: eventEmit },
+      select: { onMousedown: origSelectMousedown },
+    }
+    // 模拟 Select 构造函数已把原 onMousedown 挂到 mind 上
+    mind.on('mousedown', origSelectMousedown)
+
+    const detach = attachMindmapDragAndSelectPolicy(mind)
+
+    const fire = (name: string, ...args: any[]) => {
+      for (const fn of [...(handlers.get(name) ?? [])]) fn(...args)
+    }
+
+    // 1. 普通左键、普通右键、Ctrl+右键按下均不进入 Select 框选
+    fire('mousedown', { ctrlKey: false, metaKey: false, button: 0, which: 1 })
+    fire('mousedown', { ctrlKey: false, metaKey: false, button: 2, which: 3 })
+    fire('mousedown', { ctrlKey: true, metaKey: false, button: 2, which: 3 })
+    expect(origSelectMousedown).not.toHaveBeenCalled()
+
+    // 2. Ctrl + 左键按下进入 Select 框选
+    const ctrlLeftDown = { ctrlKey: true, metaKey: false, button: 0, which: 1 }
+    fire('mousedown', ctrlLeftDown)
+    expect(origSelectMousedown).toHaveBeenCalledTimes(1)
+    expect(origSelectMousedown).toHaveBeenCalledWith(ctrlLeftDown)
+
+    // 3. 普通右键拖动时桥接发射 drag，不与左键/中键或 Ctrl 修饰键冲突
+    const rightMove = { ctrlKey: false, metaKey: false, preventDefault: vi.fn() }
+    const rightState = { isLeftMousedown: false, isRightMousedown: true, isMiddleMousedown: false }
+    fire('mousemove', rightMove, rightState)
+    expect(rightMove.preventDefault).toHaveBeenCalledTimes(1)
+    expect(eventEmit).toHaveBeenCalledWith('drag', rightMove, rightState)
+
+    eventEmit.mockClear()
+    fire('mousemove', rightMove, { isLeftMousedown: true, isRightMousedown: true, isMiddleMousedown: false })
+    fire('mousemove', { ctrlKey: true, metaKey: false, preventDefault: vi.fn() }, rightState)
+    expect(eventEmit).not.toHaveBeenCalled()
+
+    // 4. 卸载后解绑右键拖动并还原 Select 原监听
+    detach()
+    eventEmit.mockClear()
+    fire('mousemove', rightMove, rightState)
+    expect(eventEmit).not.toHaveBeenCalled()
+    expect(handlers.get('mousedown')).toContain(origSelectMousedown)
+  })
+})
