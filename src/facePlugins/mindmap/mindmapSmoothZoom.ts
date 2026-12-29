@@ -51,11 +51,15 @@ export type MindmapSmoothZoomOptions = {
   scheduleFrame: (cb: FrameRequestCallback) => number
   cancelFrame: (id: number) => void
   now?: () => number
+  /** 平滑缩放自然收敛停止时触发一次（被 cancel/detach 中断时不触发）。 */
+  onSettled?: () => void
 }
 
 export type MindmapSmoothZoomController = {
   /** 供 simple-mind-map 的 customHandleMousewheel 调用，累积目标倍数并驱动平滑帧插值。 */
   handleWheel: (event: MindmapWheelEventLike) => void
+  /** 当前是否正处于滚轮平滑缩放帧循环中。 */
+  isAnimating: () => boolean
   /** 立即中止进行中的滚轮惯性缩放（外部点击缩放按钮/适配全图/重置数据时调用）。 */
   cancel: () => void
   /** 销毁控制器并还原对 view.scaleInCenter 的包装。 */
@@ -108,7 +112,7 @@ export function attachMindmapSmoothZoom(
   mind: MindmapSmoothZoomHost,
   options: MindmapSmoothZoomOptions,
 ): MindmapSmoothZoomController {
-  const { minScale, maxScale, scheduleFrame, cancelFrame } = options
+  const { minScale, maxScale, scheduleFrame, cancelFrame, onSettled } = options
   const now = options.now ?? (() => performance.now())
 
   let frameId: number | null = null
@@ -193,6 +197,7 @@ export function attachMindmapSmoothZoom(
       const finalScale = targetScale
       targetScale = null
       applyScaleStep(finalScale)
+      onSettled?.()
       return
     }
 
@@ -230,6 +235,10 @@ export function attachMindmapSmoothZoom(
         lastFrameMs = now()
         frameId = scheduleFrame(tick)
       }
+    },
+
+    isAnimating() {
+      return frameId !== null
     },
 
     cancel,

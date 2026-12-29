@@ -3,16 +3,26 @@ import * as React from 'react'
 import type { FaceEditViewProps } from '../protocol'
 import { MindmapCanvas } from './MindmapCanvas'
 import { readMindmapSettings } from './mindmapSettings'
+import {
+  MINDMAP_VIEWPORT_STATE_KEY,
+  readMindmapViewportState,
+  type MindmapViewportSnapshot,
+} from './mindmapViewport'
 
-/** 思维导图面编辑态视窗：支持逐节点富渲染（非编辑态节点渲染媒体与引用）、粘贴上传与右键菜单。 */
-export function MindmapEditView({ content, visible, onChange, context }: FaceEditViewProps): React.ReactNode {
+/** 思维导图面编辑态视窗：支持逐节点富渲染、跨模式视角保持、粘贴上传与右键菜单。 */
+export function MindmapEditView({ content, visible, onChange, viewState, onViewStateChange, context }: FaceEditViewProps): React.ReactNode {
   const settings = readMindmapSettings(context.settings)
+  const viewport = readMindmapViewportState(viewState)
   const updateSettings = context.updateSettings
   const onSelectLayout = updateSettings ? (layout: string) => void updateSettings({ layout }) : undefined
   const onSelectTheme = updateSettings ? (theme: string) => void updateSettings({ theme }) : undefined
   const onToggleRainbowLines = updateSettings
     ? (next: boolean) => void updateSettings({ rainbowLines: next ? 'on' : 'off' })
     : undefined
+  const onViewportChange = React.useCallback(
+    (snapshot: MindmapViewportSnapshot) => onViewStateChange({ [MINDMAP_VIEWPORT_STATE_KEY]: snapshot }),
+    [onViewStateChange],
+  )
   const openRef = React.useCallback(
     (noteId: string, faceId?: string) => {
       const meta = context.getNoteMeta(noteId)
@@ -35,6 +45,8 @@ export function MindmapEditView({ content, visible, onChange, context }: FaceEdi
       scale={settings.scale}
       visible={visible}
       shortcuts={context.shortcuts}
+      viewport={viewport}
+      onViewportChange={onViewportChange}
       assets={context.gateway.assets}
       scope={context.scope}
       onContentChange={onChange}
