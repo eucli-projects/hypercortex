@@ -276,10 +276,28 @@ export type MindmapNodeInteractionCallbacks = {
  * - 编辑态：普通单击透传给导图（选中/双击编辑节点），Ctrl/Cmd+点击触发跳转或预览，
  *   视频卡片上的显式播放按钮与音频控件直接可操作且不触发拖拽或文本编辑。
  */
+const DRAG_CLICK_SUPPRESS_PX = 5
+
 export function bindMindmapNodeInteractions(
   el: HTMLElement,
   callbacks: MindmapNodeInteractionCallbacks,
 ): () => void {
+  let leftDownPos: { x: number; y: number } | null = null
+
+  const handleMousedownCapture = (event: MouseEvent) => {
+    const target = event.target as HTMLElement | null
+    if (target?.closest?.('audio[data-mindmap-asset-audio], [data-mindmap-asset-video-play]')) {
+      event.stopPropagation()
+      leftDownPos = null
+      return
+    }
+    if (event.button === 0) {
+      leftDownPos = { x: event.clientX, y: event.clientY }
+    } else {
+      leftDownPos = null
+    }
+  }
+
   const stopDirectControlPropagation = (event: Event) => {
     const target = event.target as HTMLElement | null
     if (target?.closest?.('audio[data-mindmap-asset-audio], [data-mindmap-asset-video-play]')) {
@@ -288,8 +306,17 @@ export function bindMindmapNodeInteractions(
   }
 
   const handleClick = (event: MouseEvent) => {
+    const downPos = leftDownPos
+    leftDownPos = null
     const target = event.target as HTMLElement | null
     if (!target) return
+
+    // 阅读态左键拖动画布后松手可能在同一图片/链接上补发 click，位移超阈值时抑制误触预览或跳转。
+    if (downPos && Math.hypot(event.clientX - downPos.x, event.clientY - downPos.y) > DRAG_CLICK_SUPPRESS_PX) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
 
     const playTrigger = target.closest?.('[data-mindmap-asset-video-play]') as HTMLElement | null
     if (playTrigger) {
@@ -343,7 +370,7 @@ export function bindMindmapNodeInteractions(
     if (event.target instanceof HTMLAudioElement) callbacks.onPlayingChange(false)
   }
 
-  el.addEventListener('mousedown', stopDirectControlPropagation, true)
+  el.addEventListener('mousedown', handleMousedownCapture, true)
   el.addEventListener('dblclick', stopDirectControlPropagation, true)
   el.addEventListener('click', handleClick, true)
   el.addEventListener('play', handlePlay, true)
@@ -351,7 +378,7 @@ export function bindMindmapNodeInteractions(
   el.addEventListener('ended', handlePauseOrEnd, true)
 
   return () => {
-    el.removeEventListener('mousedown', stopDirectControlPropagation, true)
+    el.removeEventListener('mousedown', handleMousedownCapture, true)
     el.removeEventListener('dblclick', stopDirectControlPropagation, true)
     el.removeEventListener('click', handleClick, true)
     el.removeEventListener('play', handlePlay, true)

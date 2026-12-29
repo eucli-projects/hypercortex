@@ -264,8 +264,9 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           customHandleMousewheel: (event: WheelEvent) => {
             smoothZoomRef.current?.handleWheel(event)
           },
-          // 左键：拖拽节点 / 空白处框选多选；右键：拖动画布（短按节点弹出右键菜单）。
-          useLeftKeySelectionRightKeyDrag: true,
+          // 编辑态：左键拖拽节点/框选多选，右键拖动画布（短按节点弹出右键菜单）；
+          // 阅读态：左键直接拖动画布，并经 mousemove 桥接同时保留右键拖动画布。
+          useLeftKeySelectionRightKeyDrag: !readonly,
           // 键盘快捷键作用域统一交由 customCheckEnableShortcut 守卫（编辑态可见且无遮罩时放行），
           // 不因鼠标移出画布而让方向键失效，同时规避隐藏页签与阅读态误接管。
           enableShortcutOnlyWhenMouseInSvg: false,
@@ -404,6 +405,14 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         el.addEventListener('mousedown', handleRightMousedown, true)
         window.addEventListener('keydown', handleDeclaredShortcut, true)
         window.addEventListener('paste', handleAssetPaste, true)
+      } else {
+        // 阅读态左键由导图库原生拖动画布；此处补桥接单按右键移动，确保右键同样可拖动画布。
+        mind.on('mousemove', (event: MouseEvent, state: { isLeftMousedown?: boolean; isRightMousedown?: boolean; isMiddleMousedown?: boolean }) => {
+          if (state?.isRightMousedown && !state.isLeftMousedown && !state.isMiddleMousedown) {
+            event.preventDefault?.()
+            mind?.event?.emit?.('drag', event, state)
+          }
+        })
       }
 
       if (initialViewport) {
@@ -658,7 +667,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       <div
         ref={containerRef}
         tabIndex={-1}
-        style={{ position: 'absolute', inset: 0, overflow: 'hidden', outline: 'none' }}
+        style={{ position: 'absolute', inset: 0, overflow: 'hidden', outline: 'none', cursor: props.readonly ? 'grab' : undefined }}
       />
       <div style={{ position: 'absolute', top: 8, right: 8, zIndex: 2 }}>
         <MindmapFloatingToolbar

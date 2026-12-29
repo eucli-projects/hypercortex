@@ -198,6 +198,7 @@ export function buildMindmapNodeContent(
       const noteId = String(parsed?.noteId || '').trim()
       if (noteId) {
         const anchor = document.createElement('a')
+        anchor.draggable = false
         anchor.setAttribute('data-mindmap-ref-note', noteId)
         const faceId = String(parsed?.face || '').trim()
         if (faceId) anchor.setAttribute('data-mindmap-ref-face', faceId)

@@ -233,4 +233,32 @@ describe('attachMindmapSmoothZoom 连续顺滑缩放与拖拽防跳动', () => {
 
     zoom.detach()
   })
+
+  it('阅读态左键拖动画布并同时滚轮缩放时，跟随实时左键指针锚点平滑缩放不跳动', () => {
+    const clock = createFrameClock()
+    const { mind, view } = makeFakeZoomHost({ scale: 1, x: 100, y: 50, sx: 60, sy: 30 })
+    ;(mind as any).opt = { useLeftKeySelectionRightKeyDrag: false }
+    ;(mind.event as any).isLeftMousedown = true
+    mind.event!.mousemovePos = { x: 520, y: 310 }
+
+    const zoom = attachMindmapSmoothZoom(mind, {
+      minScale: 0.2,
+      maxScale: 4,
+      scheduleFrame: clock.scheduleFrame,
+      cancelFrame: clock.cancelFrame,
+      now: clock.now,
+    })
+
+    // 滚轮事件记录的是旧坐标 (200, 150)，但左键拖拽中鼠标已实时移动到 (520, 310)
+    zoom.handleWheel({ deltaY: -100, deltaMode: 0, clientX: 200, clientY: 150 })
+    clock.step(16)
+
+    // 缩放应以实时拖动位置 (520, 310) 为焦心，并同步维持 x - sx === 40, y - sy === 20
+    expect(view.x - view.sx).toBeCloseTo(40, 6)
+    expect(view.y - view.sy).toBeCloseTo(20, 6)
+    const expectedX = 100 + (520 - 100) * (1 - view.scale)
+    expect(view.x).toBeCloseTo(expectedX, 5)
+
+    zoom.detach()
+  })
 })

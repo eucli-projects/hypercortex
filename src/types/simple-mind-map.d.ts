@@ -60,14 +60,19 @@ declare module 'simple-mind-map' {
     el?: HTMLElement | null
     width?: number
     height?: number
+    opt?: {
+      useLeftKeySelectionRightKeyDrag?: boolean
+    }
     toPos?: (x: number, y: number) => { x: number; y: number }
     draw?: {
       transform: () => { scaleX: number; scaleY: number; translateX: number; translateY: number }
     }
     event?: {
+      isLeftMousedown?: boolean
       isRightMousedown?: boolean
       isMiddleMousedown?: boolean
       mousemovePos?: { x: number; y: number }
+      emit?: (event: string, ...args: unknown[]) => void
     }
     drag?: {
       isDragging?: boolean

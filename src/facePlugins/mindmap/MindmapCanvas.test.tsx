@@ -54,9 +54,11 @@ const mocks = vi.hoisted(() => {
       transform: vi.fn(() => ({ scaleX: 1, scaleY: 1, translateX: 0, translateY: 0 })),
     }
     event = {
+      isLeftMousedown: false,
       isRightMousedown: false,
       isMiddleMousedown: false,
       mousemovePos: { x: 0, y: 0 },
+      emit: vi.fn(),
     }
     drag = {
       isDragging: false,
@@ -339,6 +341,30 @@ describe('MindmapCanvas 引擎装配与交互配置', () => {
     expect(mocks.instances[0].options.useLeftKeySelectionRightKeyDrag).toBe(true)
     expect(typeof mocks.instances[0].options.customHandleMousewheel).toBe('function')
     expect(mocks.instances[0].options.rainbowLinesConfig).toEqual({ open: true })
+  })
+
+  it('阅读态启用左键拖动画布，同时保留右键拖动画布能力', () => {
+    mockSize(800, 600)
+    renderCanvas(true)
+    const instance = mocks.instances[0]
+    expect(instance.options.useLeftKeySelectionRightKeyDrag).toBe(false)
+
+    // 右键拖动桥接：单按右键移动时转发 drag 事件，保持右键也能拖动画布
+    const rightMoveEvent = { preventDefault: vi.fn() }
+    const rightState = { isLeftMousedown: false, isRightMousedown: true, isMiddleMousedown: false }
+    for (const h of instance.handlers.get('mousemove') ?? []) {
+      h(rightMoveEvent, rightState)
+    }
+    expect(rightMoveEvent.preventDefault).toHaveBeenCalledTimes(1)
+    expect(instance.event.emit).toHaveBeenCalledWith('drag', rightMoveEvent, rightState)
+
+    // 左键已按下时由引擎自身发射 drag，不再重复桥接
+    instance.event.emit.mockClear()
+    const bothState = { isLeftMousedown: true, isRightMousedown: true, isMiddleMousedown: false }
+    for (const h of instance.handlers.get('mousemove') ?? []) {
+      h(rightMoveEvent, bothState)
+    }
+    expect(instance.event.emit).not.toHaveBeenCalled()
   })
 })
 
