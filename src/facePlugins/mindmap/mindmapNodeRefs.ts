@@ -7,12 +7,19 @@ const HAS_TOKEN_PATTERN = /\[\[[^\]\n]+?\]\]|\{\{asset:[^}\n]+?\}\}/
 
 export type MindmapNodeContentOptions = {
   theme?: string
+  interactiveMode?: 'read' | 'edit'
+  textColor?: string
   resolveAsset?: (ref: string, parsed: ParsedAssetMarker) => MindmapAssetEntry
 }
 
 /** 节点文本是否含系统引用或附件占位符。 */
 export function nodeTextHasRef(text: string): boolean {
   return HAS_TOKEN_PATTERN.test(String(text || ''))
+}
+
+function isLightTextColor(color: string | undefined): boolean {
+  const normalized = String(color || '').trim().toLowerCase()
+  return normalized === '#fff' || normalized === '#ffffff' || normalized === 'white' || normalized === 'rgb(255, 255, 255)'
 }
 
 function createChipElement(text: string, dark: boolean, variant: 'normal' | 'error' = 'normal'): HTMLElement {
@@ -39,6 +46,7 @@ function createAssetElement(
   parsed: ParsedAssetMarker,
   entry: MindmapAssetEntry,
   dark: boolean,
+  isEditMode: boolean,
 ): HTMLElement {
   const label = parsed.nameIsDefault ? entry.displayName : parsed.displayName
   if (entry.status === 'loading') {
@@ -57,16 +65,59 @@ function createAssetElement(
     img.setAttribute('alt', label)
     img.setAttribute('width', String(size.width))
     img.setAttribute('height', String(size.height))
+    img.draggable = false
     img.style.display = 'block'
     img.style.width = `${size.width}px`
     img.style.height = `${size.height}px`
     img.style.objectFit = 'contain'
     img.style.borderRadius = '6px'
-    img.style.cursor = 'zoom-in'
+    img.style.userSelect = 'none'
+    img.style.cursor = isEditMode ? 'default' : 'zoom-in'
+    if (isEditMode) img.title = '按住 Ctrl 点击放大预览 · 双击编辑节点'
     wrap.appendChild(img)
     return wrap
   }
   if (entry.kind === 'video' && entry.blobUrl) {
+    if (isEditMode) {
+      const card = document.createElement('div')
+      card.setAttribute('data-mindmap-asset-video', entry.blobUrl)
+      card.setAttribute('data-mindmap-asset-title', label)
+      card.title = '双击编辑节点 · 点击右侧按钮或按住 Ctrl 点击播放'
+      card.style.display = 'inline-flex'
+      card.style.alignItems = 'center'
+      card.style.gap = '6px'
+      card.style.marginTop = '4px'
+      card.style.padding = '3px 6px 3px 10px'
+      card.style.borderRadius = '8px'
+      card.style.fontSize = '12px'
+      card.style.fontWeight = '600'
+      card.style.background = dark ? 'rgba(99,102,241,.28)' : 'rgba(79,70,229,.1)'
+      card.style.color = dark ? '#c7d2fe' : '#3730a3'
+
+      const nameSpan = document.createElement('span')
+      nameSpan.textContent = `🎬 ${label}`
+      const playBtn = document.createElement('button')
+      playBtn.type = 'button'
+      playBtn.tabIndex = -1
+      playBtn.setAttribute('data-mindmap-asset-video-play', '1')
+      playBtn.title = '播放视频'
+      playBtn.textContent = '▶'
+      playBtn.style.display = 'inline-flex'
+      playBtn.style.alignItems = 'center'
+      playBtn.style.justifyContent = 'center'
+      playBtn.style.width = '22px'
+      playBtn.style.height = '22px'
+      playBtn.style.padding = '0'
+      playBtn.style.border = 'none'
+      playBtn.style.borderRadius = '6px'
+      playBtn.style.fontSize = '11px'
+      playBtn.style.cursor = 'pointer'
+      playBtn.style.background = dark ? 'rgba(129,140,248,.35)' : 'rgba(79,70,229,.18)'
+      playBtn.style.color = dark ? '#e0e7ff' : '#312e81'
+
+      card.append(nameSpan, playBtn)
+      return card
+    }
     const btn = document.createElement('button')
     btn.type = 'button'
     btn.setAttribute('data-mindmap-asset-video', entry.blobUrl)
@@ -111,9 +162,9 @@ function createAssetElement(
 }
 
 /**
- * 为含笔记引用或附件占位符的节点构建自定义 HTML 内容：
- * - [[note_id=...]] 渲染为可点击链接（优先自定义 title，其次实时标题，适配明暗主题）；
- * - {{asset:...}} 按附件类型渲染为图片（可点放大）、视频卡片（可点播放）、音频控件或文档徽标；
+ * 为含笔记引用或附件占位符的节点构建自定义 HTML 内容（阅读态与编辑态非编辑中节点共用）：
+ * - [[note_id=...]] 渲染为链接（优先自定义 title，其次实时标题，适配明暗主题与根节点配色）；
+ * - {{asset:...}} 按附件类型渲染为图片（禁用原生拖拽避免干扰节点拖移）、视频卡片、音频控件或文档徽标；
  * 无特殊占位符时返回 null，交由导图库走内置文本渲染。
  */
 export function buildMindmapNodeContent(
@@ -124,10 +175,15 @@ export function buildMindmapNodeContent(
   const source = String(text || '')
   if (!nodeTextHasRef(source)) return null
   const dark = options?.theme === 'dark'
-  const linkColor = dark ? '#a5b4fc' : '#4f46e5'
+  const isEditMode = options?.interactiveMode === 'edit'
+  const useLightPalette = dark || isLightTextColor(options?.textColor)
+  const linkColor = useLightPalette ? '#c7d2fe' : '#4f46e5'
   const container = document.createElement('div')
   container.style.whiteSpace = 'pre-wrap'
-  container.style.color = dark ? '#e5e7eb' : '#1f2937'
+  container.style.boxSizing = 'border-box'
+  container.style.padding = '8px 12px'
+  container.style.maxWidth = '380px'
+  container.style.color = options?.textColor || (dark ? '#e5e7eb' : '#1f2937')
   container.style.fontSize = '14px'
   container.style.lineHeight = '1.45'
 
@@ -150,6 +206,7 @@ export function buildMindmapNodeContent(
         anchor.style.color = linkColor
         anchor.style.textDecoration = 'underline'
         anchor.style.cursor = 'pointer'
+        if (isEditMode) anchor.title = '按住 Ctrl 点击跳转笔记 · 双击编辑节点'
         container.appendChild(anchor)
       } else {
         container.appendChild(document.createTextNode(token))
@@ -161,7 +218,7 @@ export function buildMindmapNodeContent(
         const entry = options?.resolveAsset
           ? options.resolveAsset(parsed.ref, parsed)
           : { status: 'ready' as const, kind: inferMindmapAssetKind(parsed.ext), displayName: parsed.displayName }
-        container.appendChild(createAssetElement(parsed, entry, dark))
+        container.appendChild(createAssetElement(parsed, entry, useLightPalette, isEditMode))
       } else {
         container.appendChild(document.createTextNode(token))
       }

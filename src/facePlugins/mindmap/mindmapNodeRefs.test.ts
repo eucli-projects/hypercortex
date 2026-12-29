@@ -61,6 +61,7 @@ describe('mindmapNodeRefs 笔记引用与附件占位符渲染', () => {
 
     const img = el!.querySelector('img[data-mindmap-asset-image="1"]') as HTMLImageElement | null
     expect(img).not.toBeNull()
+    expect(img!.draggable).toBe(false)
     expect(img!.getAttribute('src')).toBe('blob:img1')
     expect(Number(img!.getAttribute('width'))).toBe(200)
     expect(Number(img!.getAttribute('height'))).toBe(100)
@@ -75,6 +76,35 @@ describe('mindmapNodeRefs 笔记引用与附件占位符渲染', () => {
 
     expect(el!.textContent).toContain('设计稿.pdf')
     expect(el!.querySelector('a[data-mindmap-ref-note="n1"]')?.textContent).toBe('主笔记')
+  })
+
+  it('编辑态富渲染提供显式视频播放按钮、禁用图片原生拖拽、继承节点文字色并附带 Ctrl+点击提示', () => {
+    const resolveAsset = (ref: string) =>
+      ref === 'img1.png'
+        ? { status: 'ready' as const, kind: 'image' as const, blobUrl: 'blob:img1', displayName: '截图', naturalWidth: 400, naturalHeight: 200 }
+        : { status: 'ready' as const, kind: 'video' as const, blobUrl: 'blob:vid1', displayName: '演示视频' }
+
+    const el = buildMindmapNodeContent(
+      '说明 [[note_id=n1|title=引用]] {{asset:img1.png||200}} {{asset:vid1.mp4|演示视频}}',
+      () => '引用',
+      { theme: 'default', interactiveMode: 'edit', textColor: '#ffffff', resolveAsset },
+    )
+    expect(el).not.toBeNull()
+    expect(el!.style.color).toBe('rgb(255, 255, 255)')
+    expect(el!.style.padding).toBeTruthy()
+
+    const link = el!.querySelector('a[data-mindmap-ref-note="n1"]') as HTMLAnchorElement | null
+    expect(link?.getAttribute('title')).toContain('Ctrl')
+
+    const img = el!.querySelector('img[data-mindmap-asset-image="1"]') as HTMLImageElement | null
+    expect(img?.draggable).toBe(false)
+    expect(img?.getAttribute('title')).toContain('Ctrl')
+
+    const videoCard = el!.querySelector('[data-mindmap-asset-video="blob:vid1"]') as HTMLElement | null
+    expect(videoCard).not.toBeNull()
+    const playBtn = videoCard!.querySelector<HTMLButtonElement>('[data-mindmap-asset-video-play="1"]')
+    expect(playBtn).not.toBeNull()
+    expect(playBtn!.tabIndex).toBe(-1)
   })
 
   it('computeMindmapImageSize 按比例缩放并限制最大宽高避免撑爆节点', () => {

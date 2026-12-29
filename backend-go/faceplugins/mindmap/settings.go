@@ -9,7 +9,7 @@ func settingsDeclaration() []faceplugin.SettingField {
 			Key:     "layout",
 			Kind:    faceplugin.SettingKindEnum,
 			Label:   "布局结构",
-			Default: "mindMap",
+			Default: "logicalStructure",
 			Options: []faceplugin.SettingOption{
 				{Value: "logicalStructure", Label: "逻辑结构图"},
 				{Value: "mindMap", Label: "思维导图"},
@@ -32,10 +32,10 @@ func settingsDeclaration() []faceplugin.SettingField {
 			Key:     "rainbowLines",
 			Kind:    faceplugin.SettingKindEnum,
 			Label:   "彩虹线条",
-			Default: "off",
+			Default: "on",
 			Options: []faceplugin.SettingOption{
-				{Value: "off", Label: "关闭"},
 				{Value: "on", Label: "开启"},
+				{Value: "off", Label: "关闭"},
 			},
 		},
 		{
