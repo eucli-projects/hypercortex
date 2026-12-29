@@ -66,8 +66,14 @@ const mocks = vi.hoisted(() => {
       copy: vi.fn(),
       cut: vi.fn(),
       paste: vi.fn(),
+      renderTimer: null as number | ReturnType<typeof setTimeout> | null,
+      emitNodeActiveEventTimer: null as number | ReturnType<typeof setTimeout> | null,
       textEdit: {
         isShowTextEdit: vi.fn(() => false),
+        getCurrentEditNode: vi.fn(() => null),
+        show: vi.fn(async (_params?: unknown) => {}),
+        hideEditTextBox: vi.fn(),
+        updateTextEditNode: vi.fn(),
       },
     }
     static usePlugin = vi.fn()
@@ -76,6 +82,13 @@ const mocks = vi.hoisted(() => {
       const list = this.handlers.get(event) ?? []
       list.push(handler)
       this.handlers.set(event, list)
+    })
+    off = vi.fn((event: string, handler: (...args: any[]) => void) => {
+      const list = this.handlers.get(event) ?? []
+      this.handlers.set(
+        event,
+        list.filter(item => item !== handler),
+      )
     })
     constructor(options: { el?: HTMLElement | null }) {
       const el = options?.el
@@ -219,14 +232,23 @@ describe('MindmapCanvas 尺寸语义', () => {
     expect(mocks.instances).toHaveLength(1)
   })
 
-  it('卸载时销毁导图实例', () => {
+  it('卸载时销毁导图实例并清理未执行的内部渲染定时器，防止快速切阅读/编辑态时残留回调空指针', async () => {
     mockSize(800, 600)
     renderCanvas()
     expect(mocks.instances).toHaveLength(1)
     const instance = mocks.instances[0]
+    const leakedRenderCallback = vi.fn()
+    instance.renderer.renderTimer = setTimeout(leakedRenderCallback, 0)
+    const createContent = instance.options.customCreateNodeContent as ((node: any) => HTMLElement | null) | undefined
+
     act(() => activeRoot!.unmount())
     activeRoot = null
     expect(instance.destroy).toHaveBeenCalledTimes(1)
+    expect(instance.renderer.renderTimer).toBeNull()
+    expect(createContent?.({ getData: (k: string) => (k === 'text' ? '[[note_id=n1]]' : '') })).toBeNull()
+
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(leakedRenderCallback).not.toHaveBeenCalled()
   })
 
   it('画布容器带确定高度，避免 height:100% 在流式宿主中解析为 0', () => {
@@ -883,5 +905,106 @@ describe('MindmapCanvas 粘贴上传附件与媒体弹窗', () => {
       )
     })
     expect(instance.reRender).toHaveBeenCalledTimes(1)
+  })
+
+  it('编辑态按节点逐个启用富内容渲染：非编辑态节点渲染占位符，仅当前进入文本编辑的节点退回原始文本', async () => {
+    mockSize(800, 600)
+    const rootEl = renderCanvas(false, { visible: true })
+    const instance = mocks.instances[0]
+
+    expect(instance.options.isUseCustomNodeContent).toBe(true)
+    const createContent = instance.options.customCreateNodeContent as ((node: any) => HTMLElement | null) | undefined
+    expect(typeof createContent).toBe('function')
+
+    let nodeACustom = true
+    const nodeA = {
+      isRoot: false,
+      children: [],
+      getData: (key: string) =>
+        key === 'uid' ? 'node-a' : key === 'text' ? '图例 {{asset:pic1.png||200}}' : undefined,
+      isUseCustomNodeContent: () => nodeACustom,
+      reRender: vi.fn(() => {
+        nodeACustom = Boolean(createContent!(nodeA))
+        return false
+      }),
+    }
+    const nodeB = {
+      isRoot: false,
+      children: [],
+      getData: (key: string) =>
+        key === 'uid' ? 'node-b' : key === 'text' ? '关联 [[note_id=n2|title=目标笔记]]' : undefined,
+      isUseCustomNodeContent: () => true,
+      reRender: vi.fn(() => false),
+    }
+
+    // 非编辑态：两个节点均正常渲染富内容
+    expect(createContent!(nodeA)).not.toBeNull()
+    expect(createContent!(nodeB)).not.toBeNull()
+
+    // 仅让 nodeA 进入文本编辑态：nodeA 退回原始文本，nodeB 仍保持富渲染
+    instance.renderer.textEdit.isShowTextEdit.mockReturnValue(true)
+    await act(async () => {
+      await instance.renderer.textEdit.show({ node: nodeA })
+    })
+    expect(createContent!(nodeA)).toBeNull()
+    expect(createContent!(nodeB)).not.toBeNull()
+
+    // 右键菜单提供「编辑节点」入口并可唤起对应节点编辑框
+    dispatchRightMousedown(rootEl, { clientX: 120, clientY: 140 })
+    dispatchNodeContextMenu(instance, mocks.childNode, { clientX: 120, clientY: 140 })
+    const editNodeItem = findMenuItem('编辑节点')
+    expect(editNodeItem).not.toBeNull()
+    act(() => editNodeItem!.click())
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+
+    // 退出编辑后 nodeA 立刻恢复富渲染
+    instance.renderer.textEdit.isShowTextEdit.mockReturnValue(false)
+    act(() => {
+      for (const h of instance.handlers.get('hide_text_edit') ?? []) h(null, [], nodeA)
+    })
+    expect(createContent!(nodeA)).not.toBeNull()
+  })
+
+  it('编辑态挂载媒体预览弹窗：普通单击图片不弹窗，Ctrl+点击图片与点击视频播放按钮打开对应弹窗', () => {
+    mockSize(800, 600)
+    const onPlayingChange = vi.fn()
+    const rootEl = renderCanvas(false, { visible: true, onPlayingChange })
+    const container = getCanvasContainer(rootEl)
+
+    const img = document.createElement('img')
+    img.setAttribute('data-mindmap-asset-image', '1')
+    img.setAttribute('src', 'blob:edit-pic')
+    img.setAttribute('alt', '编辑态配图')
+    container.appendChild(img)
+
+    act(() => {
+      img.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+
+    act(() => {
+      img.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }))
+    })
+    expect(document.querySelector('img[src="blob:edit-pic"]')).not.toBeNull()
+
+    const videoCard = document.createElement('div')
+    videoCard.setAttribute('data-mindmap-asset-video', 'blob:edit-vid')
+    videoCard.setAttribute('data-mindmap-asset-title', '编辑态视频')
+    const playBtn = document.createElement('button')
+    playBtn.setAttribute('data-mindmap-asset-video-play', '1')
+    videoCard.appendChild(playBtn)
+    container.appendChild(videoCard)
+
+    act(() => {
+      playBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    const videoEl = document.querySelector<HTMLVideoElement>('video[src="blob:edit-vid"]')
+    expect(videoEl).not.toBeNull()
+    act(() => {
+      videoEl!.dispatchEvent(new Event('play'))
+    })
+    expect(onPlayingChange).toHaveBeenCalledWith(true)
   })
 })

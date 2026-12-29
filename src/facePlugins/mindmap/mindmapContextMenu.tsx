@@ -4,6 +4,7 @@ import ContentCutRoundedIcon from '@mui/icons-material/ContentCutRounded'
 import ContentPasteRoundedIcon from '@mui/icons-material/ContentPasteRounded'
 import CropFreeRoundedIcon from '@mui/icons-material/CropFreeRounded'
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded'
+import EditRoundedIcon from '@mui/icons-material/EditRounded'
 import FormatListBulletedRoundedIcon from '@mui/icons-material/FormatListBulletedRounded'
 import PlaylistAddRoundedIcon from '@mui/icons-material/PlaylistAddRounded'
 import RemoveCircleOutlineRoundedIcon from '@mui/icons-material/RemoveCircleOutlineRounded'
@@ -27,6 +28,7 @@ export type MindmapNodeMenuActionHandlers = {
   isRoot: boolean
   hasChildren: boolean
   expanded: boolean
+  onEditNode: () => void
   onInsertChild: () => void
   onInsertSibling: () => void
   onToggleExpand: () => void
@@ -46,6 +48,7 @@ export function buildMindmapNodeContextMenuItems(opts: MindmapNodeMenuActionHand
     isRoot,
     hasChildren,
     expanded,
+    onEditNode,
     onInsertChild,
     onInsertSibling,
     onToggleExpand,
@@ -60,6 +63,12 @@ export function buildMindmapNodeContextMenuItems(opts: MindmapNodeMenuActionHand
   } = opts
 
   return [
+    {
+      id: 'edit-node',
+      label: '编辑节点',
+      icon: <EditRoundedIcon fontSize="small" />,
+      onSelect: onEditNode,
+    },
     {
       id: 'insert-child',
       label: '添加子节点',

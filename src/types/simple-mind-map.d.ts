@@ -2,9 +2,21 @@ declare module 'simple-mind-map' {
   export type SimpleMindMapOptions = Record<string, unknown>
 
   export type SimpleMindMapNode = {
+    uid?: string
     isRoot?: boolean
-    children?: unknown[]
+    children?: SimpleMindMapNode[]
     getData(key: string): unknown
+    getStyle?: (prop: string, root?: boolean) => string
+    isUseCustomNodeContent?: () => boolean
+    reRender?: (recreateTypes?: string[], opt?: Record<string, unknown>) => boolean
+  }
+
+  export type SimpleMindMapTextEditShowParams = {
+    node: SimpleMindMapNode
+    e?: Event | null
+    isInserting?: boolean
+    isFromKeyDown?: boolean
+    isFromScale?: boolean
   }
 
   export type SimpleMindMapRenderer = {
@@ -15,8 +27,14 @@ declare module 'simple-mind-map' {
     copy?: () => void
     cut?: () => void
     paste?: () => void
+    renderTimer?: number | ReturnType<typeof setTimeout> | null
+    emitNodeActiveEventTimer?: number | ReturnType<typeof setTimeout> | null
     textEdit?: {
       isShowTextEdit?: () => boolean
+      getCurrentEditNode?: () => SimpleMindMapNode | null
+      show?: (params: SimpleMindMapTextEditShowParams) => Promise<void> | void
+      hideEditTextBox?: () => void
+      updateTextEditNode?: () => void
     }
   }
 
@@ -38,6 +56,7 @@ declare module 'simple-mind-map' {
     resize(): void
     destroy(): void
     export?(type: string, isDownload?: boolean, name?: string, ...args: unknown[]): Promise<unknown>
+    el?: HTMLElement | null
     editNodeClassList?: string[]
     keyCommand?: {
       addShortcut?: (key: string, fn: () => void) => void
