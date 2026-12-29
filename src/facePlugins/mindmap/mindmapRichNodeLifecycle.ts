@@ -32,6 +32,7 @@ type MindmapTimerHandle = number | ReturnType<typeof setTimeout>
 type MindMapRichHost = Pick<MindMap, 'on' | 'off' | 'render' | 'reRender'> & {
   renderer?: {
     root?: MindmapRichNodeLike | null
+    isRendering?: boolean
     findNodeByUid?: (uid: string) => MindmapRichNodeLike | null
     renderTimer?: MindmapTimerHandle | null
     emitNodeActiveEventTimer?: MindmapTimerHandle | null
@@ -118,6 +119,7 @@ function collectTreeNodes(root: MindmapRichNodeLike | null | undefined): Mindmap
 export function createMindmapRichNodeController(): MindmapRichNodeController {
   let editingNodeUid: string | null = null
   let pendingToken = 0
+  let pendingRefreshAfterRender = false
   let attachedMind: MindMapRichHost | null = null
 
   const isNodeEditing = (node: MindmapRichNodeLike | null | undefined): boolean => {
@@ -126,11 +128,48 @@ export function createMindmapRichNodeController(): MindmapRichNodeController {
     return Boolean(uid) && uid === editingNodeUid
   }
 
+  const refreshRichNodes = (): void => {
+    const mind = attachedMind
+    if (!mind) return
+    // 导图正处于异步布局渲染周期中（如 LogicalStructure 的 asyncRun 微任务阶段）时，
+    // root 尚未落位或 isRendering 仍为 true；此时若贸然调 mind.reRender() 会被随后的 onRenderEnd 清掉重绘标记。
+    // 挂起至 node_tree_render_end 后立刻执行原地刷新即可 100% 消除热缓存资源卡在「加载中…」的竞态。
+    const root = mind.renderer?.root
+    if (mind.renderer?.isRendering || !root) {
+      pendingRefreshAfterRender = true
+      return
+    }
+    pendingRefreshAfterRender = false
+    if (typeof root.reRender !== 'function') {
+      if (typeof mind.reRender === 'function') mind.reRender()
+      else mind.render?.()
+      return
+    }
+
+    let anySizeChanged = false
+    for (const node of collectTreeNodes(root)) {
+      if (isNodeEditing(node)) continue
+      if (typeof node.reRender !== 'function') continue
+      const rawText = String(node.getData?.('text') ?? '')
+      if (!node.isUseCustomNodeContent?.() && !nodeTextHasRef(rawText)) continue
+      if (node.reRender()) anySizeChanged = true
+    }
+
+    if (anySizeChanged) {
+      mind.render?.(() => {
+        if (mind.renderer?.textEdit?.isShowTextEdit?.()) {
+          mind.renderer.textEdit.updateTextEditNode?.()
+        }
+      })
+    }
+  }
+
   return {
     isNodeEditing,
 
     attach(mind, options) {
       attachedMind = mind
+      pendingRefreshAfterRender = false
       const textEdit = mind.renderer?.textEdit
       const originalShow = typeof textEdit?.show === 'function' ? textEdit.show : null
 
@@ -186,46 +225,28 @@ export function createMindmapRichNodeController(): MindmapRichNodeController {
         if (target) reRenderSingleNode(mind, target)
       }
 
+      const handleTreeRenderEnd = () => {
+        if (!pendingRefreshAfterRender) return
+        refreshRichNodes()
+      }
+
       mind.on('hide_text_edit', handleHideTextEdit)
+      mind.on('node_tree_render_end', handleTreeRenderEnd)
 
       return () => {
         mind.off?.('hide_text_edit', handleHideTextEdit)
+        mind.off?.('node_tree_render_end', handleTreeRenderEnd)
         if (textEdit && originalShow) {
           textEdit.show = originalShow
         }
         editingNodeUid = null
         pendingToken += 1
+        pendingRefreshAfterRender = false
         if (attachedMind === mind) attachedMind = null
       }
     },
 
-    refreshRichNodes() {
-      const mind = attachedMind
-      if (!mind) return
-      const root = mind.renderer?.root
-      if (!root || typeof root.reRender !== 'function') {
-        if (typeof mind.reRender === 'function') mind.reRender()
-        else mind.render?.()
-        return
-      }
-
-      let anySizeChanged = false
-      for (const node of collectTreeNodes(root)) {
-        if (isNodeEditing(node)) continue
-        if (typeof node.reRender !== 'function') continue
-        const rawText = String(node.getData?.('text') ?? '')
-        if (!node.isUseCustomNodeContent?.() && !nodeTextHasRef(rawText)) continue
-        if (node.reRender()) anySizeChanged = true
-      }
-
-      if (anySizeChanged) {
-        mind.render?.(() => {
-          if (mind.renderer?.textEdit?.isShowTextEdit?.()) {
-            mind.renderer.textEdit.updateTextEditNode?.()
-          }
-        })
-      }
-    },
+    refreshRichNodes,
 
     editNode(node) {
       const show = attachedMind?.renderer?.textEdit?.show

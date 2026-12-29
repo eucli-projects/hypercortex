@@ -51,7 +51,7 @@
 ```
 
 - **可用设置项（`settings`）**：
-  - `layout`（枚举，默认 `"mindMap"`）：`"mindMap"`（思维导图）、`"logicalStructure"`（逻辑结构图）、`"organizationStructure"`（组织结构图）、`"timeline"`（时间轴）、`"fishbone"`（鱼骨图）。
+  - `layout`（枚举，默认 `"logicalStructure"`）：`"logicalStructure"`（逻辑结构图，从左向右发散）、`"mindMap"`（思维导图）、`"organizationStructure"`（组织结构图）、`"timeline"`（时间轴）、`"fishbone"`（鱼骨图）。
   - `theme`（枚举，默认 `"default"`）：`"default"`（默认）、`"dark"`（暗色）。
-  - `rainbowLines`（枚举，默认 `"off"`）：`"off"`（关闭）、`"on"`（开启，按一级分支自动彩色区分连线）。
+  - `rainbowLines`（枚举，默认 `"on"`）：`"on"`（开启，按一级分支自动彩色区分连线）、`"off"`（关闭）。
   - `scale`（数值，`0.2..4`，步进 `0.1`，默认 `1.0`）：打开该面时的默认缩放。

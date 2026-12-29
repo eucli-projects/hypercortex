@@ -88,7 +88,8 @@ function makeFakeMind(root: FakeNode) {
     }),
     reRender: vi.fn(),
     renderer: {
-      root,
+      root: root as FakeNode | null,
+      isRendering: false,
       findNodeByUid: vi.fn((uid: string) => allNodes.get(uid) ?? null),
       textEdit,
     },
@@ -251,6 +252,29 @@ describe('createMindmapRichNodeController 逐节点富渲染与文本编辑切�
 
     mind.flushRender()
     expect(textEdit.updateTextEditNode).toHaveBeenCalledTimes(1)
+  })
+
+  it('资源在导图首帧异步布局期（isRendering=true 或 root=null）提前就绪时，挂起至 node_tree_render_end 后自动原地刷新不卡在加载中', () => {
+    const nodeImg = makeFakeNode({ uid: 'img', text: '图 {{asset:a.png}}', custom: true, sizeChangesOnReRender: true })
+    const root = makeFakeNode({ uid: 'root', text: '根', children: [nodeImg] })
+    const { mind } = makeFakeMind(root)
+    mind.renderer.root = null
+    mind.renderer.isRendering = true
+
+    const controller = createMindmapRichNodeController()
+    controller.attach(mind as any, { isReadonly: () => false })
+
+    // 模拟热缓存资源在 doLayout 微任务阶段就绪：此时不得贸然触发 mind.reRender()
+    controller.refreshRichNodes()
+    expect(mind.reRender).not.toHaveBeenCalled()
+    expect(nodeImg.reRender).not.toHaveBeenCalled()
+
+    // 布局完成后落位 root 并派发 node_tree_render_end：立即自动补跑原地刷新
+    mind.renderer.root = root
+    mind.renderer.isRendering = false
+    mind.emit('node_tree_render_end')
+    expect(nodeImg.reRender).toHaveBeenCalledTimes(1)
+    expect(mind.render).toHaveBeenCalledTimes(1)
   })
 })
 

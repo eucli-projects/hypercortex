@@ -21,6 +21,7 @@ declare module 'simple-mind-map' {
 
   export type SimpleMindMapRenderer = {
     root: SimpleMindMapNode | null
+    isRendering?: boolean
     activeNodeList?: SimpleMindMapNode[]
     findNodeByUid(uid: string): SimpleMindMapNode | null
     setRootNodeCenter?: () => void
@@ -57,6 +58,23 @@ declare module 'simple-mind-map' {
     destroy(): void
     export?(type: string, isDownload?: boolean, name?: string, ...args: unknown[]): Promise<unknown>
     el?: HTMLElement | null
+    width?: number
+    height?: number
+    toPos?: (x: number, y: number) => { x: number; y: number }
+    draw?: {
+      transform: () => { scaleX: number; scaleY: number; translateX: number; translateY: number }
+    }
+    event?: {
+      isRightMousedown?: boolean
+      isMiddleMousedown?: boolean
+      mousemovePos?: { x: number; y: number }
+    }
+    drag?: {
+      isDragging?: boolean
+      offsetX: number
+      offsetY: number
+      drawTransform?: { scaleX: number; scaleY: number; translateX: number; translateY: number }
+    }
     editNodeClassList?: string[]
     keyCommand?: {
       addShortcut?: (key: string, fn: () => void) => void
@@ -73,8 +91,16 @@ declare module 'simple-mind-map' {
     }
     renderer: SimpleMindMapRenderer
     view: {
+      scale: number
+      x: number
+      y: number
+      sx: number
+      sy: number
       setScale(scale: number, cx?: number, cy?: number): void
       fit(getRbox?: unknown, enlarge?: boolean, fitPadding?: number): void
+      transform?: () => void
+      emitEvent?: (type: 'scale' | 'translate') => void
+      scaleInCenter?: (scale: number, cx?: number, cy?: number) => void
     }
   }
 }

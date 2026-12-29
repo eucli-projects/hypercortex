@@ -35,7 +35,33 @@ const mocks = vi.hoisted(() => {
     options: Record<string, unknown>
     callOrder: string[] = []
     editNodeClassList = ['smm-node-edit-wrap']
-    view = { setScale: vi.fn(), fit: vi.fn() }
+    view = {
+      scale: 1,
+      x: 0,
+      y: 0,
+      sx: 0,
+      sy: 0,
+      setScale: vi.fn(),
+      fit: vi.fn(),
+      transform: vi.fn(),
+      emitEvent: vi.fn(),
+      scaleInCenter: vi.fn(),
+    }
+    toPos = vi.fn((x: number, y: number) => ({ x, y }))
+    draw = {
+      transform: vi.fn(() => ({ scaleX: 1, scaleY: 1, translateX: 0, translateY: 0 })),
+    }
+    event = {
+      isRightMousedown: false,
+      isMiddleMousedown: false,
+      mousemovePos: { x: 0, y: 0 },
+    }
+    drag = {
+      isDragging: false,
+      offsetX: 0,
+      offsetY: 0,
+      drawTransform: { scaleX: 1, scaleY: 1, translateX: 0, translateY: 0 },
+    }
     destroy = vi.fn()
     setData = vi.fn()
     setLayout = vi.fn()
@@ -281,10 +307,26 @@ function dispatchBlankDblclick(root: HTMLElement): void {
 }
 
 describe('MindmapCanvas 引擎装配与交互配置', () => {
-  it('左键选择/拖节点、右键拖画布：组装选项传给导图库', () => {
+  it('左键选择/拖节点、右键拖画布并接管自定义连续滚轮缩放，未传彩虹线条时默认开启', () => {
     mockSize(800, 600)
-    renderCanvas(false)
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    activeRoot = root
+    act(() => {
+      root.render(
+        React.createElement(MindmapCanvas, {
+          content: '{"data":{"text":"根"},"children":[]}',
+          readonly: false,
+          layout: 'logicalStructure',
+          theme: 'default',
+          scale: 1,
+        }),
+      )
+    })
     expect(mocks.instances[0].options.useLeftKeySelectionRightKeyDrag).toBe(true)
+    expect(typeof mocks.instances[0].options.customHandleMousewheel).toBe('function')
+    expect(mocks.instances[0].options.rainbowLinesConfig).toEqual({ open: true })
   })
 })
 

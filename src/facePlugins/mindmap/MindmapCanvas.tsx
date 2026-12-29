@@ -26,6 +26,7 @@ import {
   shouldEnableMindmapLibraryShortcut,
   stripOverriddenMindmapShortcuts,
 } from './mindmapShortcuts'
+import { attachMindmapSmoothZoom, type MindmapSmoothZoomController } from './mindmapSmoothZoom'
 import { mindmapThemeConfig } from './mindmapTheme'
 import { MindmapFloatingToolbar, type MindmapExportFormat } from './toolbar'
 
@@ -75,6 +76,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
   const mindRef = React.useRef<MindMap | null>(null)
   const assetResolverRef = React.useRef<MindmapAssetResolver | null>(null)
   const richNodesRef = React.useRef<MindmapRichNodeController | null>(null)
+  const smoothZoomRef = React.useRef<MindmapSmoothZoomController | null>(null)
   const lastSentRef = React.useRef('')
   // 外部 setData 后的语义基线：用于识别导图引擎延迟 100ms 发出的水合回声，避免无改动标脏。
   const pendingSyncBaselineRef = React.useRef<MindmapNode | null>(null)
@@ -104,7 +106,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
   const prevDisplayRef = React.useRef({
     layout: props.layout,
     theme: props.theme,
-    rainbowLines: Boolean(props.rainbowLines),
+    rainbowLines: props.rainbowLines ?? true,
     scale: props.scale,
   })
 
@@ -112,7 +114,6 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     const el = containerRef.current
     if (!el) return
     let mind: MindMap | null = null
-    let frame = 0
     let observer: ResizeObserver | null = null
     let detachRichNodes: (() => void) | null = null
     let disposed = false
@@ -223,9 +224,13 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           layout: initial.layout,
           theme: 'default',
           themeConfig: mindmapThemeConfig(initial.theme),
-          rainbowLinesConfig: { open: Boolean(initial.rainbowLines) },
+          rainbowLinesConfig: { open: initial.rainbowLines ?? true },
           mousewheelAction: 'zoom',
           mousewheelZoomActionReverse: true,
+          // 接管滚轮缩放：改为帧率无关的连续顺滑缩放，并同步维护拖拽锚点防止边拖边滚乱跳。
+          customHandleMousewheel: (event: WheelEvent) => {
+            smoothZoomRef.current?.handleWheel(event)
+          },
           // 左键：拖拽节点 / 空白处框选多选；右键：拖动画布（短按节点弹出右键菜单）。
           useLeftKeySelectionRightKeyDrag: true,
           // 键盘快捷键作用域统一交由 customCheckEnableShortcut 守卫（编辑态可见且无遮罩时放行），
@@ -262,12 +267,18 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       }
       mindRef.current = mind
       detachRichNodes = richNodes.attach(mind, { isReadonly: () => propsRef.current.readonly })
+      smoothZoomRef.current = attachMindmapSmoothZoom(mind, {
+        minScale: MIN_SCALE,
+        maxScale: MAX_SCALE,
+        scheduleFrame: cb => window.requestAnimationFrame(cb),
+        cancelFrame: id => window.cancelAnimationFrame(id),
+      })
       lastSentRef.current = initial.content
       pendingSyncBaselineRef.current = null
       prevDisplayRef.current = {
         layout: initial.layout,
         theme: initial.theme,
-        rainbowLines: Boolean(initial.rainbowLines),
+        rainbowLines: initial.rainbowLines ?? true,
         scale: initial.scale,
       }
 
@@ -331,14 +342,14 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         window.addEventListener('paste', handleAssetPaste, true)
       }
 
-      frame = window.requestAnimationFrame(() => {
+      if (initial.scale !== 1) {
         try {
-          mind?.view.setScale(initial.scale)
+          mind.view.setScale(initial.scale)
         } catch {
           /* 缩放失败不影响渲染 */
         }
-        setViewScale(initial.scale)
-      })
+      }
+      setViewScale(initial.scale)
 
       observer?.disconnect()
       observer = null
@@ -352,8 +363,9 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
 
     return () => {
       disposed = true
-      if (frame) window.cancelAnimationFrame(frame)
       observer?.disconnect()
+      smoothZoomRef.current?.detach()
+      smoothZoomRef.current = null
       detachRichNodes?.()
       detachRichNodes = null
       richNodesRef.current = null
@@ -376,6 +388,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     if (props.content === lastSentRef.current) return
     const parsed = parseMindmapForRender(props.content)
     lastSentRef.current = props.content
+    smoothZoomRef.current?.cancel()
     richNodesRef.current?.resetEditingState()
     mind.setData(parsed)
     if (propsRef.current.readonly) {
@@ -390,7 +403,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
   React.useEffect(() => {
     const mind = mindRef.current
     const prev = prevDisplayRef.current
-    const nextRainbow = Boolean(props.rainbowLines)
+    const nextRainbow = props.rainbowLines ?? true
     if (mind) {
       if (props.layout !== prev.layout) mind.setLayout(props.layout)
       if (props.theme !== prev.theme) {
@@ -401,6 +414,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         mind.rainbowLines?.updateRainLinesConfig?.({ open: nextRainbow })
       }
       if (props.scale !== prev.scale) {
+        smoothZoomRef.current?.cancel()
         try {
           mind.view.setScale(props.scale)
         } catch {
@@ -431,6 +445,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
 
   const applyScale = React.useCallback((next: number) => {
     const clamped = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.round(next * 10) / 10))
+    smoothZoomRef.current?.cancel()
     try {
       mindRef.current?.view.setScale(clamped)
     } catch {
@@ -452,6 +467,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
   }, [])
 
   const handleFitView = React.useCallback(() => {
+    smoothZoomRef.current?.cancel()
     try {
       mindRef.current?.view.fit()
     } catch {
@@ -460,6 +476,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
   }, [])
 
   const handleCenterRoot = React.useCallback(() => {
+    smoothZoomRef.current?.cancel()
     try {
       mindRef.current?.renderer.setRootNodeCenter?.()
     } catch {
@@ -559,7 +576,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           canRedo={canRedo}
           layout={props.layout}
           theme={props.theme}
-          rainbowLines={Boolean(props.rainbowLines)}
+          rainbowLines={props.rainbowLines ?? true}
           onSelectLayout={props.onSelectLayout}
           onSelectTheme={props.onSelectTheme}
           onToggleRainbowLines={props.onToggleRainbowLines}

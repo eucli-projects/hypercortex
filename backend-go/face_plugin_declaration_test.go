@@ -99,21 +99,21 @@ func TestListFacePluginsDeclaresMarkdownHtmlAndMindmap(t *testing.T) {
 
 func assertMindmapRainbowLinesSetting(t *testing.T, field map[string]any) {
 	t.Helper()
-	if field["key"] != "rainbowLines" || field["kind"] != "enum" || field["label"] != "彩虹线条" || field["default"] != "off" {
+	if field["key"] != "rainbowLines" || field["kind"] != "enum" || field["label"] != "彩虹线条" || field["default"] != "on" {
 		t.Fatalf("rainbowLines field = %#v", field)
 	}
 	options, ok := field["options"].([]any)
 	if !ok || len(options) != 2 {
 		t.Fatalf("rainbowLines options = %#v", field["options"])
 	}
-	if options[0].(map[string]any)["value"] != "off" || options[1].(map[string]any)["value"] != "on" {
+	if options[0].(map[string]any)["value"] != "on" || options[1].(map[string]any)["value"] != "off" {
 		t.Fatalf("rainbowLines options = %#v", field["options"])
 	}
 }
 
 func assertMindmapLayoutSetting(t *testing.T, field map[string]any) {
 	t.Helper()
-	if field["key"] != "layout" || field["kind"] != "enum" || field["label"] != "布局结构" || field["default"] != "mindMap" {
+	if field["key"] != "layout" || field["kind"] != "enum" || field["label"] != "布局结构" || field["default"] != "logicalStructure" {
 		t.Fatalf("layout field = %#v", field)
 	}
 	options, ok := field["options"].([]any)
