@@ -7,11 +7,10 @@ import { areMindmapContentsEquivalent } from './mindmapContent'
 import { MINDMAP_FACE_SHORTCUTS } from './mindmapShortcuts'
 import { MindmapReadView } from './readView'
 
-/** 思维导图面（mindmap）的界面半包；工具条在画布内，不占用宿主顶栏插槽。 */
+/** 思维导图面（mindmap）的界面半包：自主接管主舞台并呈现内部顶栏、全幅画布与悬浮工具条。 */
 export const mindmapFaceViewPlugin: FaceViewPlugin = {
   kind: 'mindmap',
   defaultViewState: {},
-  stageLayout: 'fill',
   ReadView: MindmapReadView,
   EditView: MindmapEditView,
   createContentStore: ({ initialContent, savedContent }) =>

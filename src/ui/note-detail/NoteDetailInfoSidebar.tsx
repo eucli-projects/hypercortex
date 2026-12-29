@@ -50,7 +50,19 @@ export function NoteDetailInfoSidebar(props: NoteDetailInfoSidebarProps): React.
   if (!infoSidebarVisible) return null
 
   return (
-    <Box sx={{ flex: '0 0 280px', width: 280, minWidth: 280, minHeight: 0, overflow: 'auto', overscrollBehavior: 'contain' }}>
+    <Box
+      sx={{
+        flex: '0 0 296px',
+        width: 296,
+        minWidth: 296,
+        minHeight: 0,
+        p: 2,
+        boxSizing: 'border-box',
+        borderLeft: '1px solid var(--hc-border, rgba(15,23,42,.08))',
+        overflow: 'auto',
+        overscrollBehavior: 'contain',
+      }}
+    >
       <NoteInfoSidebar
         noteId={noteId}
         description={editDescription}

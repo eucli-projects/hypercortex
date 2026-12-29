@@ -7,6 +7,7 @@ import type { DataDirStatus, HyperCortexGateway, HyperCortexRepo, LegacyDataImpo
 
 export type HyperCortexToolbarSlots = {
   left: HTMLElement | null
+  center: HTMLElement | null
   right: HTMLElement | null
 }
 

@@ -4,10 +4,11 @@ import { Box } from '@mui/material'
 import { ensurePreviewClickHandlerOnce } from './ensurePreviewClickHandlerOnce'
 import { MarkdownPreviewDialogs } from './MarkdownPreviewDialogs'
 import { useMarkdownFaceRuntime } from './useMarkdownFaceRuntime'
+import { DocumentFaceShell } from '../chrome/DocumentFaceShell'
 import type { FaceReadViewProps } from '../protocol'
 
-/** 文本面阅读态视窗：正文渲染、引用跳转、预览弹窗与媒体播放上报。 */
-export function MarkdownReadView({ content, visible, context }: FaceReadViewProps): React.ReactNode {
+/** 文本面阅读态视窗：自主承载文档头与正文渲染、引用跳转、预览弹窗与媒体播放上报。 */
+export function MarkdownReadView({ content, visible, context, note }: FaceReadViewProps): React.ReactNode {
   const renderRef = React.useRef<HTMLDivElement>(null)
   const { engineRef, preview } = useMarkdownFaceRuntime(context)
   // 已渲染内容标记：内容未变化时（如切换页面返回、引用索引更新）保留现有 DOM，
@@ -86,9 +87,9 @@ export function MarkdownReadView({ content, visible, context }: FaceReadViewProp
   }, [content, context, visible])
 
   return (
-    <>
+    <DocumentFaceShell note={note}>
       <Box ref={renderRef} className="hc-render" sx={{ width: '100%', minHeight: 120 }} />
       <MarkdownPreviewDialogs preview={preview} />
-    </>
+    </DocumentFaceShell>
   )
 }

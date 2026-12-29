@@ -15,7 +15,7 @@ export function assembleFaceViewPlugins(): void {
 
 assembleFaceViewPlugins()
 
-export { getFaceViewPlugin, listFaceViewPlugins, resolveFaceStageLayout, validateFaceViewPluginsAgainstDeclarations } from './protocol'
+export { getFaceViewPlugin, listFaceViewPlugins, validateFaceViewPluginsAgainstDeclarations } from './protocol'
 export { useFaceContent } from './content'
 export {
   faceManifestFromDeclaration,
@@ -42,13 +42,11 @@ export type {
   FaceContentPreviewProps,
   FaceContentStore,
   FaceEditViewProps,
+  FaceNoteChrome,
   FaceReadViewProps,
   FaceSettingField,
   FaceSettingOption,
   FaceShortcutDeclaration,
-  FaceStageLayout,
-  FaceToolbarProps,
-  FaceToolbarSlot,
   FaceViewContext,
   FaceViewPlugin,
 } from './protocol'

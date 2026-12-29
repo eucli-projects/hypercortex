@@ -121,7 +121,7 @@ export function RepoWorkspace(props: RepoWorkspaceProps) {
               </SidebarRail>
   
               <Box sx={{ flex: 1, minWidth: 0, minHeight: 0, position: 'relative', overflow: 'hidden' }}>
-                <RepoWorkspacePageContent orchestration={o} />
+                <RepoWorkspacePageContent orchestration={o} workspaceVisible={visible} />
   
                 {o.previewTarget ? (
                   <SidebarHoldPreviewOverlay

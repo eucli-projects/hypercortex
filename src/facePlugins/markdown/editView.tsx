@@ -6,11 +6,13 @@ import { HyperCodeMirrorEditor as BlockEditor } from './HyperCodeMirrorEditor'
 import { filesFromClipboardData } from '../../services/pastedAssetUpload'
 import { ensureLiveEditorPreviewButton } from './ensureLiveEditorPreviewButton'
 import { MarkdownPreviewDialogs } from './MarkdownPreviewDialogs'
+import { MarkdownToolbar } from './toolbar'
 import { useMarkdownFaceRuntime } from './useMarkdownFaceRuntime'
+import { DocumentFaceShell } from '../chrome/DocumentFaceShell'
 import type { FaceEditViewProps } from '../protocol'
 
-/** 文本面编辑态视窗：Live / 源码两种编辑模式、粘贴附件上传与预览。 */
-export function MarkdownEditView({ content, visible, onChange, viewState, context }: FaceEditViewProps): React.ReactNode {
+/** 文本面编辑态视窗：自主承载文档头与 Live / 源码编辑、粘贴附件上传与预览。 */
+export function MarkdownEditView({ content, visible, onChange, viewState, onViewStateChange, context, note }: FaceEditViewProps): React.ReactNode {
   const [uploading, setUploading] = React.useState(false)
   const uploadingRef = React.useRef(false)
 
@@ -88,10 +90,13 @@ export function MarkdownEditView({ content, visible, onChange, viewState, contex
   const mode = viewState.mode === 'source' ? 'source' : 'live'
 
   const dialogs = <MarkdownPreviewDialogs preview={preview} />
+  const modeToggle = note ? (
+    <MarkdownToolbar disabled={note.saving} viewState={viewState} onViewStateChange={onViewStateChange} />
+  ) : null
 
   if (mode === 'source') {
     return (
-      <>
+      <DocumentFaceShell note={note} leftActions={modeToggle}>
         <InputBase
           value={content}
           onChange={e => onChange(e.target.value)}
@@ -112,12 +117,12 @@ export function MarkdownEditView({ content, visible, onChange, viewState, contex
           }}
         />
         {dialogs}
-      </>
+      </DocumentFaceShell>
     )
   }
 
   return (
-    <>
+    <DocumentFaceShell note={note} leftActions={modeToggle}>
       <BlockEditor
         value={content}
         onChange={onChange}
@@ -133,6 +138,6 @@ export function MarkdownEditView({ content, visible, onChange, viewState, contex
         onPasteFiles={handlePasteFiles}
       />
       {dialogs}
-    </>
+    </DocumentFaceShell>
   )
 }

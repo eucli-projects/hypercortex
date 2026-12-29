@@ -3,11 +3,11 @@ import FullscreenRoundedIcon from '@mui/icons-material/FullscreenRounded'
 import TuneRoundedIcon from '@mui/icons-material/TuneRounded'
 import { IconButton, Tooltip } from '@mui/material'
 
-import type { FaceToolbarProps } from '../protocol'
-
-/** 网页面工具条插槽（左）：阅读态全屏预览入口。 */
-export function HtmlFaceFullscreenToolbar({ editing, viewState: _viewState, onViewStateChange }: FaceToolbarProps): React.ReactNode {
-  if (editing) return null
+/** 网页面阅读态全屏预览入口按钮。 */
+export function HtmlFaceFullscreenToolbar(props: {
+  onViewStateChange: (patch: Record<string, unknown>) => void
+}): React.ReactNode {
+  const { onViewStateChange } = props
   return (
     <Tooltip title="全屏预览" placement="bottom-start">
       <IconButton
@@ -29,10 +29,15 @@ export function HtmlFaceFullscreenToolbar({ editing, viewState: _viewState, onVi
   )
 }
 
-/** 网页面工具条插槽（右）：固定视口缩放调节开关。 */
-export function HtmlFaceScaleToolbar({ editing, viewState, onViewStateChange, context }: FaceToolbarProps): React.ReactNode {
-  // 按生效设置（笔记级 > 全局 > 声明默认）显隐：仅固定视口缩放模式、且非编辑态时提供缩放调节入口。
-  if (editing || context.settings.displayMode !== 'fixed-fit') return null
+/** 网页面阅读态固定视口缩放调节开关。 */
+export function HtmlFaceScaleToolbar(props: {
+  viewState: Record<string, unknown>
+  onViewStateChange: (patch: Record<string, unknown>) => void
+  settings: Record<string, unknown>
+}): React.ReactNode {
+  const { viewState, onViewStateChange, settings } = props
+  // 按生效设置（笔记级 > 全局 > 声明默认）显隐：仅固定视口缩放模式提供缩放调节入口。
+  if (settings.displayMode !== 'fixed-fit') return null
   const visible = viewState.scaleControlsVisible === true
   return (
     <Tooltip title={visible ? '收起缩放调节' : '展开缩放调节'} placement="bottom-end">
