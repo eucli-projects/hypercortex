@@ -16,6 +16,14 @@ import type { FaceDeclaration, FaceSettingField, FaceSettingOption } from '../sh
 
 export type { FaceSettingEnumField, FaceSettingField, FaceSettingNumberField, FaceSettingOption } from '../shared/faceDeclarations'
 
+/** 面插件声明的一条快捷键动作：由界面半包持有，宿主据此统一展示、录制并透传生效键位。 */
+export type FaceShortcutDeclaration = {
+  id: string
+  label: string
+  /** 默认按键组合（与全局快捷键格式一致，如 'Tab' / 'Enter' / 'Ctrl+Enter'）；缺省表示默认留空。 */
+  defaultChord?: string
+}
+
 /** 宿主向面视窗提供的通用设施与上下文。 */
 export type FaceViewContext = {
   gateway: HyperCortexGateway
@@ -37,6 +45,8 @@ export type FaceViewContext = {
   noteSettings: Record<string, unknown>
   /** 当前类型的全局设置原始值。 */
   globalSettings: Record<string, unknown>
+  /** 当前面的生效快捷键映射（宿主按「用户配置 > 插件默认」解析后交给视窗，空串表示已清空禁用）。 */
+  shortcuts: Record<string, string>
   /** 写回当前面的笔记级设置补丁（null 清除键）；笔记尚未保存时不可用。 */
   updateSettings?: (patch: Record<string, unknown | null>) => Promise<void>
 }
@@ -116,9 +126,27 @@ export type FaceViewPlugin = {
   ContentPreview?: React.ComponentType<FaceContentPreviewProps>
   /** 从面内容提取系统引用（面自己的语言规则，如代码区域屏蔽）；缺省表示该面不产出引用。 */
   extractRefs?: (content: string) => NoteRef[]
+  /** 面专属快捷键声明清单：宿主按此自动渲染设置项与顶部提示，并把生效键位回传给视窗。 */
+  shortcuts?: readonly FaceShortcutDeclaration[]
 }
 
 const registry = new Map<string, FaceViewPlugin>()
+
+function validateFaceShortcutsDeclaration(kind: string, shortcuts: readonly FaceShortcutDeclaration[] | undefined): void {
+  if (shortcuts === undefined) return
+  if (!Array.isArray(shortcuts)) throw new Error(`面视窗插件快捷键声明必须为数组：${kind}`)
+  const seenIds = new Set<string>()
+  for (const item of shortcuts) {
+    const id = String(item?.id || '').trim()
+    if (!id) throw new Error(`面视窗插件快捷键缺少标识：${kind}`)
+    if (seenIds.has(id)) throw new Error(`面视窗插件快捷键标识重复：${kind}.${id}`)
+    seenIds.add(id)
+    if (!String(item?.label || '').trim()) throw new Error(`面视窗插件快捷键缺少名称：${kind}.${id}`)
+    if (item.defaultChord !== undefined && typeof item.defaultChord !== 'string') {
+      throw new Error(`面视窗插件快捷键默认值必须为字符串：${kind}.${id}`)
+    }
+  }
+}
 
 /** 装配期注册视窗插件；结构不完整或类型重复直接快速失败。 */
 export function registerFaceViewPlugin(plugin: FaceViewPlugin): void {
@@ -129,6 +157,7 @@ export function registerFaceViewPlugin(plugin: FaceViewPlugin): void {
   if (plugin.stageLayout != null && plugin.stageLayout !== 'content' && plugin.stageLayout !== 'fill') {
     throw new Error(`面视窗插件舞台布局非法：${kind}`)
   }
+  validateFaceShortcutsDeclaration(kind, plugin.shortcuts)
   if (registry.has(kind)) throw new Error(`面视窗插件重复注册：${kind}`)
   registry.set(kind, plugin)
 }

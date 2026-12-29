@@ -23,6 +23,7 @@ import {
   type FaceViewContext,
 } from '../facePlugins'
 import { resolveFaceSettingValues } from '../facePlugins/settings'
+import { resolveFaceShortcutBindings } from '../facePlugins/shortcuts'
 
 import {
   appendTag,
@@ -87,6 +88,7 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     onRevealNoteInFavorites,
     onPlayingChange,
     facePluginGlobalSettings = {},
+    facePluginShortcuts = {},
     globalFaceKindOrder = [],
     graphSettings,
   } = props
@@ -552,6 +554,10 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     setEditing(prev => !prev)
   }, [loaded])
 
+  const faceEffectiveShortcuts = React.useMemo(
+    () => resolveFaceShortcutBindings(getFaceViewPlugin(activeFaceKind)?.shortcuts, facePluginShortcuts[activeFaceKind]),
+    [activeFaceKind, facePluginShortcuts],
+  )
   const faceViewContext: FaceViewContext = React.useMemo(() => ({
     gateway,
     scope,
@@ -564,8 +570,9 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     settings: faceEffectiveSettings,
     noteSettings: faceNoteSettings,
     globalSettings: faceGlobalSettings,
+    shortcuts: faceEffectiveShortcuts,
     updateSettings: updateFaceSettings,
-  }), [allNotesById, faceEffectiveSettings, faceGlobalSettings, faceNoteSettings, gateway, handleResourcesAdded, noteIndexMap, onOpenNote, scope, stableOnPlayingChange, updateFaceSettings, uploadPastedFiles])
+  }), [allNotesById, faceEffectiveSettings, faceEffectiveShortcuts, faceGlobalSettings, faceNoteSettings, gateway, handleResourcesAdded, noteIndexMap, onOpenNote, scope, stableOnPlayingChange, updateFaceSettings, uploadPastedFiles])
 
   const handleCycleFace = React.useCallback(() => {
     setFace(prev => {

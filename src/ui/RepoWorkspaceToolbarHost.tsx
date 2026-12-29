@@ -44,12 +44,13 @@ export function RepoWorkspaceToolbarHost(props: { orchestration: RepoWorkspaceOr
     enabled: o.shortcutHintsEnabled,
     open: o.shortcutHintsOpen,
     bindings: o.shortcutBindings,
+    facePluginShortcuts: o.facePluginShortcuts,
     onToggle: () => {
       o.setQuickSearchOpen(false)
       o.setShortcutHintsOpen(prev => !prev)
     },
     onClose: () => o.setShortcutHintsOpen(false),
-  }), [o.shortcutBindings, o.shortcutHintsEnabled, o.shortcutHintsOpen])
+  }), [o.facePluginShortcuts, o.shortcutBindings, o.shortcutHintsEnabled, o.shortcutHintsOpen])
 
   return (
     <RepoWorkspaceToolbar

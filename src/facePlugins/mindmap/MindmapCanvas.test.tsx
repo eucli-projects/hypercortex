@@ -14,13 +14,14 @@ const mocks = vi.hoisted(() => {
   const instances: FakeMindMap[] = []
   const observers: FakeResizeObserver[] = []
 
-  const root = { getData: (key: string) => (key === 'uid' ? 'root-uid' : '') }
-  const childNode = { getData: (key: string) => (key === 'uid' ? 'node-uid' : '') }
+  const root = { isRoot: true, getData: (key: string) => (key === 'uid' ? 'root-uid' : '') }
+  const childNode = { isRoot: false, getData: (key: string) => (key === 'uid' ? 'node-uid' : '') }
 
   class FakeMindMap {
     handlers = new Map<string, Array<(...args: any[]) => void>>()
     options: Record<string, unknown>
     callOrder: string[] = []
+    editNodeClassList = ['smm-node-edit-wrap']
     view = { setScale: vi.fn() }
     destroy = vi.fn()
     setData = vi.fn()
@@ -28,6 +29,9 @@ const mocks = vi.hoisted(() => {
     setThemeConfig = vi.fn()
     render = vi.fn()
     execCommand = vi.fn()
+    keyCommand = {
+      removeShortcut: vi.fn(),
+    }
     command = {
       originAddHistory: vi.fn(() => {
         this.callOrder.push('originAddHistory')
@@ -36,6 +40,9 @@ const mocks = vi.hoisted(() => {
     renderer = {
       root,
       findNodeByUid: vi.fn((uid: string) => (uid === 'node-uid' ? childNode : null)),
+      textEdit: {
+        isShowTextEdit: vi.fn(() => false),
+      },
     }
     static usePlugin = vi.fn()
     on = vi.fn((event: string, handler: (...args: any[]) => void) => {
@@ -121,7 +128,12 @@ afterEach(() => {
 
 function renderCanvas(
   readonly = true,
-  extra?: { content?: string; onContentChange?: (next: string) => void },
+  extra?: {
+    content?: string
+    visible?: boolean
+    shortcuts?: Record<string, string>
+    onContentChange?: (next: string) => void
+  },
 ): HTMLDivElement {
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -135,6 +147,8 @@ function renderCanvas(
         layout: 'mindMap',
         theme: 'default',
         scale: 1,
+        visible: extra?.visible,
+        shortcuts: extra?.shortcuts,
         onContentChange: extra?.onContentChange,
       }),
     )
@@ -360,5 +374,284 @@ describe('MindmapCanvas 外部同步与防误脏', () => {
     })
 
     expect(onContentChange).toHaveBeenCalledTimes(1)
+  })
+})
+
+function dispatchNodeContextMenu(
+  instance: InstanceType<typeof mocks.FakeMindMap>,
+  node: unknown,
+  coords: { clientX: number; clientY: number },
+): void {
+  const event = new MouseEvent('contextmenu', {
+    bubbles: true,
+    cancelable: true,
+    button: 2,
+    clientX: coords.clientX,
+    clientY: coords.clientY,
+  })
+  act(() => {
+    for (const handler of instance.handlers.get('node_contextmenu') ?? []) handler(event, node)
+  })
+}
+
+function dispatchRightMousedown(root: HTMLElement, coords: { clientX: number; clientY: number }): void {
+  act(() => {
+    getCanvasContainer(root).dispatchEvent(
+      new MouseEvent('mousedown', {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+        clientX: coords.clientX,
+        clientY: coords.clientY,
+      }),
+    )
+  })
+}
+
+function findMenuItem(label: string): HTMLElement | null {
+  return (
+    Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+      el => el.textContent?.trim() === label,
+    ) ?? null
+  )
+}
+
+describe('MindmapCanvas 键盘导航与快捷键守卫', () => {
+  it('编辑态关闭仅悬停画布限制，并在可见且无遮罩时放行导图键盘事件；阅读态、隐藏态与外部输入态一律拦截', () => {
+    mockSize(800, 600)
+    const rootEl = renderCanvas(false, { visible: true })
+    const instance = mocks.instances[0]
+
+    expect(instance.options.enableShortcutOnlyWhenMouseInSvg).toBe(false)
+    const check = instance.options.customCheckEnableShortcut as (e: KeyboardEvent) => boolean
+    expect(typeof check).toBe('function')
+
+    const bodyEvent = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
+    Object.defineProperty(bodyEvent, 'target', { value: document.body })
+    expect(check(bodyEvent)).toBe(true)
+
+    const canvasEvent = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })
+    Object.defineProperty(canvasEvent, 'target', { value: getCanvasContainer(rootEl) })
+    expect(check(canvasEvent)).toBe(true)
+
+    const nodeEditEl = document.createElement('div')
+    nodeEditEl.className = 'smm-node-edit-wrap'
+    const nodeEditEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+    Object.defineProperty(nodeEditEvent, 'target', { value: nodeEditEl })
+    expect(check(nodeEditEvent)).toBe(true)
+
+    const externalInput = document.createElement('input')
+    document.body.appendChild(externalInput)
+    const inputEvent = new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })
+    Object.defineProperty(inputEvent, 'target', { value: externalInput })
+    expect(check(inputEvent)).toBe(false)
+    externalInput.remove()
+
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    document.body.appendChild(dialog)
+    expect(check(bodyEvent)).toBe(false)
+    dialog.remove()
+
+    act(() => {
+      activeRoot!.render(
+        React.createElement(MindmapCanvas, {
+          content: '{"data":{"text":"根"},"children":[]}',
+          readonly: false,
+          layout: 'mindMap',
+          theme: 'default',
+          scale: 1,
+          visible: false,
+        }),
+      )
+    })
+    expect(check(bodyEvent)).toBe(false)
+  })
+
+  it('阅读态下 customCheckEnableShortcut 始终返回 false，方向键不接管不平移', () => {
+    mockSize(800, 600)
+    renderCanvas(true, { visible: true })
+    const instance = mocks.instances[0]
+    const check = instance.options.customCheckEnableShortcut as (e: KeyboardEvent) => boolean
+    expect(typeof check).toBe('function')
+
+    const bodyEvent = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })
+    Object.defineProperty(bodyEvent, 'target', { value: document.body })
+    expect(check(bodyEvent)).toBe(false)
+  })
+})
+
+describe('MindmapCanvas 声明式面快捷键（创建下级/同级节点）', () => {
+  it('编辑态移除导图库写死的 Tab/Insert/Enter 快捷键，并按生效配置分发命令', () => {
+    mockSize(800, 600)
+    renderCanvas(false, {
+      visible: true,
+      shortcuts: { insertChildNode: 'Tab', insertSiblingNode: 'Enter' },
+    })
+    const instance = mocks.instances[0]
+
+    expect(instance.keyCommand.removeShortcut).toHaveBeenCalledWith('Tab')
+    expect(instance.keyCommand.removeShortcut).toHaveBeenCalledWith('Insert')
+    expect(instance.keyCommand.removeShortcut).toHaveBeenCalledWith('Enter')
+
+    act(() => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+    })
+    expect(instance.execCommand).toHaveBeenLastCalledWith('INSERT_CHILD_NODE')
+
+    act(() => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    })
+    expect(instance.execCommand).toHaveBeenLastCalledWith('INSERT_NODE')
+
+    instance.execCommand.mockClear()
+    act(() => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Insert', bubbles: true, cancelable: true }))
+    })
+    expect(instance.execCommand).not.toHaveBeenCalled()
+  })
+
+  it('改键后仅新键生效、旧键失效；清空后完全禁用', () => {
+    mockSize(800, 600)
+    renderCanvas(false, {
+      visible: true,
+      shortcuts: { insertChildNode: 'Ctrl+M', insertSiblingNode: '' },
+    })
+    const instance = mocks.instances[0]
+
+    act(() => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    })
+    expect(instance.execCommand).not.toHaveBeenCalled()
+
+    act(() => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', ctrlKey: true, bubbles: true, cancelable: true }))
+    })
+    expect(instance.execCommand).toHaveBeenCalledTimes(1)
+    expect(instance.execCommand).toHaveBeenCalledWith('INSERT_CHILD_NODE')
+  })
+
+  it('节点文本编辑中、隐藏态、阅读态或弹窗打开时不触发建节点快捷键', () => {
+    mockSize(800, 600)
+    renderCanvas(false, {
+      visible: true,
+      shortcuts: { insertChildNode: 'Ctrl+M', insertSiblingNode: 'Enter' },
+    })
+    const instance = mocks.instances[0]
+
+    instance.renderer.textEdit.isShowTextEdit.mockReturnValue(true)
+    act(() => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', ctrlKey: true, bubbles: true, cancelable: true }))
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    })
+    expect(instance.execCommand).not.toHaveBeenCalled()
+
+    instance.renderer.textEdit.isShowTextEdit.mockReturnValue(false)
+    const dialog = document.createElement('div')
+    dialog.setAttribute('role', 'dialog')
+    document.body.appendChild(dialog)
+    act(() => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', ctrlKey: true, bubbles: true, cancelable: true }))
+    })
+    expect(instance.execCommand).not.toHaveBeenCalled()
+    dialog.remove()
+  })
+})
+
+describe('MindmapCanvas 节点右键菜单', () => {
+  it('编辑态短按右键普通节点弹出四项菜单，点击分别执行对应命令', async () => {
+    mockSize(800, 600)
+    const rootEl = renderCanvas(false, { visible: true })
+    const instance = mocks.instances[0]
+
+    dispatchRightMousedown(rootEl, { clientX: 120, clientY: 140 })
+    dispatchNodeContextMenu(instance, mocks.childNode, { clientX: 122, clientY: 141 })
+
+    const addChild = findMenuItem('添加子节点')
+    const addSibling = findMenuItem('添加同级节点')
+    const removeSubtree = findMenuItem('删除节点（含子节点）')
+    const removeSelf = findMenuItem('仅删当前节点（保留子节点）')
+
+    expect(addChild).not.toBeNull()
+    expect(addSibling).not.toBeNull()
+    expect(removeSubtree).not.toBeNull()
+    expect(removeSelf).not.toBeNull()
+
+    act(() => removeSubtree!.click())
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(instance.execCommand).toHaveBeenCalledWith('REMOVE_NODE', [mocks.childNode])
+    expect(findMenuItem('删除节点（含子节点）')).toBeNull()
+
+    dispatchRightMousedown(rootEl, { clientX: 120, clientY: 140 })
+    dispatchNodeContextMenu(instance, mocks.childNode, { clientX: 120, clientY: 140 })
+    act(() => findMenuItem('仅删当前节点（保留子节点）')!.click())
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(instance.execCommand).toHaveBeenCalledWith('REMOVE_CURRENT_NODE', [mocks.childNode])
+
+    dispatchRightMousedown(rootEl, { clientX: 120, clientY: 140 })
+    dispatchNodeContextMenu(instance, mocks.childNode, { clientX: 120, clientY: 140 })
+    act(() => findMenuItem('添加同级节点')!.click())
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(instance.execCommand).toHaveBeenCalledWith('INSERT_NODE', true, [mocks.childNode])
+
+    dispatchRightMousedown(rootEl, { clientX: 120, clientY: 140 })
+    dispatchNodeContextMenu(instance, mocks.childNode, { clientX: 120, clientY: 140 })
+    act(() => findMenuItem('添加子节点')!.click())
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(instance.execCommand).toHaveBeenCalledWith('INSERT_CHILD_NODE', true, [mocks.childNode])
+  })
+
+  it('编辑态右键根节点时仅「添加子节点」可用，同级与两项删除均禁用', () => {
+    mockSize(800, 600)
+    const rootEl = renderCanvas(false, { visible: true })
+    const instance = mocks.instances[0]
+
+    dispatchRightMousedown(rootEl, { clientX: 100, clientY: 100 })
+    dispatchNodeContextMenu(instance, mocks.root, { clientX: 100, clientY: 100 })
+
+    expect(findMenuItem('添加子节点')?.getAttribute('aria-disabled')).not.toBe('true')
+    expect(findMenuItem('添加同级节点')?.getAttribute('aria-disabled')).toBe('true')
+    expect(findMenuItem('删除节点（含子节点）')?.getAttribute('aria-disabled')).toBe('true')
+    expect(findMenuItem('仅删当前节点（保留子节点）')?.getAttribute('aria-disabled')).toBe('true')
+
+    act(() => findMenuItem('添加子节点')!.click())
+    expect(instance.execCommand).toHaveBeenCalledWith('INSERT_CHILD_NODE', true, [mocks.root])
+  })
+
+  it('右键拖拽画布超过阈值（即使节点阻止 mousedown 冒泡）不弹出节点菜单，阅读态也不弹出菜单', () => {
+    mockSize(800, 600)
+    const rootEl = renderCanvas(false, { visible: true })
+    const instance = mocks.instances[0]
+
+    // 模拟 simple-mind-map 非根节点在 mousedown 冒泡期调用 stopPropagation。
+    const fakeNodeEl = document.createElement('div')
+    fakeNodeEl.addEventListener('mousedown', event => event.stopPropagation())
+    getCanvasContainer(rootEl).appendChild(fakeNodeEl)
+    act(() => {
+      fakeNodeEl.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 2, clientX: 100, clientY: 100 }),
+      )
+    })
+    dispatchNodeContextMenu(instance, mocks.childNode, { clientX: 130, clientY: 105 })
+    expect(findMenuItem('删除节点（含子节点）')).toBeNull()
+
+    act(() => activeRoot!.unmount())
+    activeRoot = null
+    host?.remove()
+    host = null
+
+    renderCanvas(true, { visible: true })
+    const readonlyInstance = mocks.instances[1]
+    dispatchNodeContextMenu(readonlyInstance, mocks.childNode, { clientX: 100, clientY: 100 })
+    expect(findMenuItem('删除节点（含子节点）')).toBeNull()
   })
 })

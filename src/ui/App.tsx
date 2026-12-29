@@ -13,6 +13,7 @@ import { ErrorBoundary } from './ErrorBoundary'
 import { normalizeDefaultFaceKinds, normalizeFaceKindOrder } from '../facePreferences'
 import { filterCreatableFaceDeclarations, setFaceDeclarations, type FaceDeclaration } from '../facePlugins'
 import { normalizeFacePluginSettingsContainer } from '../facePlugins/settings'
+import { normalizeFacePluginShortcutsContainer } from '../facePlugins/shortcuts'
 
 export type HyperCortexWindowControls = {
   standalone: boolean
@@ -235,6 +236,7 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
       const creatableFaceKinds = filterCreatableFaceDeclarations(declarations).map(declaration => declaration.kind)
 
       const normalizedFacePluginSettings = normalizeFacePluginSettingsContainer(normalizedSettingsRaw.facePluginSettings)
+      const normalizedFacePluginShortcuts = normalizeFacePluginShortcutsContainer(normalizedSettingsRaw.facePluginShortcuts)
       // 声明未就绪时保持用户既有面偏好原值，避免用空清单清空偏好（重试成功后按声明重新收敛）。
       const normalizedFaceKindOrder = declarationsReady
         ? normalizeFaceKindOrder(normalizedSettingsRaw.faceKindOrder, knownFaceKinds)
@@ -246,6 +248,7 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
       const normalizedSettings = sanitizeAppSettingsForSave({
         ...normalizedSettingsRaw,
         facePluginSettings: normalizedFacePluginSettings,
+        facePluginShortcuts: normalizedFacePluginShortcuts,
         faceKindOrder: normalizedFaceKindOrder,
         defaultFaceKinds: normalizedDefaultFaceKinds,
         activeRepoId: preferredRepo.id,

@@ -20,8 +20,13 @@ import {
 } from '../shortcuts'
 import { normalizePageDisplayModes, type ModalCapablePageId, type PageDisplayMode } from '../pageDisplay'
 import { normalizeFaceSettingValue } from '../facePlugins/settings'
+import {
+  normalizeFacePluginShortcutsContainer,
+  updateFacePluginShortcutOverride,
+  type FacePluginShortcutsMap,
+} from '../facePlugins/shortcuts'
 import { normalizeDefaultFaceKinds, normalizeFaceKindOrder } from '../facePreferences'
-import { getCreatableFaceDeclarations, getFaceDeclaration, getFaceKindOrder } from '../facePlugins'
+import { getCreatableFaceDeclarations, getFaceDeclaration, getFaceKindOrder, getFaceViewPlugin } from '../facePlugins'
 import type { PageId } from './workspacePages'
 
 // 应用设置的读取派生与写回：从外壳派生全部设置值与其归一化引用，并把设置改动统一回写外壳。
@@ -47,6 +52,12 @@ export function useAppSettings(appSettings: HyperCortexAppSettingsV1) {
   const trashEnabled = normalizeTrashEnabled(appSettings.trashEnabled)
   const trashAutoDeleteDays = normalizeTrashAutoDeleteDays(appSettings.trashAutoDeleteDays)
   const facePluginSettings = appSettings.facePluginSettings || {}
+  const facePluginShortcuts = React.useMemo<FacePluginShortcutsMap>(
+    () => normalizeFacePluginShortcutsContainer(appSettings.facePluginShortcuts),
+    [appSettings.facePluginShortcuts],
+  )
+  const facePluginShortcutsRef = React.useRef<FacePluginShortcutsMap>(facePluginShortcuts)
+  facePluginShortcutsRef.current = facePluginShortcuts
   const faceKindOrder = appSettings.faceKindOrder || []
   const defaultFaceKinds = appSettings.defaultFaceKinds || []
   const colorPresetId = normalizeColorPresetId(appSettings.colorPresetId)
@@ -92,6 +103,7 @@ export function useAppSettings(appSettings: HyperCortexAppSettingsV1) {
     trashEnabled,
     trashAutoDeleteDays,
     facePluginSettings,
+    facePluginShortcuts,
     faceKindOrder,
     defaultFaceKinds,
     colorPresetId,
@@ -101,6 +113,7 @@ export function useAppSettings(appSettings: HyperCortexAppSettingsV1) {
     pageDisplayModesRef,
     trashAutoDeleteDaysRef,
     facePluginSettingsRef,
+    facePluginShortcutsRef,
     handleShortcutRecordingChange,
   }
 }
@@ -125,8 +138,16 @@ export function useAppSettingsWritebacks(opts: {
     pageRef,
     setOpenModalPage,
   } = opts
-  const { allNotesLayout, tabsMode, tabsCollapsed, favoritesSidebarMode, favoritesSidebarCollapsed, pageDisplayModesRef, facePluginSettingsRef } =
-    settings
+  const {
+    allNotesLayout,
+    tabsMode,
+    tabsCollapsed,
+    favoritesSidebarMode,
+    favoritesSidebarCollapsed,
+    pageDisplayModesRef,
+    facePluginSettingsRef,
+    facePluginShortcutsRef,
+  } = settings
 
   const handleShortcutBindingsChange = React.useCallback(
     (next: HyperCortexShortcutBindingsV1) => {
@@ -223,6 +244,28 @@ export function useAppSettingsWritebacks(opts: {
     [patchAppSettings],
   )
 
+  /** 面插件快捷键写回：按「类型标识 + 动作标识」更新覆盖容器（undefined 恢复默认，空串显式禁用）。 */
+  const handleFacePluginShortcutChange = React.useCallback(
+    (kind: string, id: string, nextChord: string | undefined) => {
+      const faceKind = String(kind || '').trim()
+      const shortcutId = String(id || '').trim()
+      if (!faceKind || !shortcutId) return
+      const plugin = getFaceViewPlugin(faceKind)
+      const declared = plugin?.shortcuts?.find(item => item.id === shortcutId)
+      if (!declared) return
+      const next = updateFacePluginShortcutOverride(
+        facePluginShortcutsRef.current,
+        faceKind,
+        shortcutId,
+        nextChord,
+        declared.defaultChord,
+      )
+      facePluginShortcutsRef.current = next
+      patchAppSettings({ facePluginShortcuts: next })
+    },
+    [patchAppSettings],
+  )
+
   const handleFaceKindOrderChange = React.useCallback(
     (next: string[]) => {
       patchAppSettings({ faceKindOrder: normalizeFaceKindOrder(next, getFaceKindOrder()) })
@@ -279,6 +322,7 @@ export function useAppSettingsWritebacks(opts: {
     handleTrashEnabledChange,
     handleTrashAutoDeleteDaysChange,
     handleFacePluginSettingChange,
+    handleFacePluginShortcutChange,
     handleFaceKindOrderChange,
     handleDefaultFaceKindsChange,
     toggleAllNotesLayout,

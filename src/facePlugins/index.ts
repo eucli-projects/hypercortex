@@ -31,6 +31,13 @@ export {
   setFaceDeclarations,
   useFaceDeclarations,
 } from './declarations'
+export {
+  isFaceShortcutCustomized,
+  listDeclaredFaceShortcutGroups,
+  normalizeFacePluginShortcutsContainer,
+  resolveFaceShortcutBindings,
+  updateFacePluginShortcutOverride,
+} from './shortcuts'
 export type {
   FaceContentPreviewProps,
   FaceContentStore,
@@ -38,11 +45,13 @@ export type {
   FaceReadViewProps,
   FaceSettingField,
   FaceSettingOption,
+  FaceShortcutDeclaration,
   FaceStageLayout,
   FaceToolbarProps,
   FaceToolbarSlot,
   FaceViewContext,
   FaceViewPlugin,
 } from './protocol'
+export type { FacePluginShortcutsMap, FaceShortcutGroup, ResolvedFaceShortcutItem } from './shortcuts'
 export type { FaceManifestOverrides } from './declarations'
 export type { FaceDeclaration } from '../shared/faceDeclarations'

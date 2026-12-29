@@ -109,6 +109,8 @@ export type HyperCortexAppSettingsV1 = {
   shortcutHintsEnabled?: boolean
   // 面插件全局设置统一容器：类型标识 → 字段键 → 值（旧 HTML 面全局字段由后端数据升级一次性搬入）。
   facePluginSettings?: Record<string, Record<string, unknown>>
+  // 面插件快捷键覆盖容器：类型标识 → 动作标识 → 按键组合（空串表示显式禁用，缺键沿用插件默认）。
+  facePluginShortcuts?: Record<string, Record<string, string>>
   // 面类型的全局顺序；新笔记默认创建的面按此顺序排列。
   faceKindOrder?: string[]
   // 新建笔记时默认创建的面类型（多选，空数组表示无面）。

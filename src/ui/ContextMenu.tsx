@@ -79,10 +79,12 @@ export type ContextMenuProps = {
   y: number
   items: ContextMenuItem[]
   onClose: () => void
+  /** 关闭菜单时不把焦点还原回触发前元素（避免打断菜单动作新开启的内联编辑器）。 */
+  disableRestoreFocus?: boolean
 }
 
 export function ContextMenu(props: ContextMenuProps): React.ReactNode {
-  const { open, x, y, items, onClose } = props
+  const { open, x, y, items, onClose, disableRestoreFocus } = props
   const workspaceVisible = useWorkspaceVisible()
   const { submenuParentId, openSubmenu, closeSubmenu, rootPaperSlotProps, renderSubmenu } = useMenuSubmenu(open)
 
@@ -173,6 +175,7 @@ export function ContextMenu(props: ContextMenuProps): React.ReactNode {
         anchorReference="anchorPosition"
         anchorPosition={open ? { top: y, left: x } : { top: 0, left: 0 }}
         transitionDuration={0}
+        disableRestoreFocus={disableRestoreFocus}
         slotProps={rootSlotProps}
         onClick={event => event.stopPropagation()}
       >

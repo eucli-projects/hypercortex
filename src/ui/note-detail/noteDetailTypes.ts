@@ -81,6 +81,7 @@ export type NoteDetailSessionProps = {
   onRevealNoteInFavorites?: (folderId: string) => void
   onPlayingChange?: (playing: boolean) => void
   facePluginGlobalSettings?: Record<string, Record<string, unknown>>
+  facePluginShortcuts?: Record<string, Record<string, string>>
   globalFaceKindOrder?: readonly string[]
   /** 全局关系图的持久化外观设置：局部关系图复用其外观，但不可在此修改。 */
   graphSettings: HyperCortexGraphSettingsV1

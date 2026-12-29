@@ -100,6 +100,7 @@ export function NotePreviewSurface(props: {
     settings: effectiveSettings,
     noteSettings: (activeFace?.settings || {}) as Record<string, unknown>,
     globalSettings: facePluginGlobalSettings[String(activeFace?.kind || '')] || {},
+    shortcuts: {},
     updateSettings: undefined,
   }), [activeFace, allNotesById, effectiveSettings, facePluginGlobalSettings, gateway, noteIndexMap, scope])
 

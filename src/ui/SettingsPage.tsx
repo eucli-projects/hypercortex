@@ -37,6 +37,8 @@ export type SettingsPageProps = {
   onShortcutHintsEnabledChange: (enabled: boolean) => void
   shortcutBindings: HyperCortexShortcutBindingsV1
   onShortcutBindingsChange: (next: HyperCortexShortcutBindingsV1) => void
+  facePluginShortcuts?: Record<string, Record<string, string>>
+  onFacePluginShortcutChange?: (kind: string, id: string, nextChord: string | undefined) => void
   onShortcutRecordingChange: (active: boolean) => void
   sidebarSortMode: HyperCortexSidebarSortModeV1
   onSidebarSortModeChange: (mode: HyperCortexSidebarSortModeV1) => void
@@ -146,6 +148,8 @@ export function SettingsPage(props: SettingsPageProps) {
             <ShortcutSettingsPanel
               bindings={props.shortcutBindings}
               onChange={props.onShortcutBindingsChange}
+              facePluginShortcuts={props.facePluginShortcuts}
+              onFacePluginShortcutChange={props.onFacePluginShortcutChange}
               onRecordingChange={props.onShortcutRecordingChange}
             />
           </SettingsPanelStack>
