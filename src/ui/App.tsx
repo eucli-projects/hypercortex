@@ -132,10 +132,14 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
     return () => window.removeEventListener('hypercortex-command', onCommand)
   }, [enqueueAppCommand])
 
-  // ---- 工具栏槽位（现场工具栏经 portal 渲染到外壳顶部栏）
+  // ---- 工具栏槽位（现场工具栏与跨面切换器经 portal 渲染到外壳顶部栏）
   const [toolbarLeftSlot, setToolbarLeftSlot] = React.useState<HTMLElement | null>(null)
+  const [toolbarCenterSlot, setToolbarCenterSlot] = React.useState<HTMLElement | null>(null)
   const [toolbarRightSlot, setToolbarRightSlot] = React.useState<HTMLElement | null>(null)
-  const toolbarSlots = React.useMemo<HyperCortexToolbarSlots>(() => ({ left: toolbarLeftSlot, right: toolbarRightSlot }), [toolbarLeftSlot, toolbarRightSlot])
+  const toolbarSlots = React.useMemo<HyperCortexToolbarSlots>(
+    () => ({ left: toolbarLeftSlot, center: toolbarCenterSlot, right: toolbarRightSlot }),
+    [toolbarCenterSlot, toolbarLeftSlot, toolbarRightSlot],
+  )
 
   // ---- 切换仓库：目标入列/置尾，现场从不销毁。
   // repoTitle 供刚创建、尚未进入 repos 快照的仓库直接使用。
@@ -390,7 +394,7 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
               }}
               onPointerDown={onTopbarPointerDown}
             >
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flex: '0 0 auto' }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ml: 6 }}>
                   <RepoSwitcher
                     repos={repos}
@@ -403,7 +407,20 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
                 </Box>
               </Box>
 
-              <Box sx={{ display: 'flex', alignItems: 'center', pr: 1, gap: 0.25 }}>
+              <Box
+                ref={setToolbarCenterSlot}
+                sx={{
+                  flex: '1 1 0',
+                  minWidth: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  px: 1,
+                  overflow: 'hidden',
+                }}
+              />
+
+              <Box sx={{ display: 'flex', alignItems: 'center', pr: 1, gap: 0.25, flex: '0 0 auto' }}>
                 <Box ref={setToolbarRightSlot} sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }} />
                 {standaloneWindowControls}
               </Box>

@@ -2,6 +2,7 @@ import * as React from 'react'
 
 import type { FaceReadViewProps } from '../protocol'
 import { MindmapCanvas } from './MindmapCanvas'
+import { MindmapFaceShell } from './MindmapFaceShell'
 import { readMindmapSettings } from './mindmapSettings'
 import {
   MINDMAP_VIEWPORT_STATE_KEY,
@@ -9,8 +10,8 @@ import {
   type MindmapViewportSnapshot,
 } from './mindmapViewport'
 
-/** 思维导图面阅读态视窗：只读导图，支持笔记引用跳转、附件渲染与跨模式视角保持。 */
-export function MindmapReadView({ content, visible, viewState, onViewStateChange, context }: FaceReadViewProps): React.ReactNode {
+/** 思维导图面阅读态视窗：自主承载紧凑内部顶栏与全幅只读导图，支持引用跳转、附件渲染与跨模式视角保持。 */
+export function MindmapReadView({ content, visible, viewState, onViewStateChange, context, note }: FaceReadViewProps): React.ReactNode {
   const settings = readMindmapSettings(context.settings)
   const viewport = readMindmapViewportState(viewState)
   const updateSettings = context.updateSettings
@@ -36,25 +37,27 @@ export function MindmapReadView({ content, visible, viewState, onViewStateChange
   )
   const toast = React.useCallback((message: string) => context.gateway.host.toast(message), [context.gateway])
   return (
-    <MindmapCanvas
-      content={content}
-      readonly
-      layout={settings.layout}
-      theme={settings.theme}
-      rainbowLines={settings.rainbowLines}
-      scale={settings.scale}
-      visible={visible}
-      viewport={viewport}
-      onViewportChange={onViewportChange}
-      assets={context.gateway.assets}
-      scope={context.scope}
-      onOpenRef={openRef}
-      resolveRefTitle={resolveRefTitle}
-      onPlayingChange={context.onPlayingChange}
-      onToast={toast}
-      onSelectLayout={onSelectLayout}
-      onSelectTheme={onSelectTheme}
-      onToggleRainbowLines={onToggleRainbowLines}
-    />
+    <MindmapFaceShell note={note} theme={settings.theme}>
+      <MindmapCanvas
+        content={content}
+        readonly
+        layout={settings.layout}
+        theme={settings.theme}
+        rainbowLines={settings.rainbowLines}
+        scale={settings.scale}
+        visible={visible}
+        viewport={viewport}
+        onViewportChange={onViewportChange}
+        assets={context.gateway.assets}
+        scope={context.scope}
+        onOpenRef={openRef}
+        resolveRefTitle={resolveRefTitle}
+        onPlayingChange={context.onPlayingChange}
+        onToast={toast}
+        onSelectLayout={onSelectLayout}
+        onSelectTheme={onSelectTheme}
+        onToggleRainbowLines={onToggleRainbowLines}
+      />
+    </MindmapFaceShell>
   )
 }

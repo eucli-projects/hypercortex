@@ -1,5 +1,6 @@
 import * as React from 'react'
-import { Box, Typography } from '@mui/material'
+import { createPortal } from 'react-dom'
+import { Box } from '@mui/material'
 
 import { type HyperCortexNoteManifestV1, type HyperCortexNoteResourceRef } from '../noteSchema'
 import type { EntityIcon } from '../entityIcon'
@@ -15,11 +16,10 @@ import {
   getFaceDeclaration,
   getFaceViewPlugin,
   resolveFaceCapabilities,
-  resolveFaceStageLayout,
   useFaceContent,
   useFaceDeclarations,
   type FaceContentStore,
-  type FaceStageLayout,
+  type FaceNoteChrome,
   type FaceViewContext,
 } from '../facePlugins'
 import { resolveFaceSettingValues } from '../facePlugins/settings'
@@ -44,8 +44,9 @@ import {
   reconcilePersistedMeta,
   type PersistedNoteMetaPatch,
 } from './note-detail/noteExternalSync'
-import { NoteDetailTopBarHost } from './note-detail/NoteDetailTopBarHost'
-import { NoteDetailContentArea } from './note-detail/NoteDetailContentArea'
+import { NoteDetailFaceBar } from './note-detail/NoteDetailFaceBar'
+import { NoteDetailFileMenus } from './note-detail/NoteDetailFileMenus'
+import { NoteDetailStage } from './note-detail/NoteDetailStage'
 import { NoteDetailInfoSidebar } from './note-detail/NoteDetailInfoSidebar'
 import { NoteDetailDialogs } from './note-detail/NoteDetailDialogs'
 import { NoteConflictDialog } from './note-detail/NoteConflictDialog'
@@ -68,6 +69,7 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     scope,
     note,
     visible,
+    faceBarSlot,
     onDirtyChange,
     bodyScrollRef,
     noteIndexMap,
@@ -134,9 +136,6 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
   const [tagInput, setTagInput] = React.useState(init?.tagInput ?? '')
   const [editResources, setEditResources] = React.useState<HyperCortexNoteResourceRef[]>(init?.editResources ?? [])
 
-  const [addFaceSelectorVisible, setAddFaceSelectorVisible] = React.useState(false)
-  const [pendingAddFace, setPendingAddFace] = React.useState<NoteFaceId | null>(null)
-
   const [deleting, setDeleting] = React.useState<'note' | 'face' | ''>('')
 
   const [localGraphOpen, setLocalGraphOpen] = React.useState(false)
@@ -166,14 +165,10 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     onPlayingChangeRef.current?.(playing)
   }, [])
 
-  // 面视窗只按类型从注册表挂载；宿主不识别具体面的界面实现。
+  // 面视窗只按类型从注册表挂载；宿主把整个笔记主舞台与笔记级契约交给面插件，不识别具体面的界面实现。
   const faceViewPlugin = getFaceViewPlugin(String(faceManifests[face]?.kind || ''))
   const FaceReadView = faceViewPlugin?.ReadView || null
   const FaceEditView = faceViewPlugin?.EditView || null
-  const FaceToolbarLeft = faceViewPlugin?.Toolbars?.left || null
-  const FaceToolbarRight = faceViewPlugin?.Toolbars?.right || null
-  // 面舞台布局：宿主只按协议声明决定舞台形态，不识别具体面类型。
-  const faceStageLayout: FaceStageLayout = resolveFaceStageLayout(faceViewPlugin)
 
   const handleFaceViewStateChange = React.useCallback((patch: Record<string, unknown>) => {
     setFaceViewState(prev => ({ ...prev, ...patch }))
@@ -308,8 +303,6 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     setFaces,
     setFace,
     setTagInput,
-    setAddFaceSelectorVisible,
-    setPendingAddFace,
     setEditing,
     setSaving,
   })
@@ -532,8 +525,6 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     applyNoteManifest,
     resetFaceViewState,
     setEditing,
-    setAddFaceSelectorVisible,
-    setPendingAddFace,
     faceStoresRef,
     faceSavedContentsRef,
     readNotePackage,
@@ -708,12 +699,12 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     syncPersistedMeta: patch => syncPersistedMeta(patch),
   }), [dirty, handleCycleFace, handleDiscardRequest, handleSaveRequest, handleToggleMode, loadNoteIfNeeded, saving, syncPersistedMeta])
 
-  const handleAddFace = React.useCallback(async (kind?: string) => {
-    const targetKind = String(kind || pendingAddFace || '').trim()
+  const handleAddFace = React.useCallback(async (kind: string) => {
+    const targetKind = String(kind || '').trim()
     const declaration = getFaceDeclaration(targetKind)
     if (!declaration || !resolveFaceCapabilities(targetKind)?.creatable) return
     if (!loaded) return
-    if (Object.values(faceManifests).some(face => face.kind === declaration.kind)) return
+    if (Object.values(faceManifests).some(item => item.kind === declaration.kind)) return
     const nextFace = faceManifestFromDeclaration(declaration)
     // 新面从空白草稿开始；落盘时由后端按面协议生成空白内容。
     const store = createFaceStore(nextFace.id, declaration.kind, '')
@@ -723,9 +714,76 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     setFaces(prev => (prev.includes(nextFace.id) ? prev : [...prev, nextFace.id]))
     setFace(nextFace.id)
     setEditing(true)
-    setAddFaceSelectorVisible(false)
-    setPendingAddFace(null)
-  }, [createFaceStore, faceManifests, loaded, pendingAddFace])
+  }, [createFaceStore, faceManifests, loaded])
+
+  const handleToggleInfoSidebar = React.useCallback(() => {
+    setInfoSidebarVisible(prev => !prev)
+  }, [])
+
+  const handleOpenLocalGraph = React.useCallback(() => {
+    setLocalGraphOpen(true)
+  }, [])
+
+  const handleOpenConflict = React.useCallback(() => {
+    setConflictOpen(true)
+  }, [])
+
+  const faceNoteChrome = React.useMemo<FaceNoteChrome>(
+    () => ({
+      editing,
+      saving,
+      dirty,
+      isDraft,
+      packageAvailable,
+      conflict: !!conflict,
+      infoSidebarVisible,
+      bodyScrollRef,
+      title: editTitle,
+      fallbackTitle: note.title || '未命名',
+      onTitleChange: setEditTitle,
+      tags: editTags,
+      tagInput,
+      onTagInputChange: setTagInput,
+      onAddTag: handleAddTag,
+      onRemoveTag: handleRemoveTag,
+      onToggleMode: handleToggleMode,
+      onSave: () => void handleSaveRequest(),
+      onSaveAllFaces: () => void handleSaveAllFacesRequest(),
+      onDiscard: handleDiscardRequest,
+      onOpenConflict: handleOpenConflict,
+      onOpenVersionHistory: requestOpenVersionHistory,
+      onOpenLocalGraph: handleOpenLocalGraph,
+      onOpenMoreMenu: setMoreMenuAnchorEl,
+      onCopyNoteRef: handleCopyNoteRef,
+      onToggleInfoSidebar: handleToggleInfoSidebar,
+    }),
+    [
+      bodyScrollRef,
+      conflict,
+      dirty,
+      editTags,
+      editTitle,
+      editing,
+      handleAddTag,
+      handleCopyNoteRef,
+      handleDiscardRequest,
+      handleOpenConflict,
+      handleOpenLocalGraph,
+      handleRemoveTag,
+      handleSaveAllFacesRequest,
+      handleSaveRequest,
+      handleToggleInfoSidebar,
+      handleToggleMode,
+      infoSidebarVisible,
+      isDraft,
+      note.title,
+      packageAvailable,
+      requestOpenVersionHistory,
+      saving,
+      setMoreMenuAnchorEl,
+      tagInput,
+    ],
+  )
 
   // 「收藏于」：从收藏夹文档单向反查，按收藏夹创建顺序列出收藏了当前笔记的收藏夹。
   // 草稿引用只活在内存文档中，因此草稿同样能被列出。
@@ -739,122 +797,95 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
 
   if (!noteId) return null
 
+  const toolbarReady = !loading && !loadError && loaded
+
   return (
-    <Box
-      sx={{
-        width: '100%',
-        height: '100%',
-        minHeight: 0,
-        display: visible ? 'flex' : 'none',
-        flexDirection: 'column',
-        p: 2,
-        boxSizing: 'border-box',
-        position: 'relative',
-      }}
-    >
-      <NoteDetailTopBarHost
-        loading={loading}
-        loadError={loadError}
-        loaded={loaded}
-        editing={editing}
-        saving={saving}
-        dirty={dirty}
-        isDraft={isDraft}
+    <>
+      {visible && toolbarReady && faceBarSlot
+        ? createPortal(
+            <NoteDetailFaceBar
+              face={face}
+              faces={faces}
+              faceManifests={faceManifests}
+              creatableFaceDeclarations={creatableFaceDeclarations}
+              onSelectFace={setFace}
+              onCopyFaceRef={copyFaceRef}
+              onAddFace={kind => void handleAddFace(kind)}
+            />,
+            faceBarSlot,
+          )
+        : null}
+
+      <Box
+        sx={{
+          width: '100%',
+          height: '100%',
+          minHeight: 0,
+          display: visible ? 'flex' : 'none',
+          flexDirection: 'column',
+          boxSizing: 'border-box',
+          position: 'relative',
+        }}
+      >
+        <NoteDetailStage
+          loading={loading}
+          loadError={loadError}
+          loaded={loaded}
+          facesReady={facesReady}
+          faces={faces}
+          creatableFaceDeclarations={creatableFaceDeclarations}
+          onAddFace={kind => void handleAddFace(kind)}
+          FaceReadView={FaceReadView}
+          FaceEditView={FaceEditView}
+          faceEditing={faceEditing}
+          activeContent={activeContent}
+          visible={visible}
+          faceViewState={faceViewState}
+          onFaceViewStateChange={handleFaceViewStateChange}
+          faceViewContext={faceViewContext}
+          faceNoteChrome={faceNoteChrome}
+          infoSidebar={
+            <NoteDetailInfoSidebar
+              infoSidebarVisible={infoSidebarVisible}
+              noteId={noteId}
+              editDescription={editDescription}
+              editing={editing}
+              noteTimes={noteTimes}
+              outgoingIds={outgoingIds}
+              allBacklinks={allBacklinks}
+              faceBacklinkGroups={faceBacklinkGroups}
+              setEditDescription={setEditDescription}
+              allNotesById={allNotesById}
+              onOpenNote={onOpenNote}
+              backlinkEdges={backlinkEdges}
+              faceManifests={faceManifests}
+              favoriteFolders={favoriteFolders}
+              onRevealFavoriteFolder={folderId => onRevealNoteInFavorites?.(folderId)}
+            />
+          }
+        />
+
+      <NoteDetailFileMenus
         packageAvailable={packageAvailable}
-        faceEditing={faceEditing}
-        onToggleMode={handleToggleMode}
-        onSave={handleSaveRequest}
-        onSaveAllFaces={handleSaveAllFacesRequest}
-        onDiscard={handleDiscardRequest}
-        conflict={!!conflict}
-        onOpenConflict={() => setConflictOpen(true)}
-        FaceToolbarLeft={FaceToolbarLeft}
-        FaceToolbarRight={FaceToolbarRight}
-        faceViewState={faceViewState}
-        onFaceViewStateChange={handleFaceViewStateChange}
-        faceViewContext={faceViewContext}
+        isDraft={isDraft}
+        saving={saving}
+        canFavorite={!!favoritesDoc}
+        deletableFaceIds={deletableFaceIds}
+        faceManifests={faceManifests}
         moreMenuOpen={moreMenuOpen}
         moreMenuAnchorEl={moreMenuAnchorEl}
-        setMoreMenuAnchorEl={setMoreMenuAnchorEl}
-        closeMoreMenu={closeMoreMenu}
-        requestOpenNoteDir={requestOpenNoteDir}
-        requestOpenVersionHistory={requestOpenVersionHistory}
-        requestOpenLocalGraph={() => setLocalGraphOpen(true)}
-        setNoteSettingsOpen={setNoteSettingsOpen}
-        favoritesDoc={favoritesDoc}
-        openFavoritesPicker={openFavoritesPicker}
-        requestDeleteNote={requestDeleteNote}
-        deletableFaceIds={deletableFaceIds}
+        onMoreMenuClose={closeMoreMenu}
+        onOpenNoteDir={requestOpenNoteDir}
+        onOpenVersionHistory={requestOpenVersionHistory}
+        onOpenNoteSettings={() => setNoteSettingsOpen(true)}
+        onOpenFavorites={openFavoritesPicker}
+        onRequestDeleteNote={requestDeleteNote}
         deleteFaceMenuOpen={deleteFaceMenuOpen}
         deleteFaceMenuAnchorEl={deleteFaceMenuAnchorEl}
-        setDeleteFaceMenuAnchorEl={setDeleteFaceMenuAnchorEl}
-        requestDeleteFace={requestDeleteFace}
-        handleCopyNoteRef={handleCopyNoteRef}
-        infoSidebarVisible={infoSidebarVisible}
-        setInfoSidebarVisible={setInfoSidebarVisible}
-        addFaceSelectorVisible={addFaceSelectorVisible}
-        setAddFaceSelectorVisible={setAddFaceSelectorVisible}
-        creatableFaceDeclarations={creatableFaceDeclarations}
-        pendingAddFace={pendingAddFace}
-        setPendingAddFace={setPendingAddFace}
-        handleAddFace={handleAddFace}
-        face={face}
-        faces={faces}
-        faceManifests={faceManifests}
-        setFace={setFace}
-        copyFaceRef={copyFaceRef}
+        onDeleteFaceMenuOpen={setDeleteFaceMenuAnchorEl}
+        onDeleteFaceMenuClose={() => setDeleteFaceMenuAnchorEl(null)}
+        onRequestDeleteFace={requestDeleteFace}
       />
-
-      {loading ? <Typography sx={{ pt: 7 }} color="text.secondary">正在加载笔记...</Typography> : null}
-      {!loading && loadError ? <Typography sx={{ pt: 7 }} color="error">{loadError}</Typography> : null}
-
-      {!loading && !loadError && loaded ? (
-        <Box sx={{ width: '100%', flex: 1, minHeight: 0, display: 'flex', minWidth: 0, gap: 2, alignItems: 'stretch' }}>
-          <NoteDetailContentArea
-            bodyScrollRef={bodyScrollRef}
-            editing={editing}
-            editTitle={editTitle}
-            setEditTitle={setEditTitle}
-            noteTitle={note.title}
-            editTags={editTags}
-            onRemoveTag={handleRemoveTag}
-            tagInput={tagInput}
-            setTagInput={setTagInput}
-            onAddTag={handleAddTag}
-            facesReady={facesReady}
-            faces={faces}
-            creatableFaceDeclarations={creatableFaceDeclarations}
-            onAddFace={handleAddFace}
-            FaceReadView={FaceReadView}
-            FaceEditView={FaceEditView}
-            faceStageLayout={faceStageLayout}
-            faceEditing={faceEditing}
-            activeContent={activeContent}
-            visible={visible}
-            faceViewState={faceViewState}
-            onFaceViewStateChange={handleFaceViewStateChange}
-            faceViewContext={faceViewContext}
-          />
-
-          <NoteDetailInfoSidebar
-            infoSidebarVisible={infoSidebarVisible}
-            noteId={noteId}
-            editDescription={editDescription}
-            editing={editing}
-            noteTimes={noteTimes}
-            outgoingIds={outgoingIds}
-            allBacklinks={allBacklinks}
-            faceBacklinkGroups={faceBacklinkGroups}
-            setEditDescription={setEditDescription}
-            allNotesById={allNotesById}
-            onOpenNote={onOpenNote}
-            backlinkEdges={backlinkEdges}
-            faceManifests={faceManifests}
-            favoriteFolders={favoriteFolders}
-            onRevealFavoriteFolder={folderId => onRevealNoteInFavorites?.(folderId)}
-          />
-        </Box>
-      ) : null}
 
       <NoteDetailDialogs
         isDraft={isDraft}
@@ -913,6 +944,7 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
         onAccept={choice => void handleAcceptConflict(choice)}
         onClose={() => setConflictOpen(false)}
       />
-    </Box>
+      </Box>
+    </>
   )
 })

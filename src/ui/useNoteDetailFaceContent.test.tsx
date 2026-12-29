@@ -79,8 +79,6 @@ function Harness(props: { apiRef: React.MutableRefObject<NoteDetailFaceContent |
     setFaces: noop as any,
     setFace: noop as any,
     setTagInput: noop as any,
-    setAddFaceSelectorVisible: noop as any,
-    setPendingAddFace: noop as any,
     setEditing: noop as any,
     setSaving: noop as any,
   })

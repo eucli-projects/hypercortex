@@ -7,8 +7,9 @@ import type { NoteRef } from '../noteRefs'
 import type { FaceDeclaration, FaceSettingField, FaceSettingOption } from '../shared/faceDeclarations'
 
 /**
- * 笔记面视窗协议：宿主只按类型标识挂载插件视窗；
- * 视窗的界面实现属于插件模块，宿主不识别具体类型。
+ * 笔记面视窗协议：宿主只按类型标识挂载插件视窗，并将整个笔记主舞台
+ *（顶部栏以下、信息侧栏以外的全部区域）与笔记级元信息/动作契约整体交给面插件；
+ * 视窗的排版与呈现由插件自主实现，宿主不识别具体类型。
  *
  * 声明由数据半包唯一持有（后端 listFacePlugins 出口），
  * 视窗插件只登记界面实现；设置界面按声明渲染，不在插件里重复声明。
@@ -22,6 +23,50 @@ export type FaceShortcutDeclaration = {
   label: string
   /** 默认按键组合（与全局快捷键格式一致，如 'Tab' / 'Enter' / 'Ctrl+Enter'）；缺省表示默认留空。 */
   defaultChord?: string
+}
+
+/**
+ * 宿主向面视窗开放的笔记级元信息与动作契约：
+ * 状态单一事实源与副作用（保存、冲突、菜单弹窗等）留在宿主，
+ * 标题、标签与笔记操作按钮的布局与呈现完全由各面自主决定。
+ */
+export type FaceNoteChrome = {
+  /** 宿主当前是否处于编辑模式（不可编辑面虽走 ReadView，仍可借此编辑标题与标签）。 */
+  editing: boolean
+  saving: boolean
+  dirty: boolean
+  isDraft: boolean
+  /** 笔记已落盘且打包目录可用（控制版本历史、局部关系图、打开目录、笔记设置等入口可用性）。 */
+  packageAvailable: boolean
+  /** 本地未保存改动与外部改动冲突。 */
+  conflict: boolean
+  /** 右侧笔记信息侧栏是否展开。 */
+  infoSidebarVisible: boolean
+  /** 供滚动型面绑定的外层滚动容器引用（接入笔记滚动位置记忆）。 */
+  bodyScrollRef?: React.Ref<HTMLDivElement>
+
+  // ---- 笔记级元信息 ----
+  title: string
+  fallbackTitle: string
+  onTitleChange: (next: string) => void
+  tags: readonly string[]
+  tagInput: string
+  onTagInputChange: (next: string) => void
+  onAddTag: () => void
+  onRemoveTag: (tag: string) => void
+
+  // ---- 笔记级动作 ----
+  onToggleMode: () => void
+  onSave: () => void
+  onSaveAllFaces: () => void
+  onDiscard: () => void
+  onOpenConflict: () => void
+  onOpenVersionHistory: () => void
+  onOpenLocalGraph: () => void
+  /** 锚定到面内「更多操作」按钮，唤出宿主权威文件菜单（打开目录、笔记设置、收藏、删除等）。 */
+  onOpenMoreMenu: (anchor: HTMLElement) => void
+  onCopyNoteRef: () => void
+  onToggleInfoSidebar: () => void
 }
 
 /** 宿主向面视窗提供的通用设施与上下文。 */
@@ -51,13 +96,14 @@ export type FaceViewContext = {
   updateSettings?: (patch: Record<string, unknown | null>) => Promise<void>
 }
 
-/** 阅读态视窗输入。 */
+/** 阅读态视窗输入。交互会话中传入 note 契约以接管整块主舞台；只读预览场景省略 note。 */
 export type FaceReadViewProps = {
   content: string
   visible: boolean
   viewState: Record<string, unknown>
   onViewStateChange: (patch: Record<string, unknown>) => void
   context: FaceViewContext
+  note?: FaceNoteChrome
 }
 
 /** 编辑态视窗输入。 */
@@ -66,27 +112,6 @@ export type FaceEditViewProps = FaceReadViewProps & {
   viewState: Record<string, unknown>
   onViewStateChange: (patch: Record<string, unknown>) => void
 }
-
-/** 工具条视窗输入：面专属控件在宿主预留的插槽位置渲染。 */
-export type FaceToolbarProps = {
-  /** 面视窗当前的实际编辑态：不可编辑的面始终为 false（即使宿主处于编辑模式）。 */
-  editing: boolean
-  disabled: boolean
-  viewState: Record<string, unknown>
-  onViewStateChange: (patch: Record<string, unknown>) => void
-  context: FaceViewContext
-}
-
-/** 宿主在工具条两侧预留的插槽位置。 */
-export type FaceToolbarSlot = 'left' | 'right'
-
-/**
- * 面视窗对宿主舞台的布局诉求：
- * - `content`（默认）：随内容流自然展开，由宿主滚动容器承载（文本类面）。
- * - `fill`：请求宿主提供确定高度的舞台，视窗根元素以 height:100% 撑满（画布类面）。
- * 宿主不识别具体面类型，仅按此声明决定舞台形态。
- */
-export type FaceStageLayout = 'content' | 'fill'
 
 /** 静态内容预览输入：宿主在版本历史等只读场景按类型挂载。 */
 export type FaceContentPreviewProps = {
@@ -107,21 +132,17 @@ export type FaceContentStore = {
   isDirty: () => boolean
 }
 
-/** 面视窗插件：一个类型标识的界面半包。 */
+/** 面视窗插件：一个类型标识的界面半包。面自主接管主舞台并呈现笔记标题、标签与动作。 */
 export type FaceViewPlugin = {
   kind: string
   /** 视窗即时状态的协议默认值（宿主在重置时使用）。 */
   defaultViewState: Record<string, unknown>
-  /** 宿主舞台的布局诉求；缺省为 content（随内容流展开）。 */
-  stageLayout?: FaceStageLayout
   ReadView: React.ComponentType<FaceReadViewProps>
   EditView?: React.ComponentType<FaceEditViewProps>
   /** 为面创建内容存储（所有面必交）：面视窗渲染与宿主保存共用同一份内容；
    *  可编辑面的未保存改动通过脏标记上报，只读面恒不脏。
    *  savedContent 为已保存基线（会话迁移时用于保留未保存状态），缺省等于当前内容。 */
   createContentStore: (input: { faceId: string; initialContent: string; savedContent?: string }) => FaceContentStore
-  /** 面专属工具条控件：按插槽位置交给宿主渲染。 */
-  Toolbars?: Partial<Record<FaceToolbarSlot, React.ComponentType<FaceToolbarProps>>>
   /** 只读内容预览（版本历史等宿主场景）；缺省时宿主按纯文本展示内容。 */
   ContentPreview?: React.ComponentType<FaceContentPreviewProps>
   /** 从面内容提取系统引用（面自己的语言规则，如代码区域屏蔽）；缺省表示该面不产出引用。 */
@@ -154,9 +175,6 @@ export function registerFaceViewPlugin(plugin: FaceViewPlugin): void {
   if (!kind) throw new Error('面视窗插件缺少类型标识')
   if (!plugin.ReadView) throw new Error(`面视窗插件缺少阅读态视窗：${kind}`)
   if (typeof plugin.createContentStore !== 'function') throw new Error(`面视窗插件缺少内容存储：${kind}`)
-  if (plugin.stageLayout != null && plugin.stageLayout !== 'content' && plugin.stageLayout !== 'fill') {
-    throw new Error(`面视窗插件舞台布局非法：${kind}`)
-  }
   validateFaceShortcutsDeclaration(kind, plugin.shortcuts)
   if (registry.has(kind)) throw new Error(`面视窗插件重复注册：${kind}`)
   registry.set(kind, plugin)
@@ -165,11 +183,6 @@ export function registerFaceViewPlugin(plugin: FaceViewPlugin): void {
 /** 按类型标识取视窗插件。 */
 export function getFaceViewPlugin(kind: string): FaceViewPlugin | null {
   return registry.get(String(kind || '').trim()) || null
-}
-
-/** 面视窗的舞台布局诉求（缺省 content；未知插件回退 content）。 */
-export function resolveFaceStageLayout(plugin: FaceViewPlugin | null | undefined): FaceStageLayout {
-  return plugin?.stageLayout === 'fill' ? 'fill' : 'content'
 }
 
 /** 全部已注册视窗插件。 */

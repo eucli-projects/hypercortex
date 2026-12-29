@@ -17,8 +17,8 @@ import type { RepoWorkspaceOrchestration } from './useRepoWorkspaceOrchestration
 // 页面与模态体渲染：独立页面区与模态浮层复用同一批页面身体；
 // 数据与回调一律由编排经显式入参传入，组件自身不持有状态。
 
-export function RepoWorkspacePageContent(props: { orchestration: RepoWorkspaceOrchestration }) {
-  const o = props.orchestration
+export function RepoWorkspacePageContent(props: { orchestration: RepoWorkspaceOrchestration; workspaceVisible: boolean }) {
+  const { orchestration: o, workspaceVisible } = props
   // 整页填充型页面：自身铺满内容区、不外滚（详情会话与全局关系图）。
   const fillPage = o.page === 'note-detail' || o.page === 'asset-detail' || o.page === 'graph'
 
@@ -98,6 +98,7 @@ export function RepoWorkspacePageContent(props: { orchestration: RepoWorkspaceOr
                 scope="library"
                 note={tab}
                 visible={o.page === 'note-detail' && tab.id === o.activeNoteId}
+                faceBarSlot={workspaceVisible ? o.shell.toolbarSlots.center : null}
                 bodyScrollRef={o.page === 'note-detail' && tab.id === o.activeNoteId ? o.mainScrollElRef : undefined}
                 noteIndexMap={o.noteIndexMap}
                 allNotesById={o.allNotesById}

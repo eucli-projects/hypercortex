@@ -55,6 +55,8 @@ export type NoteDetailSessionProps = {
   scope: VaultScope
   note: NoteMeta
   visible: boolean
+  /** 全局顶部栏中段槽位：活动笔记会话把跨面切换器经 portal 渲染至此。 */
+  faceBarSlot?: HTMLElement | null
   bodyScrollRef?: React.Ref<HTMLDivElement>
   noteIndexMap: Record<string, { title: string; faceIds?: string[] }>
   allNotesById: Record<string, NoteMeta>

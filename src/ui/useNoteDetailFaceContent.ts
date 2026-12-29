@@ -50,8 +50,6 @@ export type UseNoteDetailFaceContentInput = {
   setFaces: React.Dispatch<React.SetStateAction<NoteFaceId[]>>
   setFace: React.Dispatch<React.SetStateAction<NoteFaceId>>
   setTagInput: React.Dispatch<React.SetStateAction<string>>
-  setAddFaceSelectorVisible: React.Dispatch<React.SetStateAction<boolean>>
-  setPendingAddFace: React.Dispatch<React.SetStateAction<NoteFaceId | null>>
   setEditing: React.Dispatch<React.SetStateAction<boolean>>
   setSaving: React.Dispatch<React.SetStateAction<boolean>>
 }
@@ -112,8 +110,6 @@ export function useNoteDetailFaceContent(input: UseNoteDetailFaceContentInput): 
     setFaces,
     setFace,
     setTagInput,
-    setAddFaceSelectorVisible,
-    setPendingAddFace,
     setEditing,
     setSaving,
   } = input
@@ -213,8 +209,6 @@ export function useNoteDetailFaceContent(input: UseNoteDetailFaceContentInput): 
     setFaces(nextFaces)
     setFace(prev => (nextFaces.includes(prev) ? prev : nextFaces[0] || ''))
     setTagInput('')
-    setAddFaceSelectorVisible(false)
-    setPendingAddFace(null)
     resetFaceViewState()
     setEditing(false)
   }, [baseFields, deleting, faces, resetFaceViewState, saving])

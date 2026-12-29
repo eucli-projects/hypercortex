@@ -29,8 +29,6 @@ export type UseNoteDetailToolbarInput = {
   applyNoteManifest: (manifest: HyperCortexNoteManifestV1) => void
   resetFaceViewState: () => void
   setEditing: React.Dispatch<React.SetStateAction<boolean>>
-  setAddFaceSelectorVisible: React.Dispatch<React.SetStateAction<boolean>>
-  setPendingAddFace: React.Dispatch<React.SetStateAction<NoteFaceId | null>>
   faceStoresRef: React.MutableRefObject<Record<string, FaceContentStore>>
   faceSavedContentsRef: React.MutableRefObject<Record<string, string>>
   readNotePackage: (packageDir: string) => Promise<{
@@ -89,8 +87,6 @@ export function useNoteDetailToolbar(input: UseNoteDetailToolbarInput): NoteDeta
     applyNoteManifest,
     resetFaceViewState,
     setEditing,
-    setAddFaceSelectorVisible,
-    setPendingAddFace,
     faceStoresRef,
     faceSavedContentsRef,
     readNotePackage,
@@ -180,8 +176,6 @@ export function useNoteDetailToolbar(input: UseNoteDetailToolbarInput): NoteDeta
       delete faceStoresRef.current[targetFaceId]
       delete faceSavedContentsRef.current[targetFaceId]
       applyNoteManifest(result.manifest)
-      setAddFaceSelectorVisible(false)
-      setPendingAddFace(null)
       setDeleteFaceTarget(null)
       onSaved({ originalId: noteId, meta: result.meta })
       void gateway.host.toast(mode === 'trash' ? '已移入回收站（可在回收站恢复）' : '已删除面')

@@ -2,6 +2,7 @@ import * as React from 'react'
 
 import type { FaceEditViewProps } from '../protocol'
 import { MindmapCanvas } from './MindmapCanvas'
+import { MindmapFaceShell } from './MindmapFaceShell'
 import { readMindmapSettings } from './mindmapSettings'
 import {
   MINDMAP_VIEWPORT_STATE_KEY,
@@ -9,8 +10,8 @@ import {
   type MindmapViewportSnapshot,
 } from './mindmapViewport'
 
-/** 思维导图面编辑态视窗：支持逐节点富渲染、跨模式视角保持、粘贴上传与右键菜单。 */
-export function MindmapEditView({ content, visible, onChange, viewState, onViewStateChange, context }: FaceEditViewProps): React.ReactNode {
+/** 思维导图面编辑态视窗：自主承载紧凑内部顶栏与全幅可编辑导图，支持逐节点富渲染、跨模式视角保持与粘贴上传。 */
+export function MindmapEditView({ content, visible, onChange, viewState, onViewStateChange, context, note }: FaceEditViewProps): React.ReactNode {
   const settings = readMindmapSettings(context.settings)
   const viewport = readMindmapViewportState(viewState)
   const updateSettings = context.updateSettings
@@ -36,29 +37,31 @@ export function MindmapEditView({ content, visible, onChange, viewState, onViewS
   )
   const toast = React.useCallback((message: string) => context.gateway.host.toast(message), [context.gateway])
   return (
-    <MindmapCanvas
-      content={content}
-      readonly={false}
-      layout={settings.layout}
-      theme={settings.theme}
-      rainbowLines={settings.rainbowLines}
-      scale={settings.scale}
-      visible={visible}
-      shortcuts={context.shortcuts}
-      viewport={viewport}
-      onViewportChange={onViewportChange}
-      assets={context.gateway.assets}
-      scope={context.scope}
-      onContentChange={onChange}
-      onOpenRef={openRef}
-      resolveRefTitle={resolveRefTitle}
-      onUploadFiles={context.uploadFiles}
-      onResourcesAdded={context.onResourcesAdded}
-      onPlayingChange={context.onPlayingChange}
-      onToast={toast}
-      onSelectLayout={onSelectLayout}
-      onSelectTheme={onSelectTheme}
-      onToggleRainbowLines={onToggleRainbowLines}
-    />
+    <MindmapFaceShell note={note} theme={settings.theme}>
+      <MindmapCanvas
+        content={content}
+        readonly={false}
+        layout={settings.layout}
+        theme={settings.theme}
+        rainbowLines={settings.rainbowLines}
+        scale={settings.scale}
+        visible={visible}
+        shortcuts={context.shortcuts}
+        viewport={viewport}
+        onViewportChange={onViewportChange}
+        assets={context.gateway.assets}
+        scope={context.scope}
+        onContentChange={onChange}
+        onOpenRef={openRef}
+        resolveRefTitle={resolveRefTitle}
+        onUploadFiles={context.uploadFiles}
+        onResourcesAdded={context.onResourcesAdded}
+        onPlayingChange={context.onPlayingChange}
+        onToast={toast}
+        onSelectLayout={onSelectLayout}
+        onSelectTheme={onSelectTheme}
+        onToggleRainbowLines={onToggleRainbowLines}
+      />
+    </MindmapFaceShell>
   )
 }

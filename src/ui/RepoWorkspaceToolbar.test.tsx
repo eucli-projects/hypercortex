@@ -62,7 +62,7 @@ function renderToolbar(options?: { page?: PageId; shortcutHintsEnabled?: boolean
   act(() => {
     root.render(
       React.createElement(RepoWorkspaceToolbar, {
-        slots: { left: leftSlot, right: rightSlot },
+        slots: { left: leftSlot, center: null, right: rightSlot },
         navigation: {
           backCount: 1,
           forwardCount: 1,

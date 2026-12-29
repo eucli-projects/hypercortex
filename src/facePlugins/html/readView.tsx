@@ -2,9 +2,11 @@ import * as React from 'react'
 
 import type { HyperCortexHtmlFaceDisplayModeV1 } from '../../core'
 import { DEFAULT_HTML_FACE_DISPLAY_MODE, HTML_FACE_FIXED_SCALE } from './display'
+import { DocumentFaceShell } from '../chrome/DocumentFaceShell'
 import type { FaceReadViewProps } from '../protocol'
 import { HtmlFaceFullscreenDialog } from './HtmlFaceFullscreenDialog'
 import { HtmlFaceIframe } from './HtmlFaceIframe'
+import { HtmlFaceFullscreenToolbar, HtmlFaceScaleToolbar } from './toolbar'
 
 function readMode(settings: Record<string, unknown>): HyperCortexHtmlFaceDisplayModeV1 {
   const value = settings.displayMode
@@ -22,8 +24,8 @@ function readNoteScale(noteSettings: Record<string, unknown>): number | null {
   return Number.isFinite(value) ? value : null
 }
 
-/** 网页面阅读态视窗：按生效设置渲染嵌入网页，提供全屏预览与缩放调节。 */
-export function HtmlFaceReadView({ content, viewState, onViewStateChange, context }: FaceReadViewProps): React.ReactNode {
+/** 网页面阅读态视窗：自主承载文档头与嵌入网页，提供全屏预览与缩放调节。 */
+export function HtmlFaceReadView({ content, viewState, onViewStateChange, context, note }: FaceReadViewProps): React.ReactNode {
   const scaleControlsVisible = viewState.scaleControlsVisible === true
   const fullscreenOpen = viewState.fullscreenOpen === true
   const updateSettings = context.updateSettings
@@ -39,7 +41,15 @@ export function HtmlFaceReadView({ content, viewState, onViewStateChange, contex
     : undefined
 
   return (
-    <>
+    <DocumentFaceShell
+      note={note}
+      leftActions={note ? <HtmlFaceFullscreenToolbar onViewStateChange={onViewStateChange} /> : null}
+      rightActions={
+        note ? (
+          <HtmlFaceScaleToolbar viewState={viewState} onViewStateChange={onViewStateChange} settings={context.settings} />
+        ) : null
+      }
+    >
       <HtmlFaceIframe
         html={content}
         mode={readMode(context.settings)}
@@ -54,6 +64,6 @@ export function HtmlFaceReadView({ content, viewState, onViewStateChange, contex
         html={content}
         onClose={() => onViewStateChange({ fullscreenOpen: false })}
       />
-    </>
+    </DocumentFaceShell>
   )
 }
