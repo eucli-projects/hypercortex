@@ -118,6 +118,7 @@ export function RepoWorkspacePageContent(props: { orchestration: RepoWorkspaceOr
                 onRevealNoteInFavorites={o.handleRevealNoteInFavorites}
                 onPlayingChange={playing => o.setTabPlaying(noteTabKey(tab.id), playing)}
                 facePluginGlobalSettings={o.facePluginSettings}
+                facePluginShortcuts={o.facePluginShortcuts}
                 globalFaceKindOrder={o.faceKindOrder}
                 graphSettings={o.graphSettings}
               />
@@ -332,6 +333,8 @@ function RepoWorkspaceSettingsPage(props: { orchestration: RepoWorkspaceOrchestr
       onShortcutHintsEnabledChange={o.handleShortcutHintsEnabledChange}
       shortcutBindings={o.shortcutBindings}
       onShortcutBindingsChange={o.handleShortcutBindingsChange}
+      facePluginShortcuts={o.facePluginShortcuts}
+      onFacePluginShortcutChange={o.handleFacePluginShortcutChange}
       onShortcutRecordingChange={o.handleShortcutRecordingChange}
       sidebarSortMode={o.sidebarSortMode}
       onSidebarSortModeChange={o.handleSidebarSortModeChange}

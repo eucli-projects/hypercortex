@@ -2,12 +2,16 @@ declare module 'simple-mind-map' {
   export type SimpleMindMapOptions = Record<string, unknown>
 
   export type SimpleMindMapNode = {
+    isRoot?: boolean
     getData(key: string): unknown
   }
 
   export type SimpleMindMapRenderer = {
     root: SimpleMindMapNode | null
     findNodeByUid(uid: string): SimpleMindMapNode | null
+    textEdit?: {
+      isShowTextEdit?: () => boolean
+    }
   }
 
   export default class MindMap {
@@ -26,6 +30,11 @@ declare module 'simple-mind-map' {
     render(callback?: (() => void) | null, source?: string): void
     resize(): void
     destroy(): void
+    editNodeClassList?: string[]
+    keyCommand?: {
+      addShortcut?: (key: string, fn: () => void) => void
+      removeShortcut?: (key: string, fn?: () => void) => void
+    }
     command?: {
       originAddHistory?: () => void
     }
@@ -48,6 +57,11 @@ declare module 'simple-mind-map/src/plugins/Select.js' {
 }
 
 declare module 'simple-mind-map/src/plugins/MindMapLayoutPro.js' {
+  const plugin: unknown
+  export default plugin
+}
+
+declare module 'simple-mind-map/src/plugins/KeyboardNavigation.js' {
   const plugin: unknown
   export default plugin
 }

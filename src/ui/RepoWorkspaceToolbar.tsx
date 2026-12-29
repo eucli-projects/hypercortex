@@ -18,6 +18,7 @@ import type { HyperCortexFavoritesDocV1 } from '../favorites'
 import type { HyperCortexGateway } from '../gateway'
 import type { HyperCortexShortcutBindingsV1, HyperCortexShortcutId } from '../shortcuts'
 import { formatChordForDisplay } from '../shortcuts'
+import { listDeclaredFaceShortcutGroups, useFaceDeclarations, type FacePluginShortcutsMap } from '../facePlugins'
 import type { AllNotesLayout } from '../appSettingsModel'
 import type { HyperCortexToolbarSlots } from './shellContext'
 import type { PageId } from './workspacePages'
@@ -110,6 +111,7 @@ export type RepoWorkspaceToolbarShortcutHints = {
   enabled: boolean
   open: boolean
   bindings: HyperCortexShortcutBindingsV1
+  facePluginShortcuts?: FacePluginShortcutsMap
   onToggle: () => void
   onClose: () => void
 }
@@ -124,6 +126,7 @@ export type RepoWorkspaceToolbarProps = {
 // 现场工具栏：物理渲染位置在外壳顶部栏槽位，状态与行为属于当前活动现场。
 export function RepoWorkspaceToolbar(props: RepoWorkspaceToolbarProps) {
   const { slots, navigation, quickSearch, shortcutHints } = props
+  const faceDeclarations = useFaceDeclarations()
   const quickSearchAnchorRef = React.useRef<HTMLButtonElement | null>(null)
   const shortcutHintsAnchorRef = React.useRef<HTMLButtonElement | null>(null)
 
@@ -246,11 +249,23 @@ export function RepoWorkspaceToolbar(props: RepoWorkspaceToolbarProps) {
 
               <Box sx={{ px: 0.75, pb: 0.75, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
                 {(() => {
-                  const rows = SHORTCUT_HINT_ITEMS.map(item => ({
-                    id: item.id,
+                  const globalRows = SHORTCUT_HINT_ITEMS.map(item => ({
+                    id: `global:${item.id}`,
                     title: item.title,
                     chord: getShortcutChord(shortcutHints.bindings, item.id),
                   })).filter(item => !!String(item.chord || '').trim())
+
+                  const faceRows = listDeclaredFaceShortcutGroups(faceDeclarations, shortcutHints.facePluginShortcuts).flatMap(group =>
+                    group.items
+                      .filter(item => !!String(item.chord || '').trim())
+                      .map(item => ({
+                        id: `face:${group.kind}:${item.id}`,
+                        title: `${group.label} · ${item.label}`,
+                        chord: item.chord,
+                      })),
+                  )
+
+                  const rows = [...globalRows, ...faceRows]
 
                   if (!rows.length) {
                     return (

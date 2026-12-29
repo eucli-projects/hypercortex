@@ -18,6 +18,7 @@ export function MindmapEditView({ content, visible, onChange, context }: FaceEdi
       theme={settings.theme}
       scale={settings.scale}
       visible={visible}
+      shortcuts={context.shortcuts}
       onContentChange={onChange}
       onSelectLayout={onSelectLayout}
       onSelectTheme={onSelectTheme}
