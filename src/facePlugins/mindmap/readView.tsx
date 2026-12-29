@@ -3,16 +3,26 @@ import * as React from 'react'
 import type { FaceReadViewProps } from '../protocol'
 import { MindmapCanvas } from './MindmapCanvas'
 import { readMindmapSettings } from './mindmapSettings'
+import {
+  MINDMAP_VIEWPORT_STATE_KEY,
+  readMindmapViewportState,
+  type MindmapViewportSnapshot,
+} from './mindmapViewport'
 
-/** 思维导图面阅读态视窗：只读导图，支持笔记引用跳转与图片/视频/音频/文档占位符渲染。 */
-export function MindmapReadView({ content, visible, context }: FaceReadViewProps): React.ReactNode {
+/** 思维导图面阅读态视窗：只读导图，支持笔记引用跳转、附件渲染与跨模式视角保持。 */
+export function MindmapReadView({ content, visible, viewState, onViewStateChange, context }: FaceReadViewProps): React.ReactNode {
   const settings = readMindmapSettings(context.settings)
+  const viewport = readMindmapViewportState(viewState)
   const updateSettings = context.updateSettings
   const onSelectLayout = updateSettings ? (layout: string) => void updateSettings({ layout }) : undefined
   const onSelectTheme = updateSettings ? (theme: string) => void updateSettings({ theme }) : undefined
   const onToggleRainbowLines = updateSettings
     ? (next: boolean) => void updateSettings({ rainbowLines: next ? 'on' : 'off' })
     : undefined
+  const onViewportChange = React.useCallback(
+    (snapshot: MindmapViewportSnapshot) => onViewStateChange({ [MINDMAP_VIEWPORT_STATE_KEY]: snapshot }),
+    [onViewStateChange],
+  )
   const openRef = React.useCallback(
     (noteId: string, faceId?: string) => {
       const meta = context.getNoteMeta(noteId)
@@ -34,6 +44,8 @@ export function MindmapReadView({ content, visible, context }: FaceReadViewProps
       rainbowLines={settings.rainbowLines}
       scale={settings.scale}
       visible={visible}
+      viewport={viewport}
+      onViewportChange={onViewportChange}
       assets={context.gateway.assets}
       scope={context.scope}
       onOpenRef={openRef}

@@ -34,6 +34,8 @@ const mocks = vi.hoisted(() => {
     handlers = new Map<string, Array<(...args: any[]) => void>>()
     options: Record<string, unknown>
     callOrder: string[] = []
+    width = 800
+    height = 600
     editNodeClassList = ['smm-node-edit-wrap']
     view = {
       scale: 1,
@@ -116,10 +118,20 @@ const mocks = vi.hoisted(() => {
         list.filter(item => item !== handler),
       )
     })
-    constructor(options: { el?: HTMLElement | null }) {
+    constructor(options: { el?: HTMLElement | null; viewData?: { state?: { scale?: number; x?: number; y?: number; sx?: number; sy?: number } } }) {
       const el = options?.el
       if (!el || el.clientWidth <= 0 || el.clientHeight <= 0) {
         throw new Error('容器元素el的宽高不能为0')
+      }
+      this.width = el.clientWidth
+      this.height = el.clientHeight
+      if (options.viewData?.state) {
+        const st = options.viewData.state
+        if (typeof st.scale === 'number') this.view.scale = st.scale
+        if (typeof st.x === 'number') this.view.x = st.x
+        if (typeof st.y === 'number') this.view.y = st.y
+        if (typeof st.sx === 'number') this.view.sx = st.sx
+        if (typeof st.sy === 'number') this.view.sy = st.sy
       }
       this.options = options as unknown as Record<string, unknown>
       instances.push(this)
@@ -1048,5 +1060,105 @@ describe('MindmapCanvas 粘贴上传附件与媒体弹窗', () => {
       videoEl!.dispatchEvent(new Event('play'))
     })
     expect(onPlayingChange).toHaveBeenCalledWith(true)
+  })
+})
+
+describe('MindmapCanvas 阅读/编辑态切换视角持久化', () => {
+  it('携带历史视角挂载时首帧注入 viewData 且不回退到默认 scale，拖拽/卸载时自动回传最新视角', () => {
+    mockSize(800, 600)
+    const onViewportChange = vi.fn()
+    const savedViewport = { scale: 1.65, x: -135, y: 64, canvasWidth: 800, canvasHeight: 600, sourceId: 99 }
+
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    activeRoot = root
+    act(() => {
+      root.render(
+        React.createElement(MindmapCanvas, {
+          content: '{"data":{"text":"根"},"children":[]}',
+          readonly: false,
+          layout: 'logicalStructure',
+          theme: 'default',
+          scale: 1.2,
+          viewport: savedViewport,
+          onViewportChange,
+        }),
+      )
+    })
+
+    const instance = mocks.instances[0]
+    expect(instance.options.viewData).toEqual({
+      state: { scale: 1.65, x: -135, y: 64, sx: -135, sy: 64 },
+      transform: { origin: [0, 0], scale: 1.65, translate: [-135, 64] },
+    })
+    // 存在已保存视角时，不得被默认设置 scale=1.2 覆写
+    expect(instance.view.setScale).not.toHaveBeenCalled()
+    expect(host.textContent).toContain('165%')
+
+    // 模拟拖动画布并在 mouseup 收口时持久化新视角
+    instance.view.x = -210
+    instance.view.y = 110
+    act(() => {
+      for (const h of instance.handlers.get('drag') ?? []) h()
+      for (const h of instance.handlers.get('mouseup') ?? []) h()
+    })
+    expect(onViewportChange).toHaveBeenCalledWith(
+      expect.objectContaining({ scale: 1.65, x: -210, y: 110, canvasWidth: 800, canvasHeight: 600 }),
+    )
+
+    // 模拟卸载前视角又有未提交变动（如快捷键切模式瞬间）：卸载清理必须补刷最新视角
+    onViewportChange.mockClear()
+    instance.view.scale = 1.8
+    instance.view.x = -240
+    instance.view.y = 130
+    act(() => activeRoot!.unmount())
+    activeRoot = null
+    expect(onViewportChange).toHaveBeenCalledWith(
+      expect.objectContaining({ scale: 1.8, x: -240, y: 130, canvasWidth: 800, canvasHeight: 600 }),
+    )
+  })
+
+  it('新挂载实例若在下一拍收到旧实例卸载补刷的视角快照，未发生用户交互时立即应用且不重置视角', () => {
+    mockSize(800, 600)
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    activeRoot = root
+    act(() => {
+      root.render(
+        React.createElement(MindmapCanvas, {
+          content: '{"data":{"text":"根"},"children":[]}',
+          readonly: true,
+          layout: 'logicalStructure',
+          theme: 'default',
+          scale: 1,
+          viewport: null,
+        }),
+      )
+    })
+
+    const instance = mocks.instances[0]
+    expect(instance.view.scale).toBe(1)
+
+    const flushedFromPrevMode = { scale: 1.45, x: -95, y: 55, canvasWidth: 800, canvasHeight: 600, sourceId: 9999 }
+    act(() => {
+      root.render(
+        React.createElement(MindmapCanvas, {
+          content: '{"data":{"text":"根"},"children":[]}',
+          readonly: true,
+          layout: 'logicalStructure',
+          theme: 'default',
+          scale: 1,
+          viewport: flushedFromPrevMode,
+        }),
+      )
+    })
+
+    expect(instance.view.scale).toBe(1.45)
+    expect(instance.view.x).toBe(-95)
+    expect(instance.view.y).toBe(55)
+    expect(instance.view.transform).toHaveBeenCalled()
+    expect(host.textContent).toContain('145%')
   })
 })

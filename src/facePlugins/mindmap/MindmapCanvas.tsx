@@ -28,6 +28,13 @@ import {
 } from './mindmapShortcuts'
 import { attachMindmapSmoothZoom, type MindmapSmoothZoomController } from './mindmapSmoothZoom'
 import { mindmapThemeConfig } from './mindmapTheme'
+import {
+  applyMindmapViewport,
+  areMindmapViewportsEquivalent,
+  buildMindmapInitialViewData,
+  captureMindmapViewport,
+  type MindmapViewportSnapshot,
+} from './mindmapViewport'
 import { MindmapFloatingToolbar, type MindmapExportFormat } from './toolbar'
 
 export type MindmapCanvasProps = {
@@ -39,6 +46,8 @@ export type MindmapCanvasProps = {
   scale: number
   visible?: boolean
   shortcuts?: Record<string, string>
+  viewport?: MindmapViewportSnapshot | null
+  onViewportChange?: (snapshot: MindmapViewportSnapshot) => void
   assets?: AssetsService
   scope?: VaultScope
   onContentChange?: (next: string) => void
@@ -66,6 +75,8 @@ const MIN_SCALE = 0.2
 const MAX_SCALE = 4
 const CANVAS_MIN_HEIGHT = 520
 
+let nextCanvasInstanceId = 1
+
 /**
  * 思维导图面画布：内嵌导图库实例，并在画布内提供悬浮工具条、节点右键菜单与媒体预览弹窗。
  * 阅读态与编辑态统一按节点渲染笔记引用与附件占位符（图片、视频、音频、文档徽标）；
@@ -77,12 +88,18 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
   const assetResolverRef = React.useRef<MindmapAssetResolver | null>(null)
   const richNodesRef = React.useRef<MindmapRichNodeController | null>(null)
   const smoothZoomRef = React.useRef<MindmapSmoothZoomController | null>(null)
+  const instanceIdRef = React.useRef(0)
+  if (instanceIdRef.current === 0) instanceIdRef.current = nextCanvasInstanceId++
+  const lastCommittedViewportRef = React.useRef<MindmapViewportSnapshot | null>(props.viewport ?? null)
+  const lastAppliedViewportRef = React.useRef<MindmapViewportSnapshot | null>(props.viewport ?? null)
+  const userMovedViewportRef = React.useRef(false)
+  const applyingExternalViewportRef = React.useRef(false)
   const lastSentRef = React.useRef('')
   // 外部 setData 后的语义基线：用于识别导图引擎延迟 100ms 发出的水合回声，避免无改动标脏。
   const pendingSyncBaselineRef = React.useRef<MindmapNode | null>(null)
   const propsRef = React.useRef(props)
   propsRef.current = props
-  const [viewScale, setViewScale] = React.useState(props.scale)
+  const [viewScale, setViewScale] = React.useState(() => props.viewport?.scale ?? props.scale)
   const [activeNodeCount, setActiveNodeCount] = React.useState(0)
   const [canUndo, setCanUndo] = React.useState(false)
   const [canRedo, setCanRedo] = React.useState(false)
@@ -117,6 +134,17 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     let observer: ResizeObserver | null = null
     let detachRichNodes: (() => void) | null = null
     let disposed = false
+    let didDragCanvas = false
+    let hadInitialViewport = false
+    const instanceId = instanceIdRef.current
+
+    const commitViewport = () => {
+      if (!mind) return
+      const snapshot = captureMindmapViewport(mind, instanceId)
+      if (!snapshot || areMindmapViewportsEquivalent(snapshot, lastCommittedViewportRef.current)) return
+      lastCommittedViewportRef.current = snapshot
+      propsRef.current.onViewportChange?.(snapshot)
+    }
 
     const richNodes = createMindmapRichNodeController()
     richNodesRef.current = richNodes
@@ -213,10 +241,15 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       if (mind || el.clientWidth <= 0 || el.clientHeight <= 0) return
       const initial = propsRef.current
       const readonly = initial.readonly
+      const initialViewport = initial.viewport ?? null
+      const initialViewData = initialViewport
+        ? buildMindmapInitialViewData(initialViewport, el.clientWidth, el.clientHeight)
+        : undefined
       try {
         mind = new MindMap({
           el,
           data: parseMindmapForRender(initial.content),
+          viewData: initialViewData,
           readonly,
           // 关闭构造期延迟入栈，改为绑定 data_change 前同步写入初始历史，
           // 既保证首次编辑即可撤销，又彻底避免初始化 100ms 后误发 data_change。
@@ -266,12 +299,20 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         return
       }
       mindRef.current = mind
+      hadInitialViewport = Boolean(initialViewport)
+      lastAppliedViewportRef.current = initialViewport
+      lastCommittedViewportRef.current = initialViewport
+      userMovedViewportRef.current = false
       detachRichNodes = richNodes.attach(mind, { isReadonly: () => propsRef.current.readonly })
       smoothZoomRef.current = attachMindmapSmoothZoom(mind, {
         minScale: MIN_SCALE,
         maxScale: MAX_SCALE,
         scheduleFrame: cb => window.requestAnimationFrame(cb),
         cancelFrame: id => window.cancelAnimationFrame(id),
+        onSettled: () => {
+          userMovedViewportRef.current = true
+          commitViewport()
+        },
       })
       lastSentRef.current = initial.content
       pendingSyncBaselineRef.current = null
@@ -308,6 +349,29 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         setNodeMenu(null)
         const current = (mindRef.current as unknown as { view?: { scale?: number } })?.view?.scale
         if (typeof current === 'number' && Number.isFinite(current)) setViewScale(current)
+        if (!applyingExternalViewportRef.current && !smoothZoomRef.current?.isAnimating()) {
+          userMovedViewportRef.current = true
+          commitViewport()
+        }
+      })
+      mind.on('translate', () => {
+        if (
+          !applyingExternalViewportRef.current &&
+          !didDragCanvas &&
+          !smoothZoomRef.current?.isAnimating()
+        ) {
+          userMovedViewportRef.current = true
+          commitViewport()
+        }
+      })
+      mind.on('drag', () => {
+        didDragCanvas = true
+        userMovedViewportRef.current = true
+      })
+      mind.on('mouseup', () => {
+        if (!didDragCanvas) return
+        didDragCanvas = false
+        commitViewport()
       })
       mind.on('node_active', (_node: unknown, activeNodeList: unknown) => {
         const list = Array.isArray(activeNodeList) ? activeNodeList : []
@@ -342,14 +406,21 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         window.addEventListener('paste', handleAssetPaste, true)
       }
 
-      if (initial.scale !== 1) {
-        try {
-          mind.view.setScale(initial.scale)
-        } catch {
-          /* 缩放失败不影响渲染 */
+      if (initialViewport) {
+        setViewScale(initialViewport.scale)
+      } else {
+        if (initial.scale !== 1) {
+          try {
+            applyingExternalViewportRef.current = true
+            mind.view.setScale(initial.scale)
+          } catch {
+            /* 缩放失败不影响渲染 */
+          } finally {
+            applyingExternalViewportRef.current = false
+          }
         }
+        setViewScale(initial.scale)
       }
-      setViewScale(initial.scale)
 
       observer?.disconnect()
       observer = null
@@ -364,6 +435,18 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     return () => {
       disposed = true
       observer?.disconnect()
+      smoothZoomRef.current?.cancel()
+      if (mind) {
+        const current = captureMindmapViewport(mind, instanceId)
+        const movedFromDefault =
+          current !== null &&
+          (Math.abs(current.scale - propsRef.current.scale) > 1e-4 ||
+            Math.abs(current.x) > 1e-4 ||
+            Math.abs(current.y) > 1e-4)
+        if (userMovedViewportRef.current || hadInitialViewport || movedFromDefault) {
+          commitViewport()
+        }
+      }
       smoothZoomRef.current?.detach()
       smoothZoomRef.current = null
       detachRichNodes?.()
@@ -399,7 +482,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     pendingSyncBaselineRef.current = (hydrated && typeof hydrated === 'object' ? hydrated : parsed) as MindmapNode
   }, [props.content])
 
-  // 合并布局、主题、彩虹线条与缩放同步为单次检查，避免分散监听并保持副作用收敛。
+  // 合并布局、主题、彩虹线条、默认缩放与外部补刷视角同步为单次检查，避免分散监听并保持副作用收敛。
   React.useEffect(() => {
     const mind = mindRef.current
     const prev = prevDisplayRef.current
@@ -421,10 +504,27 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           /* 缩放失败不影响渲染 */
         }
       }
+      if (
+        props.viewport &&
+        props.viewport !== lastAppliedViewportRef.current &&
+        props.viewport.sourceId !== instanceIdRef.current &&
+        !userMovedViewportRef.current
+      ) {
+        smoothZoomRef.current?.cancel()
+        applyingExternalViewportRef.current = true
+        try {
+          const appliedScale = applyMindmapViewport(mind, props.viewport)
+          lastAppliedViewportRef.current = props.viewport
+          lastCommittedViewportRef.current = props.viewport
+          setViewScale(appliedScale)
+        } finally {
+          applyingExternalViewportRef.current = false
+        }
+      }
     }
     if (props.scale !== prev.scale) setViewScale(props.scale)
     prevDisplayRef.current = { layout: props.layout, theme: props.theme, rainbowLines: nextRainbow, scale: props.scale }
-  }, [props.layout, props.theme, props.rainbowLines, props.scale])
+  }, [props.layout, props.theme, props.rainbowLines, props.scale, props.viewport])
 
   React.useEffect(() => {
     if (!props.visible) {

@@ -194,10 +194,43 @@ describe('attachMindmapSmoothZoom 连续顺滑缩放与拖拽防跳动', () => {
 
     zoom.handleWheel({ deltaY: -100, deltaMode: 0, clientX: 400, clientY: 300 })
     expect(clock.pendingCount()).toBe(1)
+    expect(zoom.isAnimating()).toBe(true)
     zoom.cancel()
     expect(clock.pendingCount()).toBe(0)
+    expect(zoom.isAnimating()).toBe(false)
 
     zoom.detach()
     expect(view.scaleInCenter).toBe(origScaleInCenter)
+  })
+
+  it('滚轮平滑缩放自然收敛时触发一次 onSettled，被 cancel 中断时不误触发', () => {
+    const clock = createFrameClock()
+    const { mind } = makeFakeZoomHost({ scale: 1, x: 0, y: 0 })
+    const onSettled = vi.fn()
+    const zoom = attachMindmapSmoothZoom(mind, {
+      minScale: 0.2,
+      maxScale: 4,
+      scheduleFrame: clock.scheduleFrame,
+      cancelFrame: clock.cancelFrame,
+      now: clock.now,
+      onSettled,
+    })
+
+    zoom.handleWheel({ deltaY: -100, deltaMode: 0, clientX: 400, clientY: 300 })
+    expect(zoom.isAnimating()).toBe(true)
+    expect(onSettled).not.toHaveBeenCalled()
+
+    for (let i = 0; i < 30 && clock.pendingCount() > 0; i++) {
+      clock.step(16)
+    }
+    expect(zoom.isAnimating()).toBe(false)
+    expect(onSettled).toHaveBeenCalledTimes(1)
+
+    onSettled.mockClear()
+    zoom.handleWheel({ deltaY: 100, deltaMode: 0, clientX: 400, clientY: 300 })
+    zoom.cancel()
+    expect(onSettled).not.toHaveBeenCalled()
+
+    zoom.detach()
   })
 })
