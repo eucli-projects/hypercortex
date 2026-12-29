@@ -1,3 +1,4 @@
+import { ASSET_MARKER_PATTERN, parseAssetMarkerBody } from '../../../assetMarker'
 import { parseNotePlaceholderBody } from '../../../notePlaceholder'
 import { pickAssetDisplayName } from '../../../assetDisplayName'
 
@@ -87,40 +88,14 @@ function replaceAssetsOutsideInlineCode(input: string, acc: PreprocessedAsset[])
 }
 
 function replaceAssetsInPlainText(input: string, acc: PreprocessedAsset[]) {
-  // 支持两种语法：
-  // 1) {{asset:ref}} / {{asset:ref|displayName|width}}
-  // 2) {{asset:ref||width}}（UI 当前默认生成这种“只带宽度”的格式）
-  const assetPattern = /\{\{asset:([^}\n]+?)\}\}/g
-  return String(input || '').replace(assetPattern, (_m, bodyRaw) => {
-    const body = String(bodyRaw || '').trim()
-    if (!body) return ''
-
-    let refText = body
-    let displayName = ''
-    let widthStr = ''
-
-    const dbl = body.indexOf('||')
-    if (dbl >= 0) {
-      refText = body.slice(0, dbl).trim()
-      widthStr = body.slice(dbl + 2).trim()
-    } else {
-      const parts = body.split('|')
-      refText = String(parts[0] || '').trim()
-      displayName = String(parts[1] || '').trim()
-      widthStr = String(parts[2] || '').trim()
-    }
-
-    const ref = String(refText || '').trim()
-    if (!ref) return ''
-    const dotIdx = ref.lastIndexOf('.')
-    const ext = dotIdx > 0 ? ref.slice(dotIdx + 1).toLowerCase() : ''
-    const name0 = String(displayName || '').trim()
-    const nameIsDefault = !name0
-    const name = pickAssetDisplayName({ explicitName: name0, ext })
-    const widthNum = widthStr ? Number(widthStr) : NaN
-    const width = Number.isFinite(widthNum) && widthNum > 0 ? widthNum : undefined
+  return String(input || '').replace(ASSET_MARKER_PATTERN, (_m, bodyRaw) => {
+    const parsed = parseAssetMarkerBody(String(bodyRaw || ''))
+    if (!parsed) return ''
+    const name = parsed.nameIsDefault
+      ? pickAssetDisplayName({ explicitName: '', ext: parsed.ext })
+      : parsed.displayName
     const id = acc.length
-    acc.push({ ref, name, width, nameIsDefault })
+    acc.push({ ref: parsed.ref, name, width: parsed.width, nameIsDefault: parsed.nameIsDefault })
     return `@@ASSET_${id}@@`
   })
 }

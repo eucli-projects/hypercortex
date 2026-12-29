@@ -31,7 +31,7 @@ func Plugin() faceplugin.Plugin {
 		ExtractRefs:       ExtractRefs,
 		SearchText:        SearchText,
 		SettingsTitle:     "思维导图面设置",
-		SettingsIntro:     "思维导图面的默认布局、主题与缩放。",
+		SettingsIntro:     "思维导图面的默认布局、主题、彩虹线条与缩放。",
 		Settings:          settingsDeclaration(),
 	}
 }

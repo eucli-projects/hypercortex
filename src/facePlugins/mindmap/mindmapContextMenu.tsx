@@ -1,7 +1,15 @@
 import AddCircleOutlineRoundedIcon from '@mui/icons-material/AddCircleOutlineRounded'
+import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded'
+import ContentCutRoundedIcon from '@mui/icons-material/ContentCutRounded'
+import ContentPasteRoundedIcon from '@mui/icons-material/ContentPasteRounded'
+import CropFreeRoundedIcon from '@mui/icons-material/CropFreeRounded'
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded'
+import FormatListBulletedRoundedIcon from '@mui/icons-material/FormatListBulletedRounded'
 import PlaylistAddRoundedIcon from '@mui/icons-material/PlaylistAddRounded'
 import RemoveCircleOutlineRoundedIcon from '@mui/icons-material/RemoveCircleOutlineRounded'
+import TimelineRoundedIcon from '@mui/icons-material/TimelineRounded'
+import UnfoldLessRoundedIcon from '@mui/icons-material/UnfoldLessRounded'
+import UnfoldMoreRoundedIcon from '@mui/icons-material/UnfoldMoreRounded'
 import type { ContextMenuItem } from '../../ui/ContextMenu'
 
 /** 右键按下与抬起的位移阈值：超过视为右键拖动画布，不弹节点菜单。 */
@@ -17,15 +25,40 @@ export function isShortRightClick(downPos: Point2D | null, upPos: Point2D): bool
 
 export type MindmapNodeMenuActionHandlers = {
   isRoot: boolean
+  hasChildren: boolean
+  expanded: boolean
   onInsertChild: () => void
   onInsertSibling: () => void
+  onToggleExpand: () => void
+  onCopy: () => void
+  onCut: () => void
+  onPaste: () => void
+  onAddGeneralization: () => void
+  onAddAssociativeLine: () => void
+  onAddOuterFrame: () => void
   onRemoveNode: () => void
   onRemoveCurrentNode: () => void
 }
 
-/** 构造导图节点右键菜单项：根节点仅允许添加子节点，不可添同级或删除。 */
+/** 构造导图节点右键菜单项：根节点禁止添同级、剪切、概要、外框与删除，叶节点禁用展开/收起。 */
 export function buildMindmapNodeContextMenuItems(opts: MindmapNodeMenuActionHandlers): ContextMenuItem[] {
-  const { isRoot, onInsertChild, onInsertSibling, onRemoveNode, onRemoveCurrentNode } = opts
+  const {
+    isRoot,
+    hasChildren,
+    expanded,
+    onInsertChild,
+    onInsertSibling,
+    onToggleExpand,
+    onCopy,
+    onCut,
+    onPaste,
+    onAddGeneralization,
+    onAddAssociativeLine,
+    onAddOuterFrame,
+    onRemoveNode,
+    onRemoveCurrentNode,
+  } = opts
+
   return [
     {
       id: 'insert-child',
@@ -39,6 +72,52 @@ export function buildMindmapNodeContextMenuItems(opts: MindmapNodeMenuActionHand
       icon: <PlaylistAddRoundedIcon fontSize="small" />,
       disabled: isRoot,
       onSelect: onInsertSibling,
+    },
+    {
+      id: 'toggle-expand',
+      label: expanded ? '收起子节点' : '展开子节点',
+      icon: expanded ? <UnfoldLessRoundedIcon fontSize="small" /> : <UnfoldMoreRoundedIcon fontSize="small" />,
+      disabled: !hasChildren,
+      onSelect: onToggleExpand,
+    },
+    {
+      id: 'copy-node',
+      label: '复制节点',
+      icon: <ContentCopyRoundedIcon fontSize="small" />,
+      onSelect: onCopy,
+    },
+    {
+      id: 'cut-node',
+      label: '剪切节点',
+      icon: <ContentCutRoundedIcon fontSize="small" />,
+      disabled: isRoot,
+      onSelect: onCut,
+    },
+    {
+      id: 'paste-node',
+      label: '粘贴节点',
+      icon: <ContentPasteRoundedIcon fontSize="small" />,
+      onSelect: onPaste,
+    },
+    {
+      id: 'add-generalization',
+      label: '添加概要',
+      icon: <FormatListBulletedRoundedIcon fontSize="small" />,
+      disabled: isRoot,
+      onSelect: onAddGeneralization,
+    },
+    {
+      id: 'add-associative-line',
+      label: '添加关联线',
+      icon: <TimelineRoundedIcon fontSize="small" />,
+      onSelect: onAddAssociativeLine,
+    },
+    {
+      id: 'add-outer-frame',
+      label: '添加外框',
+      icon: <CropFreeRoundedIcon fontSize="small" />,
+      disabled: isRoot,
+      onSelect: onAddOuterFrame,
     },
     {
       id: 'remove-node',

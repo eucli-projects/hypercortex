@@ -1,41 +1,173 @@
+import { ASSET_MARKER_PATTERN, parseAssetMarkerBody, type ParsedAssetMarker } from '../../assetMarker'
 import { parseNotePlaceholderBody } from '../../notePlaceholder'
+import { computeMindmapImageSize, inferMindmapAssetKind, type MindmapAssetEntry } from './mindmapNodeAssets'
 
-const REF_PATTERN = /\[\[[^\]\n]+?\]\]/g
+const TOKEN_PATTERN = /(\[\[[^\]\n]+?\]\]|\{\{asset:[^}\n]+?\}\})/g
+const HAS_TOKEN_PATTERN = /\[\[[^\]\n]+?\]\]|\{\{asset:[^}\n]+?\}\}/
 
-/** 节点文本是否含系统引用占位符。 */
+export type MindmapNodeContentOptions = {
+  theme?: string
+  resolveAsset?: (ref: string, parsed: ParsedAssetMarker) => MindmapAssetEntry
+}
+
+/** 节点文本是否含系统引用或附件占位符。 */
 export function nodeTextHasRef(text: string): boolean {
-  return /\[\[[^\]\n]+?\]\]/.test(String(text || ''))
+  return HAS_TOKEN_PATTERN.test(String(text || ''))
+}
+
+function createChipElement(text: string, dark: boolean, variant: 'normal' | 'error' = 'normal'): HTMLElement {
+  const chip = document.createElement('span')
+  chip.textContent = text
+  chip.style.display = 'inline-flex'
+  chip.style.alignItems = 'center'
+  chip.style.padding = '2px 8px'
+  chip.style.margin = '2px 2px'
+  chip.style.borderRadius = '6px'
+  chip.style.fontSize = '12px'
+  chip.style.lineHeight = '1.4'
+  if (variant === 'error') {
+    chip.style.background = dark ? 'rgba(239,68,68,.2)' : 'rgba(239,68,68,.1)'
+    chip.style.color = dark ? '#fca5a5' : '#b91c1c'
+  } else {
+    chip.style.background = dark ? 'rgba(255,255,255,.1)' : 'rgba(15,23,42,.06)'
+    chip.style.color = dark ? '#e2e8f0' : '#334155'
+  }
+  return chip
+}
+
+function createAssetElement(
+  parsed: ParsedAssetMarker,
+  entry: MindmapAssetEntry,
+  dark: boolean,
+): HTMLElement {
+  const label = parsed.nameIsDefault ? entry.displayName : parsed.displayName
+  if (entry.status === 'loading') {
+    return createChipElement(`📎 ${label}（加载中…）`, dark)
+  }
+  if (entry.status === 'error') {
+    return createChipElement(`⚠️ ${label}（加载失败）`, dark, 'error')
+  }
+  if (entry.kind === 'image' && entry.blobUrl) {
+    const wrap = document.createElement('div')
+    wrap.style.marginTop = '4px'
+    const size = computeMindmapImageSize(parsed.width, entry.naturalWidth, entry.naturalHeight)
+    const img = document.createElement('img')
+    img.setAttribute('data-mindmap-asset-image', '1')
+    img.setAttribute('src', entry.blobUrl)
+    img.setAttribute('alt', label)
+    img.setAttribute('width', String(size.width))
+    img.setAttribute('height', String(size.height))
+    img.style.display = 'block'
+    img.style.width = `${size.width}px`
+    img.style.height = `${size.height}px`
+    img.style.objectFit = 'contain'
+    img.style.borderRadius = '6px'
+    img.style.cursor = 'zoom-in'
+    wrap.appendChild(img)
+    return wrap
+  }
+  if (entry.kind === 'video' && entry.blobUrl) {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.setAttribute('data-mindmap-asset-video', entry.blobUrl)
+    btn.setAttribute('data-mindmap-asset-title', label)
+    btn.textContent = `🎬 ${label} · 点击播放`
+    btn.style.display = 'inline-flex'
+    btn.style.alignItems = 'center'
+    btn.style.gap = '4px'
+    btn.style.marginTop = '4px'
+    btn.style.padding = '4px 10px'
+    btn.style.border = 'none'
+    btn.style.borderRadius = '8px'
+    btn.style.fontSize = '12px'
+    btn.style.fontWeight = '600'
+    btn.style.cursor = 'pointer'
+    btn.style.background = dark ? 'rgba(99,102,241,.28)' : 'rgba(79,70,229,.1)'
+    btn.style.color = dark ? '#c7d2fe' : '#3730a3'
+    return btn
+  }
+  if (entry.kind === 'audio' && entry.blobUrl) {
+    const wrap = document.createElement('div')
+    wrap.style.display = 'flex'
+    wrap.style.flexDirection = 'column'
+    wrap.style.gap = '2px'
+    wrap.style.marginTop = '4px'
+    const title = document.createElement('span')
+    title.textContent = `🎵 ${label}`
+    title.style.fontSize = '11px'
+    title.style.color = dark ? '#cbd5e1' : '#475569'
+    const audio = document.createElement('audio')
+    audio.setAttribute('data-mindmap-asset-audio', '1')
+    audio.setAttribute('src', entry.blobUrl)
+    audio.controls = true
+    audio.preload = 'metadata'
+    audio.style.width = '220px'
+    audio.style.height = '32px'
+    wrap.appendChild(title)
+    wrap.appendChild(audio)
+    return wrap
+  }
+  return createChipElement(`📄 ${label}`, dark)
 }
 
 /**
- * 为含引用的节点构建自定义内容（HTML）：节点文本里的引用渲染为可点击链接。
- * 无引用时返回 null，交由导图库使用内置文本渲染。
+ * 为含笔记引用或附件占位符的节点构建自定义 HTML 内容：
+ * - [[note_id=...]] 渲染为可点击链接（优先自定义 title，其次实时标题，适配明暗主题）；
+ * - {{asset:...}} 按附件类型渲染为图片（可点放大）、视频卡片（可点播放）、音频控件或文档徽标；
+ * 无特殊占位符时返回 null，交由导图库走内置文本渲染。
  */
-export function buildMindmapNodeContent(text: string, resolveTitle: (noteId: string) => string): HTMLElement | null {
+export function buildMindmapNodeContent(
+  text: string,
+  resolveTitle: (noteId: string) => string,
+  options?: MindmapNodeContentOptions,
+): HTMLElement | null {
   const source = String(text || '')
   if (!nodeTextHasRef(source)) return null
+  const dark = options?.theme === 'dark'
+  const linkColor = dark ? '#a5b4fc' : '#4f46e5'
   const container = document.createElement('div')
   container.style.whiteSpace = 'pre-wrap'
+  container.style.color = dark ? '#e5e7eb' : '#1f2937'
+  container.style.fontSize = '14px'
+  container.style.lineHeight = '1.45'
+
   let lastIndex = 0
-  for (const match of source.matchAll(REF_PATTERN)) {
+  for (const match of source.matchAll(TOKEN_PATTERN)) {
+    const token = match[0]
     const start = match.index ?? 0
     if (start > lastIndex) container.appendChild(document.createTextNode(source.slice(lastIndex, start)))
-    const parsed = parseNotePlaceholderBody(match[0].slice(2, -2))
-    const noteId = String(parsed?.noteId || '').trim()
-    if (noteId) {
-      const anchor = document.createElement('a')
-      anchor.setAttribute('data-mindmap-ref-note', noteId)
-      const faceId = String(parsed?.face || '').trim()
-      if (faceId) anchor.setAttribute('data-mindmap-ref-face', faceId)
-      anchor.textContent = resolveTitle(noteId) || noteId
-      anchor.style.color = '#4f46e5'
-      anchor.style.textDecoration = 'underline'
-      anchor.style.cursor = 'pointer'
-      container.appendChild(anchor)
-    } else {
-      container.appendChild(document.createTextNode(match[0]))
+
+    if (token.startsWith('[[')) {
+      const parsed = parseNotePlaceholderBody(token.slice(2, -2))
+      const noteId = String(parsed?.noteId || '').trim()
+      if (noteId) {
+        const anchor = document.createElement('a')
+        anchor.setAttribute('data-mindmap-ref-note', noteId)
+        const faceId = String(parsed?.face || '').trim()
+        if (faceId) anchor.setAttribute('data-mindmap-ref-face', faceId)
+        const customTitle = String(parsed?.title || '').trim()
+        anchor.textContent = customTitle || resolveTitle(noteId) || noteId
+        anchor.style.color = linkColor
+        anchor.style.textDecoration = 'underline'
+        anchor.style.cursor = 'pointer'
+        container.appendChild(anchor)
+      } else {
+        container.appendChild(document.createTextNode(token))
+      }
+    } else if (token.startsWith('{{asset:')) {
+      ASSET_MARKER_PATTERN.lastIndex = 0
+      const parsed = parseAssetMarkerBody(token.slice('{{asset:'.length, -2))
+      if (parsed) {
+        const entry = options?.resolveAsset
+          ? options.resolveAsset(parsed.ref, parsed)
+          : { status: 'ready' as const, kind: inferMindmapAssetKind(parsed.ext), displayName: parsed.displayName }
+        container.appendChild(createAssetElement(parsed, entry, dark))
+      } else {
+        container.appendChild(document.createTextNode(token))
+      }
     }
-    lastIndex = start + match[0].length
+
+    lastIndex = start + token.length
   }
   if (lastIndex < source.length) container.appendChild(document.createTextNode(source.slice(lastIndex)))
   return container
