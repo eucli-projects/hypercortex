@@ -18,11 +18,15 @@ export type MindmapWheelEventLike = {
 export type MindmapSmoothZoomHost = {
   width?: number
   height?: number
+  opt?: {
+    useLeftKeySelectionRightKeyDrag?: boolean
+  }
   toPos?: (clientX: number, clientY: number) => { x: number; y: number }
   draw?: {
     transform: () => { scaleX: number; scaleY: number; translateX: number; translateY: number }
   }
   event?: {
+    isLeftMousedown?: boolean
     isRightMousedown?: boolean
     isMiddleMousedown?: boolean
     mousemovePos?: { x: number; y: number }
@@ -137,7 +141,11 @@ export function attachMindmapSmoothZoom(
   }
 
   const resolveFocalPos = (): { x: number; y: number } => {
-    const isPanning = Boolean(mind.event?.isRightMousedown || mind.event?.isMiddleMousedown)
+    const isPanning = Boolean(
+      mind.event?.isRightMousedown ||
+        mind.event?.isMiddleMousedown ||
+        (!mind.opt?.useLeftKeySelectionRightKeyDrag && mind.event?.isLeftMousedown),
+    )
     const movePos = mind.event?.mousemovePos
     const clientX =
       isPanning && movePos && Number.isFinite(movePos.x) ? movePos.x : hasFocalPoint ? focalClientX : undefined

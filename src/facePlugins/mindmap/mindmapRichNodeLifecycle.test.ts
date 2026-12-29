@@ -397,4 +397,50 @@ describe('bindMindmapNodeInteractions 阅读态与编辑态媒体/链接交互�
     dispose()
     el.remove()
   })
+
+  it('阅读态在图片或引用链接上左键拖动画布后，抑制尾随 click 不误触预览或跳转，短按单击照常生效', () => {
+    const el = document.createElement('div')
+    const link = document.createElement('a')
+    link.setAttribute('data-mindmap-ref-note', 'n2')
+    const img = document.createElement('img')
+    img.setAttribute('data-mindmap-asset-image', '1')
+    el.append(link, img)
+    document.body.appendChild(el)
+
+    const onOpenRef = vi.fn()
+    const onOpenImage = vi.fn()
+    const dispose = bindMindmapNodeInteractions(el, {
+      isReadonly: () => true,
+      onOpenRef,
+      onOpenImage,
+      onOpenVideo: vi.fn(),
+      onPlayingChange: vi.fn(),
+    })
+
+    // 模拟左键按下图片并拖动 40px 后松开触发的尾随 click：不得打开图片预览
+    img.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 100, clientY: 100 }))
+    const draggedImgClick = new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 140, clientY: 115 })
+    img.dispatchEvent(draggedImgClick)
+    expect(draggedImgClick.defaultPrevented).toBe(true)
+    expect(onOpenImage).not.toHaveBeenCalled()
+
+    // 模拟左键按下引用链接并拖动 30px 后松开触发的尾随 click：不得跳转笔记
+    link.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 50, clientY: 50 }))
+    const draggedLinkClick = new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 80, clientY: 55 })
+    link.dispatchEvent(draggedLinkClick)
+    expect(draggedLinkClick.defaultPrevented).toBe(true)
+    expect(onOpenRef).not.toHaveBeenCalled()
+
+    // 正常短按单击（移动 <= 5px）：照常打开图片与跳转笔记
+    img.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 100, clientY: 100 }))
+    img.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 102, clientY: 101 }))
+    expect(onOpenImage).toHaveBeenCalledTimes(1)
+
+    link.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 50, clientY: 50 }))
+    link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 51, clientY: 50 }))
+    expect(onOpenRef).toHaveBeenCalledWith('n2', undefined)
+
+    dispose()
+    el.remove()
+  })
 })
