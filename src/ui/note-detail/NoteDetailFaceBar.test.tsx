@@ -209,4 +209,127 @@ describe('NoteDetailFaceBar 全局顶部栏跨面切换器', () => {
     expect(addBtn).not.toBeNull()
     expect(addBtn?.disabled).toBe(true)
   })
+
+  it('右键顶部栏任意面胶囊弹出该面的右键菜单，支持切换、复制引用与删除此面（精准作用于被右键的面）', () => {
+    const onRequestDeleteFace = vi.fn()
+    const { container, onSelectFace, onCopyFaceRef } = renderFaceBar({
+      face: 'text',
+      faces: ['text', 'mindmap'],
+      deletableFaceIds: ['text', 'mindmap'],
+      onRequestDeleteFace,
+    })
+
+    const mindmapTab = container.querySelector<HTMLElement>('[data-face-tab="mindmap"]')!
+    expect(mindmapTab).not.toBeNull()
+
+    act(() => {
+      mindmapTab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 240, clientY: 20 }))
+    })
+
+    const menuItems = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    const labels = menuItems.map(el => el.textContent?.trim())
+    expect(labels).toContain('切换到此面')
+    expect(labels).toContain('复制此面引用占位符')
+    expect(labels).toContain('删除此面…')
+
+    // 点击「删除此面…」必须精准作用于被右键的 mindmap（而非当前激活的 text）
+    act(() => {
+      menuItems.find(el => el.textContent?.trim() === '删除此面…')!.click()
+    })
+    expect(onRequestDeleteFace).toHaveBeenCalledWith('mindmap')
+
+    // 重新右键非激活面点击「切换到此面」
+    act(() => {
+      mindmapTab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 240, clientY: 20 }))
+    })
+    act(() => {
+      Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+        .find(el => el.textContent?.trim() === '切换到此面')!
+        .click()
+    })
+    expect(onSelectFace).toHaveBeenCalledWith('mindmap')
+
+    // 右键当前激活面：不显示多余的「切换到此面」，但支持「复制此面引用占位符」
+    const textTab = container.querySelector<HTMLElement>('[data-face-tab="text"]')!
+    act(() => {
+      textTab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 160, clientY: 20 }))
+    })
+    const activeMenuItems = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    expect(activeMenuItems.map(el => el.textContent?.trim())).not.toContain('切换到此面')
+    act(() => {
+      activeMenuItems.find(el => el.textContent?.trim() === '复制此面引用占位符')!.click()
+    })
+    expect(onCopyFaceRef).toHaveBeenCalledWith('text')
+  })
+
+  it('右键不可删除的面时，菜单中的「删除此面…」呈禁用态', () => {
+    const onRequestDeleteFace = vi.fn()
+    const { container } = renderFaceBar({
+      face: 'text',
+      faces: ['text', 'mindmap'],
+      deletableFaceIds: ['mindmap'],
+      onRequestDeleteFace,
+    })
+
+    const textTab = container.querySelector<HTMLElement>('[data-face-tab="text"]')!
+    act(() => {
+      textTab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 160, clientY: 20 }))
+    })
+    const deleteItem = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+      el => el.textContent?.trim() === '删除此面…',
+    )
+    expect(deleteItem).toBeDefined()
+    expect(deleteItem?.getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('右键溢出下拉中的面项也能打开该面的右键菜单并触发删除与面设置入口', () => {
+    const ids = ['f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7', 'f8']
+    const manifests = Object.fromEntries(ids.map((id, idx) => [id, makeFaceManifest(id, 'markdown', `面${idx + 1}`)]))
+    const onRequestDeleteFace = vi.fn()
+    const onOpenFaceSettings = vi.fn()
+
+    const { container } = renderFaceBar({
+      face: 'f8',
+      faces: ids,
+      faceManifests: manifests,
+      availableWidthOverride: 280,
+      deletableFaceIds: ids,
+      onRequestDeleteFace,
+      onOpenFaceSettings,
+      canOpenFaceSettings: true,
+    })
+
+    const moreBtn = container.querySelector<HTMLButtonElement>('button[aria-label="更多面"]')!
+    act(() => {
+      moreBtn.click()
+    })
+
+    const overflowItem = document.body.querySelector<HTMLElement>('[data-overflow-face-item="f4"]')!
+    expect(overflowItem).not.toBeNull()
+    act(() => {
+      overflowItem.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 120 }))
+    })
+
+    const menuItems = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+    const labels = menuItems.map(el => el.textContent?.trim())
+    expect(labels).toContain('面顺序与设置…')
+    expect(labels).toContain('删除此面…')
+
+    act(() => {
+      menuItems.find(el => el.textContent?.trim() === '删除此面…')!.click()
+    })
+    expect(onRequestDeleteFace).toHaveBeenCalledWith('f4')
+
+    // 右键可见面点击「面顺序与设置…」
+    const f8Tab = container.querySelector<HTMLElement>('[data-face-tab="f8"]')!
+    act(() => {
+      f8Tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 20 }))
+    })
+    act(() => {
+      Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+        .find(el => el.textContent?.trim() === '面顺序与设置…')!
+        .click()
+    })
+    expect(onOpenFaceSettings).toHaveBeenCalledTimes(1)
+  })
 })

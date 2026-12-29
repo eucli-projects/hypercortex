@@ -8,6 +8,7 @@ import type { SaveNoteFaceContentInput } from '../gateway/types'
 import type { NoteMeta, VaultScope } from '../core'
 import { resolveNoteFaceOrder } from '../facePreferences'
 import { applyFaceSettingsPatch, areFaceSettingsEqual } from './note-detail/faceSettingsPatch'
+import { computeFacesDirty } from './note-detail/noteFaceDirty'
 import { normalizeTagText, type NoteBaseFields, type NoteFaceId } from './note-detail/noteDetailTools'
 import type { NoteDetailSnapshotV1 } from './NoteDetailSession'
 
@@ -57,7 +58,10 @@ export type UseNoteDetailFaceContentInput = {
 export type NoteDetailFaceContent = {
   faceStoresRef: React.MutableRefObject<Record<string, FaceContentStore>>
   faceSavedContentsRef: React.MutableRefObject<Record<string, string>>
+  savedFaceIds: ReadonlySet<string>
   savedFaceIdsRef: React.MutableRefObject<Set<string>>
+  setSavedFaceIds: (next: Set<string>) => void
+  removeInMemoryFace: (faceId: string, opts?: { dropFromBaseline?: boolean }) => void
   createFaceStore: (faceId: string, kind: string, initialContent: string, savedContent?: string) => FaceContentStore | null
   /** 整体替换面内容存储（装载 / 外部刷新 / 版本恢复共用）：替换后刷新脏标记版本，避免脏状态滞留。 */
   replaceFaceStores: (stores: Record<string, FaceContentStore>, savedContents: Record<string, string>) => void
@@ -122,8 +126,15 @@ export function useNoteDetailFaceContent(input: UseNoteDetailFaceContentInput): 
   React.useEffect(() => {
     onVersionConflictRef.current = onVersionConflict
   }, [onVersionConflict])
-  // 已保存的面 ID 集合：放弃改动时用于回退本会话新增（尚未落盘）的面。
-  const savedFaceIdsRef = React.useRef<Set<string>>(new Set(Object.keys(init?.faceManifests ?? {})))
+  // 已保存的面 ID 集合（单一事实源）：既参与未保存状态判定，也在放弃改动与删除面时区分是否已落盘。
+  const [savedFaceIds, setSavedFaceIdsState] = React.useState<Set<string>>(
+    () => new Set(init?.faceManifests ? Object.keys(init.faceManifests) : faces),
+  )
+  const savedFaceIdsRef = React.useRef<Set<string>>(savedFaceIds)
+  const setSavedFaceIds = React.useCallback((next: Set<string>) => {
+    savedFaceIdsRef.current = next
+    setSavedFaceIdsState(next)
+  }, [])
   const [faceDirtyVersion, setFaceDirtyVersion] = React.useState(0)
   const dirtyNotifyRef = React.useRef<() => void>(() => {})
   React.useEffect(() => {
@@ -157,9 +168,32 @@ export function useNoteDetailFaceContent(input: UseNoteDetailFaceContentInput): 
   }, [])
 
   const facesDirty = React.useMemo(
-    () => Object.values(faceStoresRef.current).some(store => store.isDirty()),
-    [faceDirtyVersion],
+    () => computeFacesDirty({ faces, baselineFaceIds: savedFaceIds, stores: faceStoresRef.current }),
+    [faceDirtyVersion, faces, savedFaceIds],
   )
+
+  /** 仅从当前会话内存中移除尚未落盘的面，不请求后端，并触发脏态重算。 */
+  const removeInMemoryFace = React.useCallback((faceId: string, opts?: { dropFromBaseline?: boolean }) => {
+    const targetId = String(faceId || '').trim()
+    if (!targetId) return
+    delete faceStoresRef.current[targetId]
+    delete faceSavedContentsRef.current[targetId]
+    setFaceManifests(prev => {
+      if (!(targetId in prev)) return prev
+      const next = { ...prev }
+      delete next[targetId]
+      return next
+    })
+    const nextFaces = faces.filter(id => id !== targetId)
+    setFaces(nextFaces)
+    setFace(prev => (prev === targetId ? (nextFaces[0] || '') : prev))
+    if (opts?.dropFromBaseline && savedFaceIdsRef.current.has(targetId)) {
+      const nextBaseline = new Set(savedFaceIdsRef.current)
+      nextBaseline.delete(targetId)
+      setSavedFaceIds(nextBaseline)
+    }
+    setFaceDirtyVersion(v => v + 1)
+  }, [faces, setFace, setFaceManifests, setFaces, setSavedFaceIds])
 
   // 面设置编辑与面内容同一草稿模型：会话态立即生效；已落盘的面立即持久化，
   // 本会话新增（尚未落盘）的面等保存时统一补写——不对不存在的面写入，也不吞掉失败。
@@ -211,7 +245,8 @@ export function useNoteDetailFaceContent(input: UseNoteDetailFaceContentInput): 
     setTagInput('')
     resetFaceViewState()
     setEditing(false)
-  }, [baseFields, deleting, faces, resetFaceViewState, saving])
+    setFaceDirtyVersion(v => v + 1)
+  }, [baseFields, deleting, faces, resetFaceViewState, saving, setEditDescription, setEditResources, setEditTags, setEditTitle, setEditing, setFace, setFaceManifests, setFaces, setTagInput])
 
   /** 会话迁移快照：草稿首次落盘换 id 时完整带走当前会话状态。 */
   const buildSessionSnapshot = React.useCallback((input: {
@@ -269,7 +304,7 @@ export function useNoteDetailFaceContent(input: UseNoteDetailFaceContentInput): 
           const faceManifest = faceManifests[faceId]
           const store = faceStoresRef.current[faceId]
           if (!faceManifest || !store) continue
-          if (isDraft || store.isDirty()) {
+          if (isDraft || store.isDirty() || !savedFaceIdsRef.current.has(faceId)) {
             facePayloads.push({ faceId, kind: faceManifest.kind, content: store.getContent() })
           }
         }
@@ -299,7 +334,7 @@ export function useNoteDetailFaceContent(input: UseNoteDetailFaceContentInput): 
 
       // 面设置会话补差：面已落盘，把与盘上不一致的会话设置补写（本会话新增面与草稿的设置在此落盘）。
       // 逐面写入且以最后一次响应为权威清单与版本，保证后续保存的版本保险丝对齐。
-      savedFaceIdsRef.current = new Set(Object.keys(result.manifest.faces))
+      setSavedFaceIds(new Set(Object.keys(result.manifest.faces)))
       let finalManifest = result.manifest
       let finalMeta = result.meta
       const settingsFailures: string[] = []
@@ -346,7 +381,7 @@ export function useNoteDetailFaceContent(input: UseNoteDetailFaceContentInput): 
     } finally {
       setSaving(false)
     }
-  }, [applyNoteManifest, buildSessionSnapshot, deleting, editDescription, editResources, editTags, editTitle, face, faceManifests, faces, gateway, isDraft, noteDir, noteId, noteTimes, onSaved, saving, scope])
+  }, [applyNoteManifest, buildSessionSnapshot, deleting, editDescription, editResources, editTags, editTitle, face, faceManifests, faces, gateway, isDraft, noteDir, noteId, noteTimes, onSaved, saving, scope, setBaseFields, setEditDescription, setEditTags, setEditTitle, setNoteTimes, setSavedFaceIds, setSaving])
 
   const handleSave = React.useCallback(async () => saveSessionToDisk('current'), [saveSessionToDisk])
 
@@ -361,7 +396,10 @@ export function useNoteDetailFaceContent(input: UseNoteDetailFaceContentInput): 
   return {
     faceStoresRef,
     faceSavedContentsRef,
+    savedFaceIds,
     savedFaceIdsRef,
+    setSavedFaceIds,
+    removeInMemoryFace,
     createFaceStore,
     replaceFaceStores,
     faceDirtyVersion,

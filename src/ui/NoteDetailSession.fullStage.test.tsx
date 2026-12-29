@@ -268,4 +268,255 @@ describe('NoteDetailSession 扩大面插件接管范围与全局顶部栏跨面�
     })
     expect(faceBarSlot.querySelector('[data-face-tab="html"]')).not.toBeNull()
   })
+
+  it('新增尚未保存的面立即点亮未保存黄点并启用保存；右键顶部栏该面移除时不调后端且自动恢复干净', async () => {
+    const gateway = createGateway()
+    const ref = React.createRef<NoteDetailSessionHandle>()
+    const dirtyEvents: boolean[] = []
+    const note = makeNoteMeta()
+
+    await act(async () => {
+      root.render(
+        React.createElement(NoteDetailSession, {
+          ref,
+          gateway: gateway as any,
+          scope: 'library',
+          note,
+          visible: true,
+          faceBarSlot,
+          noteIndexMap: { [note.id]: { title: note.title, faceIds: ['text', 'mindmap'] } },
+          allNotesById: { [note.id]: note },
+          refRelationsEpoch: 0,
+          consumeInitSnapshot: () => null,
+          onDirtyChange: ({ dirty }) => dirtyEvents.push(dirty),
+          onOpenNote: () => {},
+          onSaved: () => {},
+          trashEnabled: true,
+          onRequestDeleteNote: () => {},
+          graphSettings: DEFAULT_GRAPH_SETTINGS,
+        }),
+      )
+    })
+    await flushMicrotasks()
+
+    expect(ref.current?.isDirty()).toBe(false)
+    expect(container.querySelector('[aria-label="有未保存改动"]')).toBeNull()
+    expect(container.querySelector<HTMLButtonElement>('button[aria-label="保存笔记"]')?.disabled).toBe(true)
+
+    // 点击顶部栏「+」新增尚未保存的 HTML 面
+    await act(async () => {
+      faceBarSlot.querySelector<HTMLButtonElement>('button[aria-label="新增面"]')!.click()
+    })
+    await act(async () => {
+      document.body.querySelector<HTMLElement>('[data-add-face-kind="html"]')!.click()
+    })
+    await flushMicrotasks()
+
+    // 统一脏态模型：新增未保存面立即进入未保存态（黄点、保存可用、放弃按钮、onDirtyChange）
+    expect(ref.current?.isDirty()).toBe(true)
+    expect(dirtyEvents[dirtyEvents.length - 1]).toBe(true)
+    expect(container.querySelector('[aria-label="有未保存改动"]')).not.toBeNull()
+    expect(container.querySelector<HTMLButtonElement>('button[aria-label="保存笔记"]')?.disabled).toBe(false)
+    expect(container.querySelector<HTMLButtonElement>('button[aria-label="放弃未保存改动"]')).not.toBeNull()
+
+    // 右键顶部栏中刚添加的未保存 HTML 面 -> 点「删除此面…」
+    const htmlTab = faceBarSlot.querySelector<HTMLElement>('[data-face-tab="html"]')!
+    expect(htmlTab).not.toBeNull()
+    await act(async () => {
+      htmlTab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 280, clientY: 20 }))
+    })
+    const deleteMenuItem = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+      el => el.textContent?.trim() === '删除此面…',
+    )
+    expect(deleteMenuItem).toBeDefined()
+    await act(async () => {
+      deleteMenuItem!.click()
+    })
+
+    // 确认窗识别为未保存面移除，点击「移除」后仅内存移除、不调用后端删除接口，并自动恢复干净
+    expect(document.body.textContent).toContain('移除未保存的面')
+    const confirmRemoveBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find(
+      btn => btn.textContent?.trim() === '移除',
+    )
+    expect(confirmRemoveBtn).toBeDefined()
+    await act(async () => {
+      confirmRemoveBtn!.click()
+    })
+    await flushMicrotasks()
+
+    expect(gateway.notes.deleteNoteFace).not.toHaveBeenCalled()
+    expect(faceBarSlot.querySelector('[data-face-tab="html"]')).toBeNull()
+    expect(ref.current?.isDirty()).toBe(false)
+    expect(dirtyEvents[dirtyEvents.length - 1]).toBe(false)
+    expect(container.querySelector('[aria-label="有未保存改动"]')).toBeNull()
+    expect(container.querySelector<HTMLButtonElement>('button[aria-label="保存笔记"]')?.disabled).toBe(true)
+  })
+
+  it('同时存在未保存面时，右键删除另一个已落盘面调用后端删除且保留未保存面与脏态', async () => {
+    const gateway = createGateway()
+    const baseManifest = makeManifest()
+    const afterDeleteManifest: HyperCortexNoteManifestV1 = {
+      ...baseManifest,
+      updatedAtMs: 2000,
+      faceOrder: ['text'],
+      faces: { text: baseManifest.faces.text },
+    }
+    gateway.notes.deleteNoteFace.mockResolvedValue({
+      meta: { ...makeNoteMeta(), updatedAtMs: 2000 },
+      manifest: afterDeleteManifest,
+    })
+
+    const ref = React.createRef<NoteDetailSessionHandle>()
+    const note = makeNoteMeta()
+
+    await act(async () => {
+      root.render(
+        React.createElement(NoteDetailSession, {
+          ref,
+          gateway: gateway as any,
+          scope: 'library',
+          note,
+          visible: true,
+          faceBarSlot,
+          noteIndexMap: { [note.id]: { title: note.title, faceIds: ['text', 'mindmap'] } },
+          allNotesById: { [note.id]: note },
+          refRelationsEpoch: 0,
+          consumeInitSnapshot: () => null,
+          onOpenNote: () => {},
+          onSaved: () => {},
+          trashEnabled: true,
+          onRequestDeleteNote: () => {},
+          graphSettings: DEFAULT_GRAPH_SETTINGS,
+        }),
+      )
+    })
+    await flushMicrotasks()
+
+    // 先新增一个未保存的 HTML 面
+    await act(async () => {
+      faceBarSlot.querySelector<HTMLButtonElement>('button[aria-label="新增面"]')!.click()
+    })
+    await act(async () => {
+      document.body.querySelector<HTMLElement>('[data-add-face-kind="html"]')!.click()
+    })
+    await flushMicrotasks()
+    expect(ref.current?.isDirty()).toBe(true)
+
+    // 再右键已落盘的思维导图面 -> 删除此面… -> 移入回收站
+    const mindmapTab = faceBarSlot.querySelector<HTMLElement>('[data-face-tab="mindmap"]')!
+    await act(async () => {
+      mindmapTab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 20 }))
+    })
+    await act(async () => {
+      Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+        .find(el => el.textContent?.trim() === '删除此面…')!
+        .click()
+    })
+
+    expect(document.body.textContent).toContain('移入回收站')
+    const confirmTrashBtn = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find(
+      btn => btn.textContent?.trim() === '移入回收站',
+    )
+    expect(confirmTrashBtn).toBeDefined()
+    await act(async () => {
+      confirmTrashBtn!.click()
+    })
+    await flushMicrotasks()
+
+    expect(gateway.notes.deleteNoteFace).toHaveBeenCalledWith('library', 'Notes/n1', 'mindmap', 'trash')
+    expect(faceBarSlot.querySelector('[data-face-tab="mindmap"]')).toBeNull()
+    expect(faceBarSlot.querySelector('[data-face-tab="html"]')).not.toBeNull()
+    expect(ref.current?.isDirty()).toBe(true)
+    expect(container.querySelector('[aria-label="有未保存改动"]')).not.toBeNull()
+  })
+
+  it('新增未保存面后点击保存会落盘并推进基线，未保存黄点随之熄灭；点击放弃也会移除新面并恢复干净', async () => {
+    const gateway = createGateway()
+    const baseManifest = makeManifest()
+    const savedManifest: HyperCortexNoteManifestV1 = {
+      ...baseManifest,
+      updatedAtMs: 2500,
+      faceOrder: ['text', 'mindmap', 'html'],
+      faces: {
+        ...baseManifest.faces,
+        html: {
+          id: 'html',
+          kind: 'html',
+          title: 'HTML',
+          file: 'html-view.html',
+          settings: {},
+          capabilities: DECLARATIONS[1].capabilities,
+          createdAtMs: 2500,
+          updatedAtMs: 2500,
+        },
+      },
+    }
+    gateway.notes.saveNoteFaces.mockResolvedValue({
+      meta: { ...makeNoteMeta(), updatedAtMs: 2500 },
+      manifest: savedManifest,
+    })
+
+    const ref = React.createRef<NoteDetailSessionHandle>()
+    const note = makeNoteMeta()
+
+    await act(async () => {
+      root.render(
+        React.createElement(NoteDetailSession, {
+          ref,
+          gateway: gateway as any,
+          scope: 'library',
+          note,
+          visible: true,
+          faceBarSlot,
+          noteIndexMap: { [note.id]: { title: note.title, faceIds: ['text', 'mindmap'] } },
+          allNotesById: { [note.id]: note },
+          refRelationsEpoch: 0,
+          consumeInitSnapshot: () => null,
+          onOpenNote: () => {},
+          onSaved: () => {},
+          trashEnabled: true,
+          onRequestDeleteNote: () => {},
+          graphSettings: DEFAULT_GRAPH_SETTINGS,
+        }),
+      )
+    })
+    await flushMicrotasks()
+
+    // 新增 HTML 面 -> 变脏 -> 点放弃改动 -> 回到干净且 HTML 面消失
+    await act(async () => {
+      faceBarSlot.querySelector<HTMLButtonElement>('button[aria-label="新增面"]')!.click()
+    })
+    await act(async () => {
+      document.body.querySelector<HTMLElement>('[data-add-face-kind="html"]')!.click()
+    })
+    await flushMicrotasks()
+    expect(ref.current?.isDirty()).toBe(true)
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="放弃未保存改动"]')!.click()
+    })
+    await flushMicrotasks()
+    expect(faceBarSlot.querySelector('[data-face-tab="html"]')).toBeNull()
+    expect(ref.current?.isDirty()).toBe(false)
+
+    // 再次新增 HTML 面 -> 点保存 -> 落盘并恢复干净
+    await act(async () => {
+      faceBarSlot.querySelector<HTMLButtonElement>('button[aria-label="新增面"]')!.click()
+    })
+    await act(async () => {
+      document.body.querySelector<HTMLElement>('[data-add-face-kind="html"]')!.click()
+    })
+    await flushMicrotasks()
+    expect(ref.current?.isDirty()).toBe(true)
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="保存笔记"]')!.click()
+    })
+    await flushMicrotasks()
+
+    expect(gateway.notes.saveNoteFaces).toHaveBeenCalledTimes(1)
+    expect(gateway.notes.saveNoteFaces.mock.calls[0][1].faceKinds).toContain('html')
+    expect(ref.current?.isDirty()).toBe(false)
+    expect(container.querySelector('[aria-label="有未保存改动"]')).toBeNull()
+  })
 })
