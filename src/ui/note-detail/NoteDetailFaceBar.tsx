@@ -119,6 +119,7 @@ export function NoteDetailFaceBar(props: NoteDetailFaceBarProps): React.ReactNod
         alignItems: 'center',
         justifyContent: 'center',
         overflow: 'hidden',
+        pointerEvents: 'none',
       }}
     >
       <Box
@@ -132,6 +133,7 @@ export function NoteDetailFaceBar(props: NoteDetailFaceBarProps): React.ReactNod
           bgcolor: 'rgba(15, 23, 42, 0.05)',
           gap: `${FACE_BAR_GAP}px`,
           overflow: 'hidden',
+          pointerEvents: 'auto',
         }}
       >
         {visibleFaces.map(f => {
