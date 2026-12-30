@@ -18,23 +18,23 @@ import type { FaceNoteChrome } from '../protocol'
 function buildButtonSx(dark: boolean, active = false) {
   if (dark) {
     return {
-      color: active ? '#ffffff' : 'rgba(226, 232, 240, 0.78)',
-      bgcolor: active ? 'rgba(255, 255, 255, 0.14)' : 'transparent',
+      color: active ? 'var(--hc-code-text, #f1f5f9)' : 'var(--hc-code-muted, rgba(226, 232, 240, 0.78))',
+      bgcolor: active ? 'var(--hc-code-control-bg, rgba(255, 255, 255, 0.14))' : 'transparent',
       boxShadow: 'none',
       border: 0,
       flex: '0 0 auto',
-      '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.1)', color: '#ffffff' },
-      '&.Mui-disabled': { color: 'rgba(226, 232, 240, 0.25)' },
+      '&:hover': { bgcolor: 'var(--hc-code-control-bg, rgba(255, 255, 255, 0.1))', color: 'var(--hc-code-text, #ffffff)' },
+      '&.Mui-disabled': { color: 'var(--hc-code-muted, rgba(226, 232, 240, 0.25))', opacity: 0.42 },
     }
   }
   return {
-    color: active ? '#111' : 'rgba(0,0,0,.58)',
-    bgcolor: active ? 'rgba(0,0,0,.06)' : 'transparent',
+    color: active ? 'var(--hc-text, #141413)' : 'var(--hc-text-muted, rgba(0,0,0,.58))',
+    bgcolor: active ? 'var(--hc-surface-soft, rgba(0,0,0,.06))' : 'transparent',
     boxShadow: 'none',
     border: 0,
     flex: '0 0 auto',
-    '&:hover': { bgcolor: 'rgba(0,0,0,.06)', color: '#111' },
-    '&.Mui-disabled': { color: 'rgba(0,0,0,.28)' },
+    '&:hover': { bgcolor: 'var(--hc-surface-soft, rgba(0,0,0,.06))', color: 'var(--hc-text, #141413)' },
+    '&.Mui-disabled': { color: 'var(--hc-text-subtle, rgba(0,0,0,.28))', opacity: 0.48 },
   }
 }
 
@@ -47,7 +47,7 @@ export function NotePrimaryActions(props: {
   const { note, extra, dark = false } = props
   const buttonSx = buildButtonSx(dark)
   const saveDisabled = note.saving || (!note.dirty && !note.isDraft)
-  const dotRing = dark ? '#1f2430' : '#fff'
+  const dotRing = dark ? 'var(--hc-code-bg, #1f2430)' : 'var(--hc-surface, #faf9f5)'
 
   return (
     <>

@@ -1,12 +1,15 @@
 import { ASSET_MARKER_PATTERN, parseAssetMarkerBody, type ParsedAssetMarker } from '../../assetMarker'
 import { parseNotePlaceholderBody } from '../../notePlaceholder'
+import type { HyperCortexColorPreset } from '../../ui/colorPresetTypes'
 import { computeMindmapImageSize, inferMindmapAssetKind, type MindmapAssetEntry } from './mindmapNodeAssets'
+import { buildMindmapSurfacePalette, isPerceivedLightColor, type MindmapSurfacePalette } from './mindmapTheme'
 
 const TOKEN_PATTERN = /(\[\[[^\]\n]+?\]\]|\{\{asset:[^}\n]+?\}\})/g
 const HAS_TOKEN_PATTERN = /\[\[[^\]\n]+?\]\]|\{\{asset:[^}\n]+?\}\}/
 
 export type MindmapNodeContentOptions = {
   theme?: string
+  colorPreset?: HyperCortexColorPreset
   interactiveMode?: 'read' | 'edit'
   textColor?: string
   resolveAsset?: (ref: string, parsed: ParsedAssetMarker) => MindmapAssetEntry
@@ -17,12 +20,7 @@ export function nodeTextHasRef(text: string): boolean {
   return HAS_TOKEN_PATTERN.test(String(text || ''))
 }
 
-function isLightTextColor(color: string | undefined): boolean {
-  const normalized = String(color || '').trim().toLowerCase()
-  return normalized === '#fff' || normalized === '#ffffff' || normalized === 'white' || normalized === 'rgb(255, 255, 255)'
-}
-
-function createChipElement(text: string, dark: boolean, variant: 'normal' | 'error' = 'normal'): HTMLElement {
+function createChipElement(text: string, dark: boolean, palette: MindmapSurfacePalette, variant: 'normal' | 'error' = 'normal'): HTMLElement {
   const chip = document.createElement('span')
   chip.textContent = text
   chip.style.display = 'inline-flex'
@@ -36,8 +34,8 @@ function createChipElement(text: string, dark: boolean, variant: 'normal' | 'err
     chip.style.background = dark ? 'rgba(239,68,68,.2)' : 'rgba(239,68,68,.1)'
     chip.style.color = dark ? '#fca5a5' : '#b91c1c'
   } else {
-    chip.style.background = dark ? 'rgba(255,255,255,.1)' : 'rgba(15,23,42,.06)'
-    chip.style.color = dark ? '#e2e8f0' : '#334155'
+    chip.style.background = palette.chipBg
+    chip.style.color = palette.chipColor
   }
   return chip
 }
@@ -47,13 +45,14 @@ function createAssetElement(
   entry: MindmapAssetEntry,
   dark: boolean,
   isEditMode: boolean,
+  palette: MindmapSurfacePalette,
 ): HTMLElement {
   const label = parsed.nameIsDefault ? entry.displayName : parsed.displayName
   if (entry.status === 'loading') {
-    return createChipElement(`📎 ${label}（加载中…）`, dark)
+    return createChipElement(`📎 ${label}（加载中…）`, dark, palette)
   }
   if (entry.status === 'error') {
-    return createChipElement(`⚠️ ${label}（加载失败）`, dark, 'error')
+    return createChipElement(`⚠️ ${label}（加载失败）`, dark, palette, 'error')
   }
   if (entry.kind === 'image' && entry.blobUrl) {
     const wrap = document.createElement('div')
@@ -91,8 +90,8 @@ function createAssetElement(
       card.style.borderRadius = '8px'
       card.style.fontSize = '12px'
       card.style.fontWeight = '600'
-      card.style.background = dark ? 'rgba(99,102,241,.28)' : 'rgba(79,70,229,.1)'
-      card.style.color = dark ? '#c7d2fe' : '#3730a3'
+      card.style.background = palette.chipAccentBg
+      card.style.color = palette.chipAccentColor
 
       const nameSpan = document.createElement('span')
       nameSpan.textContent = `🎬 ${label}`
@@ -112,8 +111,8 @@ function createAssetElement(
       playBtn.style.borderRadius = '6px'
       playBtn.style.fontSize = '11px'
       playBtn.style.cursor = 'pointer'
-      playBtn.style.background = dark ? 'rgba(129,140,248,.35)' : 'rgba(79,70,229,.18)'
-      playBtn.style.color = dark ? '#e0e7ff' : '#312e81'
+      playBtn.style.background = palette.chipAccentStrongBg
+      playBtn.style.color = palette.chipAccentStrongColor
 
       card.append(nameSpan, playBtn)
       return card
@@ -133,8 +132,8 @@ function createAssetElement(
     btn.style.fontSize = '12px'
     btn.style.fontWeight = '600'
     btn.style.cursor = 'pointer'
-    btn.style.background = dark ? 'rgba(99,102,241,.28)' : 'rgba(79,70,229,.1)'
-    btn.style.color = dark ? '#c7d2fe' : '#3730a3'
+    btn.style.background = palette.chipAccentBg
+    btn.style.color = palette.chipAccentColor
     return btn
   }
   if (entry.kind === 'audio' && entry.blobUrl) {
@@ -146,7 +145,7 @@ function createAssetElement(
     const title = document.createElement('span')
     title.textContent = `🎵 ${label}`
     title.style.fontSize = '11px'
-    title.style.color = dark ? '#cbd5e1' : '#475569'
+    title.style.color = palette.nodeMutedColor
     const audio = document.createElement('audio')
     audio.setAttribute('data-mindmap-asset-audio', '1')
     audio.setAttribute('src', entry.blobUrl)
@@ -158,12 +157,12 @@ function createAssetElement(
     wrap.appendChild(audio)
     return wrap
   }
-  return createChipElement(`📄 ${label}`, dark)
+  return createChipElement(`📄 ${label}`, dark, palette)
 }
 
 /**
  * 为含笔记引用或附件占位符的节点构建自定义 HTML 内容（阅读态与编辑态非编辑中节点共用）：
- * - [[note_id=...]] 渲染为链接（优先自定义 title，其次实时标题，适配明暗主题与根节点配色）；
+ * - [[note_id=...]] 渲染为链接（优先自定义 title，其次实时标题，适配明暗主题、颜色预设与根节点配色）；
  * - {{asset:...}} 按附件类型渲染为图片（禁用原生拖拽避免干扰节点拖移）、视频卡片、音频控件或文档徽标；
  * 无特殊占位符时返回 null，交由导图库走内置文本渲染。
  */
@@ -176,14 +175,15 @@ export function buildMindmapNodeContent(
   if (!nodeTextHasRef(source)) return null
   const dark = options?.theme === 'dark'
   const isEditMode = options?.interactiveMode === 'edit'
-  const useLightPalette = dark || isLightTextColor(options?.textColor)
-  const linkColor = useLightPalette ? '#c7d2fe' : '#4f46e5'
+  const useLightPalette = dark || isPerceivedLightColor(options?.textColor)
+  const palette = buildMindmapSurfacePalette(useLightPalette ? 'dark' : 'default', options?.colorPreset)
+  const linkColor = useLightPalette ? palette.linkOnDarkColor : palette.linkColor
   const container = document.createElement('div')
   container.style.whiteSpace = 'pre-wrap'
   container.style.boxSizing = 'border-box'
   container.style.padding = '8px 12px'
   container.style.maxWidth = '380px'
-  container.style.color = options?.textColor || (dark ? '#e5e7eb' : '#1f2937')
+  container.style.color = options?.textColor || palette.nodeTextColor
   container.style.fontSize = '14px'
   container.style.lineHeight = '1.45'
 
@@ -219,7 +219,7 @@ export function buildMindmapNodeContent(
         const entry = options?.resolveAsset
           ? options.resolveAsset(parsed.ref, parsed)
           : { status: 'ready' as const, kind: inferMindmapAssetKind(parsed.ext), displayName: parsed.displayName }
-        container.appendChild(createAssetElement(parsed, entry, useLightPalette, isEditMode))
+        container.appendChild(createAssetElement(parsed, entry, useLightPalette, isEditMode, palette))
       } else {
         container.appendChild(document.createTextNode(token))
       }

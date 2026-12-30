@@ -5,6 +5,7 @@ import type { DataDirStatus, HyperCortexGateway, HyperCortexRepo, LegacyDataImpo
 import { sanitizeAppSettingsForSave } from '../appSettingsModel'
 import { normalizeRepoCacheLimit } from '../repoCacheLimit'
 import { colorPresetCssVars, createHyperCortexTheme, getColorPreset, normalizeColorPresetId } from './colorPresets'
+import { ColorPresetProvider } from './colorPresetContext'
 import { RepoCreateDialog, RepoSwitcher, pickNextRepoTitle } from './RepoSwitcher'
 import { StandaloneWindowControls, type WindowControlActions } from './StandaloneWindowControls'
 import { RepoWorkspace } from './RepoWorkspace'
@@ -337,6 +338,7 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
   const standaloneWindowControls = windowControls?.standalone ? <StandaloneWindowControls actions={windowControls.actions} /> : null
 
   return (
+    <ColorPresetProvider value={colorPreset}>
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <GlobalStyles
@@ -482,5 +484,6 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
         </DialogActions>
       </Dialog>
     </ThemeProvider>
+    </ColorPresetProvider>
   )
 }
