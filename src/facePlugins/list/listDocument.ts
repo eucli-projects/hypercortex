@@ -1,7 +1,8 @@
 /**
  * 列表面（list）纯数据模型与两级嵌套不可变操作集合：
  * 与后端 backend-go/faceplugins/list/document.go 共享 v1 JSON 契约，
- * 严格约束最多两级嵌套（一级条目 + 二级子项）。
+ * 严格约束最多两级嵌套（一级条目 + 二级子项）；
+ * 展开/折叠等界面浏览态仅存在于内存，不写入持久化文档，并兼容忽略旧数据中遗留的 expanded/collapsed 字段。
  */
 
 export type ListTone = 'none' | 'clay' | 'sage' | 'butter'
@@ -23,14 +24,12 @@ export type ListChildItem = {
   id: string
   text: string
   tone: ListTone
-  collapsed: boolean
 }
 
 export type ListItem = {
   id: string
   text: string
   tone: ListTone
-  expanded: boolean
   children: ListChildItem[]
 }
 
@@ -58,7 +57,6 @@ function makeEmptyChild(overrides?: Partial<ListChildItem>): ListChildItem {
     id: generateItemId('lc'),
     text: '',
     tone: 'none',
-    collapsed: false,
     ...overrides,
   }
 }
@@ -68,7 +66,6 @@ function makeEmptyItem(overrides?: Partial<ListItem>): ListItem {
     id: generateItemId('li'),
     text: '',
     tone: 'none',
-    expanded: false,
     children: [],
     ...overrides,
   }
@@ -83,7 +80,6 @@ export function createInitialListDocument(): ListDocumentV1 {
         id: 'li_1',
         text: '',
         tone: 'none',
-        expanded: false,
         children: [],
       },
     ],
@@ -96,7 +92,6 @@ function normalizeChildItem(raw: unknown, fallbackIndex: number): ListChildItem 
       id: `lc_${fallbackIndex + 1}`,
       text: '',
       tone: 'none',
-      collapsed: false,
     }
   }
   const rec = raw as Record<string, unknown>
@@ -105,7 +100,6 @@ function normalizeChildItem(raw: unknown, fallbackIndex: number): ListChildItem 
     id,
     text: typeof rec.text === 'string' ? rec.text : '',
     tone: normalizeTone(rec.tone),
-    collapsed: Boolean(rec.collapsed),
   }
 }
 
@@ -115,7 +109,6 @@ function normalizeListItem(raw: unknown, fallbackIndex: number): ListItem {
       id: `li_${fallbackIndex + 1}`,
       text: '',
       tone: 'none',
-      expanded: false,
       children: [],
     }
   }
@@ -136,7 +129,6 @@ function normalizeListItem(raw: unknown, fallbackIndex: number): ListItem {
     id,
     text: typeof rec.text === 'string' ? rec.text : '',
     tone: normalizeTone(rec.tone),
-    expanded: Boolean(rec.expanded),
     children,
   }
 }
@@ -171,7 +163,7 @@ export function parseListDocument(content: string): ListDocumentV1 {
   return tryParseListDocument(content) ?? createInitialListDocument()
 }
 
-/** 将列表文档序列化为稳定紧凑 JSON 字符串。 */
+/** 将列表文档序列化为稳定紧凑 JSON 字符串（不含任何展开/折叠运行态字段）。 */
 export function serializeListDocument(doc: ListDocumentV1): string {
   const payload: ListDocumentV1 = {
     version: 1,
@@ -179,12 +171,10 @@ export function serializeListDocument(doc: ListDocumentV1): string {
       id: item.id,
       text: item.text,
       tone: normalizeTone(item.tone),
-      expanded: Boolean(item.expanded),
       children: item.children.map(child => ({
         id: child.id,
         text: child.text,
         tone: normalizeTone(child.tone),
-        collapsed: Boolean(child.collapsed),
       })),
     })),
   }
@@ -197,18 +187,16 @@ function canonicalizeForEquality(doc: ListDocumentV1): string {
     items: doc.items.map(item => ({
       text: item.text,
       tone: normalizeTone(item.tone),
-      expanded: Boolean(item.expanded),
       children: item.children.map(child => ({
         text: child.text,
         tone: normalizeTone(child.tone),
-        collapsed: Boolean(child.collapsed),
       })),
     })),
   })
 }
 
 /**
- * 业务语义判等：忽略 JSON 缩进空白、键顺序与运行态自动生成 id 差异，
+ * 业务语义判等：忽略 JSON 缩进空白、键顺序、运行态 id 以及旧版遗留展开/折叠字段差异，
  * 用于驱动面脏状态判断，避免无实质改动误亮未保存圆点。
  */
 export function areListContentsEquivalent(left: string, right: string): boolean {
@@ -309,29 +297,6 @@ export function updateListItemText(doc: ListDocumentV1, rowId: string, text: str
   return changed ? { version: 1, items: nextItems } : doc
 }
 
-export function toggleListItemExpand(
-  doc: ListDocumentV1,
-  rowId: string,
-  opts?: { autoCreateFirstChild?: boolean },
-): { doc: ListDocumentV1; createdChildId: string | null } {
-  let createdChildId: string | null = null
-  let changed = false
-  const nextItems = doc.items.map(item => {
-    if (item.id !== rowId) return item
-    changed = true
-    if (item.expanded) {
-      return { ...item, expanded: false }
-    }
-    if (opts?.autoCreateFirstChild && item.children.length === 0) {
-      const firstChild = makeEmptyChild()
-      createdChildId = firstChild.id
-      return { ...item, expanded: true, children: [firstChild] }
-    }
-    return { ...item, expanded: true }
-  })
-  return { doc: changed ? { version: 1, items: nextItems } : doc, createdChildId }
-}
-
 /* ==================== 二级子项不可变操作 ==================== */
 
 function mapParentItem(doc: ListDocumentV1, parentId: string, updater: (item: ListItem) => ListItem): ListDocumentV1 {
@@ -355,7 +320,7 @@ export function insertListChild(
     const clamped = Math.max(0, Math.min(item.children.length, index))
     const nextChildren = item.children.slice()
     nextChildren.splice(clamped, 0, created)
-    return { ...item, expanded: true, children: nextChildren }
+    return { ...item, children: nextChildren }
   })
   return { doc: nextDoc, createdId: nextDoc === doc ? '' : created.id }
 }
@@ -366,7 +331,6 @@ export function deleteListChild(doc: ListDocumentV1, parentId: string, childId: 
     if (nextChildren.length === item.children.length) return item
     return {
       ...item,
-      expanded: nextChildren.length === 0 ? false : item.expanded,
       children: nextChildren,
     }
   })
@@ -435,18 +399,6 @@ export function setListChildTone(
       if (child.id !== childId || child.tone === normalized) return child
       changed = true
       return { ...child, tone: normalized }
-    })
-    return changed ? { ...item, children: nextChildren } : item
-  })
-}
-
-export function toggleListChildFold(doc: ListDocumentV1, parentId: string, childId: string): ListDocumentV1 {
-  return mapParentItem(doc, parentId, item => {
-    let changed = false
-    const nextChildren = item.children.map(child => {
-      if (child.id !== childId) return child
-      changed = true
-      return { ...child, collapsed: !child.collapsed }
     })
     return changed ? { ...item, children: nextChildren } : item
   })

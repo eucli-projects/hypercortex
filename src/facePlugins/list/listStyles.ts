@@ -5,8 +5,14 @@
  */
 export const LIST_FACE_SCOPED_CSS = `
 .hc-list-root {
-  --hc-list-surface-pure: #ffffff;
+  --hc-list-app-bg: var(--hc-app-bg, #f5f4ed);
+  --hc-list-surface: var(--hc-surface, #faf9f5);
   --hc-list-surface-soft: var(--hc-surface-soft, #e8e6dc);
+  --hc-list-surface-muted: var(--hc-surface-muted, #d1cfc5);
+  --hc-list-l1-hover: color-mix(in srgb, var(--hc-list-surface-soft) 84%, var(--hc-list-surface-muted) 16%);
+  --hc-list-l2-bg: rgba(20, 20, 19, 0.055);
+  --hc-list-l2-hover: rgba(20, 20, 19, 0.085);
+  --hc-list-l2-focus: color-mix(in srgb, var(--hc-list-app-bg) 52%, var(--hc-list-surface-soft) 48%);
   --hc-list-text: var(--hc-text, #141413);
   --hc-list-text-muted: var(--hc-text-muted, #5e5d59);
   --hc-list-text-subtle: var(--hc-text-subtle, #87867f);
@@ -23,6 +29,12 @@ export const LIST_FACE_SCOPED_CSS = `
   padding-bottom: 56px;
   box-sizing: border-box;
   outline: none;
+}
+
+.hc-list-root.is-pointer-dragging,
+.hc-list-root.is-pointer-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
 }
 
 .hc-list-root button,
@@ -69,7 +81,7 @@ export const LIST_FACE_SCOPED_CSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--hc-list-surface-pure);
+  background: var(--hc-list-surface);
   color: var(--hc-list-text-muted);
   box-shadow: 0 8px 22px var(--hc-list-shadow);
   transition: background 120ms ease, color 120ms ease, box-shadow 140ms ease, transform 120ms ease;
@@ -78,7 +90,7 @@ export const LIST_FACE_SCOPED_CSS = `
 }
 
 .hc-list-circle-btn:hover {
-  background: var(--hc-list-surface-pure);
+  background: var(--hc-list-surface-soft);
   color: var(--hc-list-text);
   box-shadow: 0 12px 28px var(--hc-list-shadow-strong);
   transform: translateY(-1px);
@@ -269,18 +281,23 @@ export const LIST_FACE_SCOPED_CSS = `
   padding: 0;
 }
 
-.hc-list-action-btn:hover {
+.hc-list-action-btn:hover:not(:disabled) {
   background: rgba(20, 20, 19, 0.07);
   color: var(--hc-list-text);
 }
 
-.hc-list-action-btn.is-add:hover {
+.hc-list-action-btn.is-add:hover:not(:disabled) {
   background: var(--hc-list-primary-soft);
   color: var(--hc-list-primary);
 }
 
-.hc-list-action-btn:active {
+.hc-list-action-btn:active:not(:disabled) {
   transform: scale(0.92);
+}
+
+.hc-list-action-btn:disabled {
+  opacity: 0.34;
+  cursor: default;
 }
 
 .hc-list-action-btn svg {
@@ -327,9 +344,9 @@ export const LIST_FACE_SCOPED_CSS = `
   transition: background 180ms ease, box-shadow 180ms ease, opacity 140ms ease, transform 160ms ease;
 }
 
-.hc-list-row.is-editing-drag { cursor: grab; }
+.hc-list-row.is-editing-drag { cursor: grab; touch-action: pan-y; }
 .hc-list-row.is-editing-drag:active { cursor: grabbing; }
-.hc-list-row:hover { background: #eceae1; }
+.hc-list-row:hover { background: var(--hc-list-l1-hover); }
 .hc-list-row:has(> .hc-list-row-head textarea:focus) {
   box-shadow: 0 12px 28px var(--hc-list-shadow);
 }
@@ -370,15 +387,28 @@ export const LIST_FACE_SCOPED_CSS = `
 }
 
 .hc-list-row-index {
-  width: 26px;
-  padding-top: 3px;
+  min-width: 28px;
+  padding: 3px 4px;
+  margin: -1px 0 -1px -4px;
+  border-radius: 8px;
+  text-align: center;
   font-size: 12.5px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: var(--hc-list-text-subtle);
   user-select: none;
   flex: 0 0 auto;
-  transition: color 150ms ease;
+  transition: color 150ms ease, background 140ms ease;
+}
+
+.hc-list-row.is-editing-drag > .hc-list-row-head > .hc-list-row-index {
+  cursor: grab;
+  touch-action: none;
+}
+
+.hc-list-row.is-editing-drag > .hc-list-row-head > .hc-list-row-index:hover {
+  background: rgba(20, 20, 19, 0.065);
+  color: var(--hc-list-text);
 }
 
 .hc-list-row-body {
@@ -416,23 +446,23 @@ export const LIST_FACE_SCOPED_CSS = `
   padding: 2px 12px 12px 44px;
 }
 
-/* ==================== 二级子项条带（严格两级 + 原地多行收放） ==================== */
+/* ==================== 二级子项条带（方案 A 暖石内嵌下沉 + 原地多行收放） ==================== */
 .hc-list-sub-row {
   display: flex;
   align-items: flex-start;
   gap: 10px;
   padding: 9px 10px 9px 14px;
   border-radius: 13px;
-  background: rgba(255, 255, 255, 0.68);
+  background: var(--hc-list-l2-bg);
   transition: background 150ms ease, box-shadow 150ms ease, opacity 130ms ease, transform 130ms ease;
 }
 
-.hc-list-sub-row.is-editing-drag { cursor: grab; }
+.hc-list-sub-row.is-editing-drag { cursor: grab; touch-action: pan-y; }
 .hc-list-sub-row.is-editing-drag:active { cursor: grabbing; }
-.hc-list-sub-row:hover { background: rgba(255, 255, 255, 0.84); }
+.hc-list-sub-row:hover { background: var(--hc-list-l2-hover); }
 .hc-list-sub-row:has(textarea:focus) {
-  background: var(--hc-list-surface-pure);
-  box-shadow: 0 8px 20px var(--hc-list-shadow);
+  background: var(--hc-list-l2-focus);
+  box-shadow: 0 6px 18px var(--hc-list-shadow);
 }
 
 .hc-list-sub-row[data-tone="clay"] { background: rgba(234, 211, 200, 0.62); }
@@ -455,14 +485,28 @@ export const LIST_FACE_SCOPED_CSS = `
 .hc-list-sub-row.is-drag-over-bottom { box-shadow: 0 2.5px 0 0 var(--hc-list-primary), 0 8px 20px var(--hc-list-shadow); }
 
 .hc-list-sub-index {
-  width: 20px;
-  padding-top: 3px;
+  min-width: 22px;
+  padding: 3px 3px;
+  margin: -1px 0 -1px -3px;
+  border-radius: 7px;
+  text-align: center;
   font-size: 11.5px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   color: var(--hc-list-text-subtle);
   user-select: none;
   flex: 0 0 auto;
+  transition: color 140ms ease, background 140ms ease;
+}
+
+.hc-list-sub-row.is-editing-drag > .hc-list-sub-index {
+  cursor: grab;
+  touch-action: none;
+}
+
+.hc-list-sub-row.is-editing-drag > .hc-list-sub-index:hover {
+  background: rgba(20, 20, 19, 0.065);
+  color: var(--hc-list-text);
 }
 
 .hc-list-sub-body {

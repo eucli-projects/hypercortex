@@ -12,10 +12,13 @@ func TestListPluginDeclarationAndEmptyContent(t *testing.T) {
 		t.Fatalf("unexpected declaration: %+v", plugin)
 	}
 	if !plugin.Capabilities.Editable || !plugin.Capabilities.Searchable || !plugin.Capabilities.Previewable || !plugin.Capabilities.Creatable || !plugin.Capabilities.Deletable {
-		t.Fatalf("unexpected capabilities: %+v", plugin.Capabilities)
+		t.Fatalf("unexpected capabilities: %+v", plugin)
 	}
 
 	empty := plugin.EmptyContent("n1", "笔记")
+	if strings.Contains(empty, `"expanded"`) || strings.Contains(empty, `"collapsed"`) {
+		t.Fatalf("empty content must not persist transient expand/collapse fields: %s", empty)
+	}
 	var doc document
 	if err := json.Unmarshal([]byte(empty), &doc); err != nil {
 		t.Fatalf("empty content invalid json: %v (%s)", err, empty)
@@ -51,15 +54,18 @@ func TestListPluginSettingsNormalization(t *testing.T) {
 
 func TestListPluginSearchTextAndRefs(t *testing.T) {
 	plugin := Plugin()
-	content := `{"version":1,"items":[{"id":"i1","text":"主条 [[note_id=n2]]","tone":"clay","expanded":true,"children":[{"id":"c1","text":"子条 [[note_id=n3|face=mindmap]]","tone":"sage","collapsed":false}]}]}`
+	cleanContent := `{"version":1,"items":[{"id":"i1","text":"主条 [[note_id=n2]]","tone":"clay","children":[{"id":"c1","text":"子条 [[note_id=n3|face=mindmap]]","tone":"sage"}]}]}`
+	legacyContent := `{"version":1,"items":[{"id":"i1","text":"主条 [[note_id=n2]]","tone":"clay","expanded":true,"children":[{"id":"c1","text":"子条 [[note_id=n3|face=mindmap]]","tone":"sage","collapsed":false}]}]}`
 
-	search := plugin.SearchText(content)
-	if !strings.Contains(search, "主条") || !strings.Contains(search, "子条") {
-		t.Fatalf("search text missing items: %q", search)
-	}
+	for name, content := range map[string]string{"clean": cleanContent, "legacy": legacyContent} {
+		search := plugin.SearchText(content)
+		if !strings.Contains(search, "主条") || !strings.Contains(search, "子条") {
+			t.Fatalf("[%s] search text missing items: %q", name, search)
+		}
 
-	refs := plugin.ExtractRefs(content)
-	if len(refs) != 2 || refs[0].NoteID != "n2" || refs[1].NoteID != "n3" || refs[1].FaceID != "mindmap" {
-		t.Fatalf("refs = %#v", refs)
+		refs := plugin.ExtractRefs(content)
+		if len(refs) != 2 || refs[0].NoteID != "n2" || refs[1].NoteID != "n3" || refs[1].FaceID != "mindmap" {
+			t.Fatalf("[%s] refs = %#v", name, refs)
+		}
 	}
 }
