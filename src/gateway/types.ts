@@ -112,6 +112,8 @@ export type AccessService = {
 
 export type ClipboardGateway = {
   writeText: (text: string) => Promise<void>
+  /** 仅在具备无弹窗原生读取能力（桌面宿主）时提供，绝不触发浏览器剪贴板权限确认窗。 */
+  readText?: () => Promise<string>
 }
 
 // 创建空笔记的提交形态：后端按 faceKinds 补齐协议默认面并写入空白内容。

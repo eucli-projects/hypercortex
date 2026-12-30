@@ -50,6 +50,7 @@ export function MindmapEditView({ content, visible, onChange, viewState, onViewS
         viewport={viewport}
         onViewportChange={onViewportChange}
         assets={context.gateway.assets}
+        clipboard={context.gateway.clipboard}
         scope={context.scope}
         onContentChange={onChange}
         onOpenRef={openRef}

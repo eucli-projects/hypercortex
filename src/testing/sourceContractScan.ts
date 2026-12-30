@@ -32,6 +32,8 @@ export type SourceContractScanResult = {
   timerCallCount: number
   /** 出现 @tauri-apps/* 静态或动态导入的文件（仓库相对、POSIX 分隔）。 */
   tauriImportFiles: string[]
+  /** 直接调用 navigator.clipboard.read / readText 的生产源码文件（桌面端 WebView2 会弹权限确认窗）。 */
+  clipboardReadCallFiles: string[]
 }
 
 function isProductionSourceFile(filePath: string): boolean {
@@ -77,6 +79,33 @@ function tauriSpecifierOf(node: ts.Node): string | null {
   return null
 }
 
+const CLIPBOARD_READ_METHODS = new Set(['read', 'readText'])
+
+function unwrapExpression(expr: ts.Expression): ts.Expression {
+  let cur = expr
+  while (
+    ts.isParenthesizedExpression(cur)
+    || ts.isAsExpression(cur)
+    || ts.isTypeAssertionExpression(cur)
+    || ts.isNonNullExpression(cur)
+  ) {
+    cur = cur.expression
+  }
+  return cur
+}
+
+function isNavigatorClipboardReadCall(expression: ts.Expression): boolean {
+  const target = unwrapExpression(expression)
+  if (!ts.isPropertyAccessExpression(target)) return false
+  if (!CLIPBOARD_READ_METHODS.has(target.name.text)) return false
+  const clipboardObj = unwrapExpression(target.expression)
+  if (!ts.isPropertyAccessExpression(clipboardObj) || clipboardObj.name.text !== 'clipboard') return false
+  const navObj = unwrapExpression(clipboardObj.expression)
+  if (ts.isIdentifier(navObj) && navObj.text === 'navigator') return true
+  if (ts.isPropertyAccessExpression(navObj) && navObj.name.text === 'navigator') return true
+  return false
+}
+
 function scriptKindOf(filePath: string): ts.ScriptKind {
   return filePath.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
 }
@@ -102,6 +131,7 @@ export function scanSourceContracts(repoRoot: string): SourceContractScanResult 
   let useEffectCallCount = 0
   let timerCallCount = 0
   const tauriImportFiles = new Set<string>()
+  const clipboardReadCallFiles = new Set<string>()
 
   for (const relativePath of sourceFiles) {
     const absolutePath = path.join(repoRoot, relativePath)
@@ -118,6 +148,7 @@ export function scanSourceContracts(repoRoot: string): SourceContractScanResult 
         const name = calleeName(node.expression)
         if (name === 'useEffect') useEffectCallCount += 1
         if (name !== null && NATIVE_TIMER_NAMES.has(name)) timerCallCount += 1
+        if (isNavigatorClipboardReadCall(node.expression)) clipboardReadCallFiles.add(relativePath)
       }
       const tauriSpecifier = tauriSpecifierOf(node)
       if (tauriSpecifier !== null && tauriSpecifier.startsWith(TAURI_MODULE_PREFIX)) {
@@ -133,5 +164,6 @@ export function scanSourceContracts(repoRoot: string): SourceContractScanResult 
     useEffectCallCount,
     timerCallCount,
     tauriImportFiles: [...tauriImportFiles].sort((a, b) => a.localeCompare(b)),
+    clipboardReadCallFiles: [...clipboardReadCallFiles].sort((a, b) => a.localeCompare(b)),
   }
 }

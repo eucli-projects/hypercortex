@@ -35,4 +35,8 @@ describe('源码治理棘轮', () => {
     )
     expect(uncontrolledFiles).toEqual([])
   })
+
+  it('生产源码禁止直接调用 navigator.clipboard.read / readText，避免触发桌面端 WebView2 权限弹窗', () => {
+    expect(scan.clipboardReadCallFiles).toEqual([])
+  })
 })

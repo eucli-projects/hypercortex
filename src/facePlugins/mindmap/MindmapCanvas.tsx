@@ -1,20 +1,18 @@
 import * as React from 'react'
 
-import { buildAssetMarkerBlock } from '../../assetMarker'
 import type { VaultScope } from '../../core'
-import type { AssetsService } from '../../gateway/types'
+import type { AssetsService, ClipboardGateway } from '../../gateway/types'
 import type { HyperCortexNoteResourceRef } from '../../noteSchema'
-import { filesFromClipboardData } from '../../services/pastedAssetUpload'
 import { ContextMenu } from '../../ui/ContextMenu'
 import { useImageViewerController } from '../../ui/preview/useImageViewerController'
 import { areMindmapDataEquivalent, parseMindmapForRender, serializeMindmap, type MindmapNode } from './mindmapContent'
+import { attachMindmapClipboard, type MindmapClipboardController } from './mindmapClipboard'
 import { attachMindmapDragAndSelectPolicy } from './mindmapCanvasDrag'
 import { buildMindmapNodeContextMenuItems, isShortRightClick, type Point2D } from './mindmapContextMenu'
 import { MindMap } from './mindmapEngine'
 import { MindmapMediaDialogs, type MindmapVideoPreview } from './MindmapMediaDialogs'
 import { createMindmapAssetResolver, type MindmapAssetResolver } from './mindmapNodeAssets'
 import { buildMindmapNodeContent } from './mindmapNodeRefs'
-import { appendAssetMarkersToNodeText } from './mindmapPasteUpload'
 import {
   bindMindmapNodeInteractions,
   cancelPendingMindmapTimers,
@@ -50,6 +48,7 @@ export type MindmapCanvasProps = {
   viewport?: MindmapViewportSnapshot | null
   onViewportChange?: (snapshot: MindmapViewportSnapshot) => void
   assets?: AssetsService
+  clipboard?: ClipboardGateway
   scope?: VaultScope
   onContentChange?: (next: string) => void
   onOpenRef?: (noteId: string, faceId?: string) => void
@@ -89,6 +88,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
   const assetResolverRef = React.useRef<MindmapAssetResolver | null>(null)
   const richNodesRef = React.useRef<MindmapRichNodeController | null>(null)
   const smoothZoomRef = React.useRef<MindmapSmoothZoomController | null>(null)
+  const clipboardControllerRef = React.useRef<MindmapClipboardController | null>(null)
   const instanceIdRef = React.useRef(0)
   if (instanceIdRef.current === 0) instanceIdRef.current = nextCanvasInstanceId++
   const lastCommittedViewportRef = React.useRef<MindmapViewportSnapshot | null>(props.viewport ?? null)
@@ -204,41 +204,6 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       current.execCommand(command)
     }
 
-    const handleAssetPaste = (event: ClipboardEvent) => {
-      const current = mindRef.current
-      const upload = propsRef.current.onUploadFiles
-      if (!current || !upload || propsRef.current.readonly || propsRef.current.visible === false || nodeMenuOpenRef.current) {
-        return
-      }
-      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) {
-        const overlays = Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"]'))
-        if (overlays.some(ov => !ov.closest('[aria-hidden="true"], [hidden], .MuiModal-hidden'))) return
-      }
-      const files = filesFromClipboardData(event.clipboardData)
-      if (!files.length) return
-      event.preventDefault()
-      event.stopPropagation()
-
-      const activeList = current.renderer?.activeNodeList
-      const activeNode = Array.isArray(activeList) && activeList.length > 0 ? activeList[0] : null
-      const uid = lastActiveUidRef.current
-      const target = activeNode || (uid ? current.renderer?.findNodeByUid?.(uid) : null) || current.renderer?.root || null
-      if (!target) return
-
-      void upload(files)
-        .then(uploaded => {
-          if (!uploaded?.length || mindRef.current !== current) return
-          propsRef.current.onResourcesAdded?.(uploaded)
-          const markerBlock = buildAssetMarkerBlock(uploaded)
-          if (!markerBlock) return
-          const existingText = String(target.getData('text') ?? '')
-          current.execCommand('SET_NODE_TEXT', target, appendAssetMarkersToNodeText(existingText, markerBlock))
-        })
-        .catch(err => {
-          void propsRef.current.onToast?.(`粘贴附件上传失败：${String(err?.message || err || '未知错误')}`)
-        })
-    }
-
     const init = () => {
       if (mind || el.clientWidth <= 0 || el.clientHeight <= 0) return
       const initial = propsRef.current
@@ -269,6 +234,9 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           // 阅读态与编辑态统一由左键拖动画布（编辑态左键拖非根节点仍走节点拖拽），
           // 同时经 attachMindmapDragAndSelectPolicy 保留右键拖动画布并把框选严格收敛到 Ctrl+左键。
           useLeftKeySelectionRightKeyDrag: false,
+          // 禁用导图库自带的 navigator.clipboard.read 读取，彻底避免桌面端 WebView2 权限弹窗；
+          // 复制、剪切、粘贴统一由 attachMindmapClipboard 通过标准 paste 事件与原生剪贴板承接。
+          disabledClipboard: true,
           // 键盘快捷键作用域统一交由 customCheckEnableShortcut 守卫（编辑态可见且无遮罩时放行），
           // 不因鼠标移出画布而让方向键失效，同时规避隐藏页签与阅读态误接管。
           enableShortcutOnlyWhenMouseInSvg: false,
@@ -329,6 +297,21 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
 
       if (!readonly) {
         stripOverriddenMindmapShortcuts(mind)
+        clipboardControllerRef.current = attachMindmapClipboard(mind, {
+          isActive: () => !propsRef.current.readonly && propsRef.current.visible !== false && !nodeMenuOpenRef.current,
+          clipboard: propsRef.current.clipboard,
+          onUploadFiles: propsRef.current.onUploadFiles,
+          onResourcesAdded: propsRef.current.onResourcesAdded,
+          onToast: propsRef.current.onToast,
+          resolvePasteTarget: () => {
+            const current = mindRef.current
+            if (!current) return null
+            const activeList = current.renderer?.activeNodeList
+            const activeNode = Array.isArray(activeList) && activeList.length > 0 ? activeList[0] : null
+            const uid = lastActiveUidRef.current
+            return activeNode || (uid ? current.renderer?.findNodeByUid?.(uid) : null) || current.renderer?.root || null
+          },
+        })
         mind.command?.originAddHistory?.()
       }
 
@@ -407,7 +390,6 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         el.addEventListener('dblclick', handleBlankDblclick)
         el.addEventListener('mousedown', handleRightMousedown, true)
         window.addEventListener('keydown', handleDeclaredShortcut, true)
-        window.addEventListener('paste', handleAssetPaste, true)
       }
 
       if (initialViewport) {
@@ -461,10 +443,11 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       disposeInteractions()
       assetResolver.dispose()
       assetResolverRef.current = null
+      clipboardControllerRef.current?.detach()
+      clipboardControllerRef.current = null
       el.removeEventListener('dblclick', handleBlankDblclick)
       el.removeEventListener('mousedown', handleRightMousedown, true)
       window.removeEventListener('keydown', handleDeclaredShortcut, true)
-      window.removeEventListener('paste', handleAssetPaste, true)
       cancelPendingMindmapTimers(mind)
       mind?.destroy?.()
       mindRef.current = null
@@ -626,15 +609,15 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       },
       onCopy: () => {
         if (!target || propsRef.current.readonly) return
-        mindRef.current?.renderer.copy?.()
+        clipboardControllerRef.current?.copy()
       },
       onCut: () => {
         if (!target || target.isRoot || propsRef.current.readonly) return
-        mindRef.current?.renderer.cut?.()
+        clipboardControllerRef.current?.cut()
       },
       onPaste: () => {
         if (!target || propsRef.current.readonly) return
-        mindRef.current?.renderer.paste?.()
+        void clipboardControllerRef.current?.pasteFromMenu(target)
       },
       onAddGeneralization: () => {
         if (!target || target.isRoot || propsRef.current.readonly) return
