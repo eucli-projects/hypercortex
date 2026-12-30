@@ -231,8 +231,11 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           data: parseMindmapForRender(initial.content),
           viewData: initialViewData,
           readonly,
-          // 只读浏览态支持选中高亮，但不展示编辑专用的快捷新增子节点「+」按钮。
-          isShowCreateChildBtnIcon: !readonly,
+          // 必须保持 isShowCreateChildBtnIcon 为默认 true：simple-mind-map 仅在首个节点构造时
+          // 往全局 MindMapNode.prototype 混入 removeQuickCreateChildBtn 等方法；若首个只读实例传入 false，
+          // 随后切到编辑态刷新数据会抛出 this.removeQuickCreateChildBtn is not a function。
+          // 只读态改由容器级样式隐藏加号按钮 + customQuickCreateChildBtnClick 空实现双重兜底。
+          customQuickCreateChildBtnClick: readonly ? () => {} : null,
           // 关闭构造期延迟入栈，改为绑定 data_change 前同步写入初始历史，
           // 既保证首次编辑即可撤销，又彻底避免初始化 100ms 后误发 data_change。
           addHistoryOnInit: false,
@@ -287,6 +290,12 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         return
       }
       mindRef.current = mind
+      if (readonly) {
+        mind.appendCss?.(
+          'hc-mindmap-readonly-ui',
+          '[data-mindmap-canvas-shell="1"][data-readonly="1"] .smm-quick-create-child-btn { display: none; pointer-events: none; }',
+        )
+      }
       hadInitialViewport = Boolean(initialViewport)
       lastAppliedViewportRef.current = initialViewport
       lastCommittedViewportRef.current = initialViewport
@@ -698,6 +707,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
   return (
     <div
       data-mindmap-canvas-shell="1"
+      data-readonly={props.readonly ? '1' : '0'}
       data-color-preset={surfacePalette.presetId}
       style={{ position: 'relative', width: '100%', height: '100%', minHeight: CANVAS_MIN_HEIGHT, backgroundColor: surfacePalette.canvasBg }}
     >

@@ -77,6 +77,7 @@ const mocks = vi.hoisted(() => {
     setThemeConfig = vi.fn()
     render = vi.fn()
     reRender = vi.fn()
+    appendCss = vi.fn()
     execCommand = vi.fn()
     export = vi.fn(async () => '')
     associativeLine = {
@@ -380,12 +381,18 @@ describe('MindmapCanvas 引擎装配与交互配置', () => {
     expect(instance.event.emit).toHaveBeenCalledWith('drag', rightMoveEvent, rightState)
   })
 
-  it('阅读态启用左键拖动画布，同时保留右键拖动画布能力，并隐藏快捷新增子节点加号图标', () => {
+  it('阅读态启用左键拖动画布，同时保留右键拖动画布能力，并通过只读样式与空回调屏蔽快捷加号（不污染全局原型）', () => {
     mockSize(800, 600)
-    renderCanvas(true)
+    const rootEl = renderCanvas(true)
     const instance = mocks.instances[0]
     expect(instance.options.useLeftKeySelectionRightKeyDrag).toBe(false)
-    expect(instance.options.isShowCreateChildBtnIcon).toBe(false)
+    expect(instance.options.isShowCreateChildBtnIcon).toBeUndefined()
+    expect(typeof instance.options.customQuickCreateChildBtnClick).toBe('function')
+    expect(rootEl.querySelector('[data-mindmap-canvas-shell="1"]')?.getAttribute('data-readonly')).toBe('1')
+    expect(instance.appendCss).toHaveBeenCalledWith(
+      'hc-mindmap-readonly-ui',
+      expect.stringContaining('.smm-quick-create-child-btn'),
+    )
 
     // 右键拖动桥接：单按右键移动时转发 drag 事件，保持右键也能拖动画布
     const rightMoveEvent = { preventDefault: vi.fn() }

@@ -68,6 +68,7 @@ declare module 'simple-mind-map' {
     setMode(mode: string): void
     render(callback?: (() => void) | null, source?: string): void
     reRender?(callback?: (() => void) | null, source?: string): void
+    appendCss?(key: string, cssText: string): void
     resize(): void
     destroy(): void
     export?(type: string, isDownload?: boolean, name?: string, ...args: unknown[]): Promise<unknown>
