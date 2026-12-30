@@ -53,6 +53,26 @@ const DECLARATIONS: FaceDeclaration[] = [
     capabilities: { editable: true, searchable: true, previewable: true, creatable: true, deletable: true },
     settings: [],
   },
+  {
+    protocolVersion: 1,
+    kind: 'list',
+    label: '列表',
+    defaultFaceId: 'list',
+    defaultFileName: 'list.json',
+    capabilities: { editable: true, searchable: true, previewable: true, creatable: true, deletable: true },
+    settings: [
+      {
+        key: 'maxVisibleLines',
+        kind: 'number',
+        label: '条目内滚动行数上限',
+        format: 'lines',
+        default: 20,
+        min: 3,
+        max: 100,
+        step: 1,
+      },
+    ],
+  },
 ]
 
 function makeManifest(): HyperCortexNoteManifestV1 {
@@ -247,7 +267,10 @@ describe('NoteDetailSession 扩大面插件接管范围与全局顶部栏跨面�
     expect(container.querySelector('[data-mindmap-toolbar="1"]')).not.toBeNull()
     expect(container.textContent).toContain('全幅协议笔记')
 
-    // 在思维导图内部顶栏点「更多操作」可正常唤出宿主文件菜单
+    // 文本面工具栏直接提供「收藏到收藏夹」星标按钮
+    expect(container.querySelector('button[aria-label="收藏到收藏夹"]')).not.toBeNull()
+
+    // 在思维导图内部顶栏提供「收藏到收藏夹」星标按钮，点「更多操作」唤出宿主文件菜单且不再重复「收藏到…」
     const moreBtn = container.querySelector<HTMLButtonElement>('button[aria-label="更多操作"]')
     expect(moreBtn).not.toBeNull()
     await act(async () => {
@@ -255,6 +278,7 @@ describe('NoteDetailSession 扩大面插件接管范围与全局顶部栏跨面�
     })
     expect(document.body.textContent).toContain('打开当前笔记文件夹')
     expect(document.body.textContent).toContain('删除当前整个笔记…')
+    expect(document.body.textContent).not.toContain('收藏到…')
 
     // 在全局顶部栏点「新增面」可一步新增 HTML 面
     const addBtn = faceBarSlot.querySelector<HTMLButtonElement>('button[aria-label="新增面"]')

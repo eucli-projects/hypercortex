@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// 声明单源：listFacePlugins 返回全部已注册面插件的声明，网页面设置文案逐字固化。
-func TestListFacePluginsDeclaresMarkdownHtmlAndMindmap(t *testing.T) {
+// 声明单源：listFacePlugins 返回全部已注册面插件的声明，设置文案逐字固化。
+func TestListFacePluginsDeclaresMarkdownHtmlMindmapAndList(t *testing.T) {
 	svc := newTestService(t)
 
 	result, err := svc.dispatch("hypercortex.notes.listFacePlugins", nil)
@@ -21,7 +21,7 @@ func TestListFacePluginsDeclaresMarkdownHtmlAndMindmap(t *testing.T) {
 	if err := json.Unmarshal(raw, &declarations); err != nil {
 		t.Fatalf("unmarshal declarations failed: %v", err)
 	}
-	if len(declarations) != 3 {
+	if len(declarations) != 4 {
 		t.Fatalf("declarations = %s", raw)
 	}
 	byKind := map[string]map[string]any{}
@@ -95,6 +95,29 @@ func TestListFacePluginsDeclaresMarkdownHtmlAndMindmap(t *testing.T) {
 	assertMindmapThemeSetting(t, mindmapSettings[1].(map[string]any))
 	assertMindmapRainbowLinesSetting(t, mindmapSettings[2].(map[string]any))
 	assertMindmapScaleSetting(t, mindmapSettings[3].(map[string]any))
+
+	listDecl, ok := byKind["list"]
+	if !ok {
+		t.Fatalf("list declaration missing: %s", raw)
+	}
+	if listDecl["label"] != "列表" || listDecl["defaultFaceId"] != "list" || listDecl["defaultFileName"] != "list.json" || listDecl["protocolVersion"] != float64(1) {
+		t.Fatalf("list declaration = %#v", listDecl)
+	}
+	listCaps := listDecl["capabilities"].(map[string]any)
+	if listCaps["editable"] != true || listCaps["searchable"] != true || listCaps["previewable"] != true || listCaps["creatable"] != true || listCaps["deletable"] != true {
+		t.Fatalf("list capabilities = %#v", listCaps)
+	}
+	if listDecl["settingsTitle"] != "列表面设置" {
+		t.Fatalf("list settingsTitle = %#v", listDecl["settingsTitle"])
+	}
+	listSettings, ok := listDecl["settings"].([]any)
+	if !ok || len(listSettings) != 1 {
+		t.Fatalf("list settings = %#v, want 1 field", listDecl["settings"])
+	}
+	maxLines := listSettings[0].(map[string]any)
+	if maxLines["key"] != "maxVisibleLines" || maxLines["kind"] != "number" || maxLines["format"] != "lines" || maxLines["default"] != float64(20) || maxLines["min"] != float64(3) || maxLines["max"] != float64(100) || maxLines["step"] != float64(1) {
+		t.Fatalf("list maxVisibleLines field = %#v", maxLines)
+	}
 }
 
 func assertMindmapRainbowLinesSetting(t *testing.T, field map[string]any) {

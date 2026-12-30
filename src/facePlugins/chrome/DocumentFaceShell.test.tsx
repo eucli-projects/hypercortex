@@ -45,6 +45,8 @@ function makeChrome(overrides?: Partial<FaceNoteChrome>): FaceNoteChrome {
     dirty: false,
     isDraft: false,
     packageAvailable: true,
+    canFavorite: true,
+    favorited: false,
     conflict: false,
     infoSidebarVisible: false,
     title: '文档标题',
@@ -62,6 +64,7 @@ function makeChrome(overrides?: Partial<FaceNoteChrome>): FaceNoteChrome {
     onOpenConflict: vi.fn(),
     onOpenVersionHistory: vi.fn(),
     onOpenLocalGraph: vi.fn(),
+    onOpenFavorites: vi.fn(),
     onOpenMoreMenu: vi.fn(),
     onCopyNoteRef: vi.fn(),
     onToggleInfoSidebar: vi.fn(),
@@ -99,6 +102,12 @@ describe('DocumentFaceShell 文档类面通用壳', () => {
     expect(host.querySelector('button[aria-label="切换到编辑模式"]')).not.toBeNull()
     expect(host.querySelector('button[aria-label="面左扩展"]')).not.toBeNull()
     expect(host.querySelector('button[aria-label="面右扩展"]')).not.toBeNull()
+    const favoriteBtn = host.querySelector<HTMLButtonElement>('button[aria-label="收藏到收藏夹"]')
+    expect(favoriteBtn).not.toBeNull()
+    act(() => {
+      favoriteBtn!.click()
+    })
+    expect(chrome.onOpenFavorites).toHaveBeenCalledTimes(1)
     expect(host.querySelector('button[aria-label="更多操作"]')).not.toBeNull()
     expect(host.querySelector('button[aria-label="新增面"]')).toBeNull()
     expect(scrollRef.current).not.toBeNull()

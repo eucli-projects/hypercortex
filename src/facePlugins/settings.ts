@@ -47,12 +47,14 @@ export function hasFaceSettingOverride(field: FaceSettingField, noteSettings: Re
   return normalizeFaceSettingValue(field, noteSettings?.[field.key]) !== undefined
 }
 
-/** 设置值的界面展示文本（percent 数值按百分比展示）。 */
+/** 设置值的界面展示文本（percent 数值按百分比展示，lines 数值按「N 行」展示）。 */
 export function formatFaceSettingValue(field: FaceSettingField, value: unknown): string {
   if (field.kind === 'number') {
     const n = Number(value)
     if (!Number.isFinite(n)) return ''
-    return field.format === 'percent' ? `${Math.round(n * 100)}%` : String(n)
+    if (field.format === 'percent') return `${Math.round(n * 100)}%`
+    if (field.format === 'lines') return `${Math.round(n)} 行`
+    return String(n)
   }
   return field.options.find(option => option.value === value)?.label || String(value ?? '')
 }

@@ -10,6 +10,8 @@ import HistoryRoundedIcon from '@mui/icons-material/HistoryRounded'
 import HubRoundedIcon from '@mui/icons-material/HubRounded'
 import MoreHorizRoundedIcon from '@mui/icons-material/MoreHorizRounded'
 import PlaylistAddCheckRoundedIcon from '@mui/icons-material/PlaylistAddCheckRounded'
+import StarOutlineRoundedIcon from '@mui/icons-material/StarOutlineRounded'
+import StarRoundedIcon from '@mui/icons-material/StarRounded'
 
 import type { FaceNoteChrome } from '../protocol'
 
@@ -152,7 +154,7 @@ export function NotePrimaryActions(props: {
   )
 }
 
-/** 笔记辅助动作按钮组：前置面专属扩展、版本历史、局部关系图、更多操作、复制引用与信息侧栏。 */
+/** 笔记辅助动作按钮组：前置面专属扩展、版本历史、局部关系图、收藏、更多操作、复制引用与信息侧栏。 */
 export function NoteUtilityActions(props: {
   note: FaceNoteChrome
   leading?: React.ReactNode
@@ -161,6 +163,16 @@ export function NoteUtilityActions(props: {
   const { note, leading, dark = false } = props
   const buttonSx = buildButtonSx(dark)
   const infoSx = buildButtonSx(dark, note.infoSidebarVisible)
+  const favoriteSx = note.favorited
+    ? {
+        ...buttonSx,
+        color: dark ? '#f59e0b' : '#d97706',
+        '&:hover': {
+          ...(buttonSx['&:hover'] || {}),
+          color: dark ? '#fbbf24' : '#b45309',
+        },
+      }
+    : buttonSx
 
   return (
     <>
@@ -190,6 +202,21 @@ export function NoteUtilityActions(props: {
             sx={buttonSx}
           >
             <HubRoundedIcon fontSize="small" />
+          </IconButton>
+        </span>
+      </Tooltip>
+
+      <Tooltip title={note.favorited ? '已收藏（点击管理收藏夹）' : '收藏到收藏夹'} placement="bottom-end">
+        <span style={{ display: 'inline-flex' }}>
+          <IconButton
+            size="small"
+            aria-label="收藏到收藏夹"
+            aria-pressed={Boolean(note.favorited)}
+            onClick={note.onOpenFavorites}
+            disabled={!note.canFavorite}
+            sx={favoriteSx}
+          >
+            {note.favorited ? <StarRoundedIcon fontSize="small" /> : <StarOutlineRoundedIcon fontSize="small" />}
           </IconButton>
         </span>
       </Tooltip>
