@@ -15,11 +15,78 @@ type Props = {
   onSave: () => void
 }
 
+const SECTION_HEADING_SX = { fontSize: 12, fontWeight: 900, color: 'rgba(0,0,0,.55)' } as const
+
 export function AssetInfoSidebar(props: Props) {
-  const { asset } = props
   return (
-    <Box aria-label="附件信息侧边栏" sx={{ width: '100%', p: 2, boxSizing: 'border-box' }}>
-      <Typography sx={{ fontSize: 12, fontWeight: 900, color: 'rgba(0,0,0,.55)', mb: 1 }}>
+    <Box
+      aria-label="附件信息侧边栏"
+      sx={{ width: '100%', p: 2, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 2.25 }}
+    >
+      <EditableMetadataSection
+        displayName={props.displayName}
+        remark={props.remark}
+        tagsText={props.tagsText}
+        saving={props.saving}
+        dirty={props.dirty}
+        onDisplayNameChange={props.onDisplayNameChange}
+        onRemarkChange={props.onRemarkChange}
+        onTagsTextChange={props.onTagsTextChange}
+        onSave={props.onSave}
+      />
+      <ReadonlyAssetInfoSection asset={props.asset} />
+    </Box>
+  )
+}
+
+type EditableMetadataSectionProps = Omit<Props, 'asset'>
+
+function EditableMetadataSection(props: EditableMetadataSectionProps) {
+  return (
+    <Box component="section" sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+      <Typography sx={SECTION_HEADING_SX}>
+        可编辑元数据
+      </Typography>
+      <TextField
+        label="显示名"
+        size="small"
+        value={props.displayName}
+        onChange={e => props.onDisplayNameChange(e.target.value)}
+        inputProps={{ maxLength: 180, 'aria-label': '编辑附件显示名' }}
+      />
+      <TextField
+        label="备注"
+        multiline
+        minRows={4}
+        value={props.remark}
+        onChange={e => props.onRemarkChange(e.target.value)}
+        inputProps={{ maxLength: 2000, 'aria-label': '编辑附件备注' }}
+      />
+      <TextField
+        label="标签"
+        size="small"
+        value={props.tagsText}
+        onChange={e => props.onTagsTextChange(e.target.value)}
+        placeholder="用逗号分隔"
+        inputProps={{ 'aria-label': '编辑附件标签' }}
+      />
+      <Button
+        variant="contained"
+        size="small"
+        onClick={props.onSave}
+        disabled={!props.dirty || props.saving}
+        sx={{ borderRadius: 2, textTransform: 'none', fontWeight: 900 }}
+      >
+        {props.saving ? '保存中...' : '保存附件信息'}
+      </Button>
+    </Box>
+  )
+}
+
+function ReadonlyAssetInfoSection({ asset }: { asset: AssetEntry }) {
+  return (
+    <Box component="section">
+      <Typography sx={{ ...SECTION_HEADING_SX, mb: 1 }}>
         附件信息
       </Typography>
 
@@ -32,44 +99,6 @@ export function AssetInfoSidebar(props: Props) {
           <MetaPill label="修改" value={formatAssetDate(asset.modifiedMs)} />
         </Box>
         <MetaBlock label="来源名" value={asset.sourceName || asset.fileName || '—'} />
-      </Box>
-
-      <Box sx={{ mt: 2.25, display: 'flex', flexDirection: 'column', gap: 1 }}>
-        <Typography sx={{ fontSize: 12, fontWeight: 900, color: 'rgba(0,0,0,.55)' }}>
-          可编辑元数据
-        </Typography>
-        <TextField
-          label="显示名"
-          size="small"
-          value={props.displayName}
-          onChange={e => props.onDisplayNameChange(e.target.value)}
-          inputProps={{ maxLength: 180, 'aria-label': '编辑附件显示名' }}
-        />
-        <TextField
-          label="备注"
-          multiline
-          minRows={4}
-          value={props.remark}
-          onChange={e => props.onRemarkChange(e.target.value)}
-          inputProps={{ maxLength: 2000, 'aria-label': '编辑附件备注' }}
-        />
-        <TextField
-          label="标签"
-          size="small"
-          value={props.tagsText}
-          onChange={e => props.onTagsTextChange(e.target.value)}
-          placeholder="用逗号分隔"
-          inputProps={{ 'aria-label': '编辑附件标签' }}
-        />
-        <Button
-          variant="contained"
-          size="small"
-          onClick={props.onSave}
-          disabled={!props.dirty || props.saving}
-          sx={{ borderRadius: 2, textTransform: 'none', fontWeight: 900 }}
-        >
-          {props.saving ? '保存中...' : '保存附件信息'}
-        </Button>
       </Box>
     </Box>
   )
