@@ -23,6 +23,16 @@ import { ListRowMenu } from './ListRowMenu'
 import { DEFAULT_LIST_MAX_VISIBLE_LINES, resolveListLineMaxHeightPx } from './listSettings'
 import { LIST_FACE_SCOPED_CSS } from './listStyles'
 import { ListSubRow } from './ListSubRow'
+import {
+  collapseRowChildren,
+  EMPTY_LIST_VIEW_STATE,
+  expandParentAndChild,
+  removeChildFromFoldState,
+  removeRowFromFoldState,
+  setChildExpanded,
+  setRowExpanded,
+  type ListViewStateSnapshot,
+} from './listViewState'
 import { useListDocumentHistory, type ListDocumentHistory } from './useListDocumentHistory'
 import { useListPointerDnd } from './useListPointerDnd'
 
@@ -37,37 +47,15 @@ export type ListFaceCanvasProps = {
   onChange?: (next: string) => void
   /** 可选外部历史控制器（由编辑视窗注入以便与顶部工具栏撤回/重做按钮共用同一撤回栈）。 */
   history?: ListDocumentHistory
+  /** 可选外部临时展开缓存（由阅读/编辑视窗接入宿主 faceViewState，实现切模式不丢展开态）。 */
+  foldState?: ListViewStateSnapshot
+  onFoldStateChange?: (next: ListViewStateSnapshot) => void
 }
 
 function buildDeletePreview(text: string): string {
   const trimmed = text.trim()
   if (!trimmed) return ''
   return trimmed.length > 14 ? `${trimmed.slice(0, 14)}…` : trimmed
-}
-
-function addToSet(prev: ReadonlySet<string>, id: string): ReadonlySet<string> {
-  if (prev.has(id)) return prev
-  const next = new Set(prev)
-  next.add(id)
-  return next
-}
-
-function removeFromSet(prev: ReadonlySet<string>, id: string): ReadonlySet<string> {
-  if (!prev.has(id)) return prev
-  const next = new Set(prev)
-  next.delete(id)
-  return next
-}
-
-function removeManyFromSet(prev: ReadonlySet<string>, ids: readonly string[]): ReadonlySet<string> {
-  let next: Set<string> | null = null
-  for (const id of ids) {
-    if (prev.has(id)) {
-      if (!next) next = new Set(prev)
-      next.delete(id)
-    }
-  }
-  return next ?? prev
 }
 
 /**
@@ -79,7 +67,14 @@ function removeManyFromSet(prev: ReadonlySet<string>, ids: readonly string[]): R
  * - ⋯ 菜单四色色标 + 上下移 + 复制 + 免确认删除 + 底部撤回胶囊与 Ctrl+Z/Y。
  */
 export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
-  const { content, readonly, maxVisibleLines = DEFAULT_LIST_MAX_VISIBLE_LINES, onChange } = props
+  const {
+    content,
+    readonly,
+    maxVisibleLines = DEFAULT_LIST_MAX_VISIBLE_LINES,
+    onChange,
+    foldState: controlledFoldState,
+    onFoldStateChange,
+  } = props
 
   const internalHistory = useListDocumentHistory({ content, onChange })
   const history = props.history ?? internalHistory
@@ -90,9 +85,28 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
   const [justAddedId, setJustAddedId] = React.useState<string | null>(null)
   const [openMenu, setOpenMenu] = React.useState<OpenMenuTarget | null>(null)
 
-  // 纯内存临时展开状态（初始全空 = 一级默认全部收起，二级子项默认全部折叠为单行）。
-  const [expandedRowIds, setExpandedRowIds] = React.useState<ReadonlySet<string>>(() => new Set())
-  const [expandedChildIds, setExpandedChildIds] = React.useState<ReadonlySet<string>>(() => new Set())
+  // 纯内存临时展开状态：接入宿主 faceViewState 时由宿主跨阅读/编辑模式共享缓存，独立挂载时回退本地态（初始全收起）。
+  const [internalFoldState, setInternalFoldState] = React.useState<ListViewStateSnapshot>(EMPTY_LIST_VIEW_STATE)
+  const activeFoldState = onFoldStateChange ? (controlledFoldState ?? EMPTY_LIST_VIEW_STATE) : internalFoldState
+  const foldStateRef = React.useRef(activeFoldState)
+  foldStateRef.current = activeFoldState
+
+  const expandedRowIds = React.useMemo(() => new Set(activeFoldState.expandedRowIds), [activeFoldState.expandedRowIds])
+  const expandedChildIds = React.useMemo(() => new Set(activeFoldState.expandedChildIds), [activeFoldState.expandedChildIds])
+
+  const updateFoldState = React.useCallback(
+    (updater: (prev: ListViewStateSnapshot) => ListViewStateSnapshot) => {
+      const next = updater(foldStateRef.current)
+      if (next === foldStateRef.current) return
+      foldStateRef.current = next
+      if (onFoldStateChange) {
+        onFoldStateChange(next)
+      } else {
+        setInternalFoldState(next)
+      }
+    },
+    [onFoldStateChange],
+  )
 
   const l1MaxHeightPx = resolveListLineMaxHeightPx(maxVisibleLines, 1)
   const l2MaxHeightPx = resolveListLineMaxHeightPx(maxVisibleLines, 2)
@@ -124,15 +138,12 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
       const preview = buildDeletePreview(target.text)
       const childInfo = target.children.length > 0 ? `（含 ${target.children.length} 条子项）` : ''
       const message = preview ? `已删除「${preview}」${childInfo}` : `已删除空白行${childInfo}`
-      setExpandedRowIds(prev => removeFromSet(prev, rowId))
-      if (target.children.length > 0) {
-        setExpandedChildIds(prev => removeManyFromSet(prev, target.children.map(c => c.id)))
-      }
+      updateFoldState(prev => removeRowFromFoldState(prev, rowId, target.children.map(c => c.id)))
       history.commitStructural(deleteListItem(doc, rowId), {
         banner: { message, canUndo: true },
       })
     },
-    [doc, history, readonly],
+    [doc, history, readonly, updateFoldState],
   )
 
   const handleMoveRow = React.useCallback(
@@ -180,23 +191,25 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
       if (!row) return
 
       if (expandedRowIds.has(rowId)) {
-        setExpandedRowIds(prev => removeFromSet(prev, rowId))
+        updateFoldState(prev => setRowExpanded(prev, rowId, false))
         return
       }
 
-      setExpandedRowIds(prev => addToSet(prev, rowId))
       // 编辑态展开尚无子项的空母项：自动生出第 1 条空白子项并展开聚焦，方便直接录入。
       if (!readonly && row.children.length === 0) {
         const { doc: nextDoc, createdId } = insertListChild(doc, rowId, 0)
         if (createdId) {
-          setExpandedChildIds(prev => addToSet(prev, createdId))
+          updateFoldState(prev => expandParentAndChild(prev, rowId, createdId))
           setJustAddedId(createdId)
           setPendingFocusId(createdId)
           history.commitStructural(nextDoc)
+          return
         }
       }
+
+      updateFoldState(prev => setRowExpanded(prev, rowId, true))
     },
-    [doc, expandedRowIds, history, readonly],
+    [doc, expandedRowIds, history, readonly, updateFoldState],
   )
 
   const handleFoldAllChildren = React.useCallback(
@@ -204,9 +217,9 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
       setOpenMenu(null)
       const row = doc.items.find(item => item.id === rowId)
       if (!row || row.children.length === 0) return
-      setExpandedChildIds(prev => removeManyFromSet(prev, row.children.map(c => c.id)))
+      updateFoldState(prev => collapseRowChildren(prev, row.children.map(c => c.id)))
     },
-    [doc.items],
+    [doc.items, updateFoldState],
   )
 
   /* ==================== 二级子项操作 ==================== */
@@ -216,13 +229,12 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
       setOpenMenu(null)
       const { doc: nextDoc, createdId } = insertListChild(doc, parentId, index)
       if (!createdId) return
-      setExpandedRowIds(prev => addToSet(prev, parentId))
-      setExpandedChildIds(prev => addToSet(prev, createdId))
+      updateFoldState(prev => expandParentAndChild(prev, parentId, createdId))
       setJustAddedId(createdId)
       setPendingFocusId(createdId)
       history.commitStructural(nextDoc)
     },
-    [doc, history, readonly],
+    [doc, history, readonly, updateFoldState],
   )
 
   const handleDeleteChild = React.useCallback(
@@ -233,17 +245,14 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
       if (!parent || !target) return
       setOpenMenu(null)
       setJustAddedId(null)
-      setExpandedChildIds(prev => removeFromSet(prev, childId))
-      if (parent.children.length <= 1) {
-        setExpandedRowIds(prev => removeFromSet(prev, parentId))
-      }
+      updateFoldState(prev => removeChildFromFoldState(prev, parentId, childId, parent.children.length <= 1))
       const preview = buildDeletePreview(target.text)
       const message = preview ? `已删除子项「${preview}」` : '已删除空白子项'
       history.commitStructural(deleteListChild(doc, parentId, childId), {
         banner: { message, canUndo: true },
       })
     },
-    [doc, history, readonly],
+    [doc, history, readonly, updateFoldState],
   )
 
   const handleMoveChild = React.useCallback(
@@ -260,13 +269,12 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
       if (readonly) return
       const { doc: nextDoc, createdId } = duplicateListChild(doc, parentId, childId)
       if (!createdId) return
-      setExpandedRowIds(prev => addToSet(prev, parentId))
-      setExpandedChildIds(prev => addToSet(prev, createdId))
+      updateFoldState(prev => expandParentAndChild(prev, parentId, createdId))
       setJustAddedId(createdId)
       setPendingFocusId(createdId)
       history.commitStructural(nextDoc)
     },
-    [doc, history, readonly],
+    [doc, history, readonly, updateFoldState],
   )
 
   const handleSetChildTone = React.useCallback(
@@ -290,12 +298,12 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
     (childId: string, focusAfterExpand: boolean) => {
       setOpenMenu(null)
       const willExpand = !expandedChildIds.has(childId)
-      setExpandedChildIds(prev => (willExpand ? addToSet(prev, childId) : removeFromSet(prev, childId)))
+      updateFoldState(prev => setChildExpanded(prev, childId, willExpand))
       if (willExpand && focusAfterExpand) {
         setPendingFocusId(childId)
       }
     },
-    [expandedChildIds],
+    [expandedChildIds, updateFoldState],
   )
 
   const pointerDnd = useListPointerDnd({
