@@ -18,6 +18,17 @@ const BLOCKING_OVERLAY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role=
 const TARGET_OVERLAY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
 const INTERACTIVE_CONTROL_SELECTOR =
   'input, textarea, select, button, a[href], [role="button"], [role="menuitem"], [contenteditable="true"], [role="textbox"]'
+const NAVIGATION_ARROW_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'])
+
+function isPlainNavigationArrowKey(event: KeyboardEvent): boolean {
+  return (
+    NAVIGATION_ARROW_KEYS.has(event.key) &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.altKey &&
+    !event.shiftKey
+  )
+}
 
 export type MindmapShortcutGuardState = {
   readonly: boolean
@@ -79,15 +90,17 @@ function isTargetInCanvasOrBody(target: EventTarget | null, containerEl: HTMLEle
 
 /**
  * 导图库内置键盘事件守卫（供 simple-mind-map 的 customCheckEnableShortcut 调用）：
- * - 仅在编辑态、画布可见、无弹窗/右键菜单遮罩时放行；
- * - 允许画布容器、document.body 及导图库自身节点文本编辑框触发，屏蔽外部输入框与控件。
+ * - 画布可见且无弹窗/右键菜单遮罩时生效；
+ * - 编辑态放行画布容器、document.body 及导图库自身节点文本编辑框内的导图快捷键；
+ * - 阅读态仅放行无修饰符的方向键（上下左右浏览切换焦点），严格屏蔽所有编辑/删除/组合键。
  */
 export function shouldEnableMindmapLibraryShortcut(event: KeyboardEvent, state: MindmapShortcutGuardState): boolean {
-  if (state.readonly || state.visible === false || state.contextMenuOpen) return false
+  if (state.visible === false || state.contextMenuOpen) return false
+  if (state.readonly && !isPlainNavigationArrowKey(event)) return false
   if (hasOpenBlockingOverlay()) return false
 
   const target = event.target
-  if (isMindmapTextEditTarget(target, state.editNodeClassList)) return true
+  if (!state.readonly && isMindmapTextEditTarget(target, state.editNodeClassList)) return true
   if (isTargetInsideOverlay(target)) return false
   if (!isTargetInCanvasOrBody(target, state.containerEl)) return false
   if (isInteractiveControlTarget(target, state.containerEl)) return false

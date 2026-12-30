@@ -74,4 +74,60 @@ describe('mindmapCanvasDrag 画布拖拽与 Ctrl+左键框选策略', () => {
     expect(eventEmit).not.toHaveBeenCalled()
     expect(handlers.get('mousedown')).toContain(origSelectMousedown)
   })
+
+  it('拖动画布期间保持当前节点选中态不消失；仅在空白处短点时允许清空选中态', () => {
+    const handlers = new Map<string, Array<(...args: any[]) => void>>()
+    const origClearOnDrawClick = vi.fn()
+    const view = { firstDrag: true }
+    const renderer = { clearActiveNodeListOnDrawClick: origClearOnDrawClick }
+
+    const mind = {
+      on: vi.fn((name: string, fn: (...args: any[]) => void) => {
+        const list = handlers.get(name) ?? []
+        list.push(fn)
+        handlers.set(name, list)
+      }),
+      off: vi.fn((name: string, fn: (...args: any[]) => void) => {
+        const list = handlers.get(name) ?? []
+        handlers.set(
+          name,
+          list.filter(item => item !== fn),
+        )
+      }),
+      event: { emit: vi.fn() },
+      view,
+      renderer,
+    }
+
+    const detach = attachMindmapDragAndSelectPolicy(mind)
+    const fire = (name: string, ...args: any[]) => {
+      for (const fn of [...(handlers.get(name) ?? [])]) fn(...args)
+    }
+
+    // 1. 按下鼠标准备拖动画布 -> 将 view.firstDrag 置为 false，阻止 View.js 首帧 drag 清除选中节点
+    fire('mousedown', { ctrlKey: false, metaKey: false, button: 0, which: 1, clientX: 200, clientY: 200 })
+    expect(view.firstDrag).toBe(false)
+    fire('drag')
+
+    // 2. 拖拽松手后浏览器补发 draw_click -> 绝不调用原 clearActiveNodeListOnDrawClick
+    renderer.clearActiveNodeListOnDrawClick({ clientX: 260, clientY: 210 }, 'click')
+    expect(origClearOnDrawClick).not.toHaveBeenCalled()
+
+    // 3. 哪怕未触发 drag 事件，只要按下与点击位移超过 5px 也视为拖拽而非空白短点
+    fire('mousedown', { ctrlKey: false, metaKey: false, button: 0, which: 1, clientX: 100, clientY: 100 })
+    renderer.clearActiveNodeListOnDrawClick({ clientX: 112, clientY: 100 }, 'click')
+    expect(origClearOnDrawClick).not.toHaveBeenCalled()
+
+    // 4. 在画布空白处真实短点（即使按下后发生 <= 5px 的手部微抖并触发了 drag）-> 仍应正常清空选中态
+    fire('mousedown', { ctrlKey: false, metaKey: false, button: 0, which: 1, clientX: 300, clientY: 300 })
+    fire('drag', { clientX: 302, clientY: 301 })
+    const shortClickEvent = { clientX: 302, clientY: 301 }
+    renderer.clearActiveNodeListOnDrawClick(shortClickEvent, 'click')
+    expect(origClearOnDrawClick).toHaveBeenCalledTimes(1)
+    expect(origClearOnDrawClick).toHaveBeenCalledWith(shortClickEvent, 'click')
+
+    // 5. 卸载还原原 clearActiveNodeListOnDrawClick
+    detach()
+    expect(renderer.clearActiveNodeListOnDrawClick).toBe(origClearOnDrawClick)
+  })
 })
