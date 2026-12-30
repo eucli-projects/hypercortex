@@ -61,7 +61,7 @@
 - **默认标识**：`faceId: "list"`，文件 `list.json`
 - **能力**：可编辑、参与全文搜索（遍历所有一级条目与二级子项正文）、支持从中提取 `[[note_id=...]]` 引用
 - **适用场景**：待办与灵感清单、两级分组条目梳理、支持柔色色标分类与条内滚动的长条笔记
-- **内容格式**：紧凑 v1 JSON 结构，严格最多两级嵌套（一级条目 `items` + 二级子项 `children`）：
+- **内容格式**：紧凑 v1 JSON 结构，严格最多两级嵌套（一级条目 `items` + 二级子项 `children`）；展开与折叠属于纯客户端临时浏览态，不写入 `list.json`：
 
 ```json
 {
@@ -71,9 +71,8 @@
       "id": "li_1",
       "text": "一级条目内容",
       "tone": "clay",
-      "expanded": true,
       "children": [
-        { "id": "lc_1", "text": "二级子项内容", "tone": "none", "collapsed": false }
+        { "id": "lc_1", "text": "二级子项内容", "tone": "none" }
       ]
     }
   ]

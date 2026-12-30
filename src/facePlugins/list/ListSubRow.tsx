@@ -3,16 +3,7 @@ import * as React from 'react'
 import { CustomScrollField } from './CustomScrollField'
 import type { ListChildItem } from './listDocument'
 import { ChevronIcon, DotsIcon, PlusIcon } from './listIcons'
-
-export type ListDragMeta =
-  | { level: 1; rowId: string }
-  | { level: 2; parentId: string; childId: string }
-
-export type ListDragOverIndicator = {
-  level: 1 | 2
-  id: string
-  position: 'top' | 'bottom'
-}
+import type { ListDragOverIndicator, ListPointerHandlers } from './useListPointerDnd'
 
 export type ListSubRowProps = {
   parentId: string
@@ -25,12 +16,9 @@ export type ListSubRowProps = {
   isMenuOpen: boolean
   autoFocus: boolean
   onAutoFocusConsumed: () => void
-  dragMetaRef: React.MutableRefObject<ListDragMeta | null>
-  draggingId: string | null
+  isDragging: boolean
   dragOver: ListDragOverIndicator | null
-  onDragMetaChange: (meta: ListDragMeta | null) => void
-  onDragOverChange: (next: ListDragOverIndicator | null) => void
-  onReorderChild: (fromChildId: string, targetChildId: string, placeBefore: boolean) => void
+  pointerHandlers: ListPointerHandlers
   onTextChange: (next: string) => void
   onFocusText: () => void
   onToggleFold: (focusAfterExpand: boolean) => void
@@ -39,10 +27,10 @@ export type ListSubRowProps = {
 }
 
 /**
- * 方案 D 二级子项条目：
+ * 二级子项条目：
  * - 严格两级结构（从 1 开始编号），无三级嵌套；
- * - 右侧提供与一级同款单向旋转箭头，原地平滑收放自身多行内容（零 DOM 重建、零背景闪白）；
- * - 支持在非输入区域按住直接同父拖拽重排。
+ * - 右侧提供与一级同款单向旋转箭头，原地平滑收放自身多行内容（纯临时界面状态，不持久化）；
+ * - 采用指针事件支持在序号与非输入边缘直接同父拖拽重排（兼容桌面端 WebView2）。
  */
 export function ListSubRow(props: ListSubRowProps): React.ReactNode {
   const {
@@ -56,12 +44,9 @@ export function ListSubRow(props: ListSubRowProps): React.ReactNode {
     isMenuOpen,
     autoFocus,
     onAutoFocusConsumed,
-    dragMetaRef,
-    draggingId,
+    isDragging,
     dragOver,
-    onDragMetaChange,
-    onDragOverChange,
-    onReorderChild,
+    pointerHandlers,
     onTextChange,
     onFocusText,
     onToggleFold,
@@ -71,7 +56,6 @@ export function ListSubRow(props: ListSubRowProps): React.ReactNode {
 
   const foldWrapRef = React.useRef<HTMLDivElement | null>(null)
   const extraLines = Math.max(0, child.text.split(/\r?\n/).length - 1)
-  const isDragging = draggingId === child.id
   const dragOverPos = dragOver?.level === 2 && dragOver.id === child.id ? dragOver.position : null
 
   const classNames = [
@@ -87,101 +71,24 @@ export function ListSubRow(props: ListSubRowProps): React.ReactNode {
     .filter(Boolean)
     .join(' ')
 
-  const isCompatibleDrag = () => {
-    const active = dragMetaRef.current
-    return Boolean(active && active.level === 2 && active.parentId === parentId && active.childId !== child.id)
-  }
-
-  const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (readonly) return
-    const target = e.target as HTMLElement | null
-    if (target?.closest('textarea, input, button, .hc-custom-scrollbar')) {
-      e.currentTarget.draggable = false
-      return
-    }
-    e.stopPropagation()
-    e.currentTarget.draggable = true
-  }
-
-  const handleMouseUp = (e: React.MouseEvent<HTMLDivElement>) => {
-    e.currentTarget.draggable = false
-  }
-
-  const handleDragStart = (e: React.DragEvent<HTMLDivElement>) => {
-    if (readonly || !e.currentTarget.draggable) {
-      e.preventDefault()
-      return
-    }
-    e.stopPropagation()
-    onDragMetaChange({ level: 2, parentId, childId: child.id })
-    e.dataTransfer.effectAllowed = 'move'
-    try {
-      e.dataTransfer.setData('text/plain', child.id)
-    } catch {
-      // 某些受限环境忽略自定义拖放载荷，内部由 dragMetaRef 持有。
-    }
-  }
-
-  const handleDragEnd = (e: React.DragEvent<HTMLDivElement>) => {
-    e.stopPropagation()
-    e.currentTarget.draggable = false
-    onDragMetaChange(null)
-    onDragOverChange(null)
-  }
-
-  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
-    if (!isCompatibleDrag()) return
-    e.preventDefault()
-    e.stopPropagation()
-    const rect = e.currentTarget.getBoundingClientRect()
-    const position: 'top' | 'bottom' = e.clientY < rect.top + rect.height / 2 ? 'top' : 'bottom'
-    if (dragOver?.level !== 2 || dragOver.id !== child.id || dragOver.position !== position) {
-      onDragOverChange({ level: 2, id: child.id, position })
-    }
-  }
-
-  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
-    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-      if (dragOver?.level === 2 && dragOver.id === child.id) {
-        onDragOverChange(null)
-      }
-    }
-  }
-
-  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
-    if (!isCompatibleDrag()) return
-    e.preventDefault()
-    e.stopPropagation()
-    const active = dragMetaRef.current
-    const placeBefore = dragOverPos === 'top'
-    onDragMetaChange(null)
-    onDragOverChange(null)
-    if (active && active.level === 2) {
-      onReorderChild(active.childId, child.id, placeBefore)
-    }
-  }
-
   const foldBtnTitle = isFolded ? '展开全部多行内容' : '收起为仅显示第一行'
-  const showReadFoldBtn = readonly && (child.text.includes('\n') || isFolded)
+  // 阅读态下只有真正的多行内容需要展开/收起入口；单行只读文本无需展示收放箭头。
+  const showReadFoldBtn = readonly && extraLines > 0
 
   return (
     <div
       data-list-sub-row="1"
+      data-list-sub-id={child.id}
+      data-list-parent-id={parentId}
       data-tone={child.tone}
       data-folded={isFolded ? '1' : '0'}
       className={classNames}
-      onMouseDown={handleMouseDown}
-      onMouseUp={handleMouseUp}
-      onDragStart={handleDragStart}
-      onDragEnd={handleDragEnd}
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
+      {...pointerHandlers}
     >
       <div
         className="hc-list-sub-index"
         data-list-sub-index={String(index + 1)}
-        title={readonly ? undefined : '按住非输入区拖动调整子项顺序'}
+        title={readonly ? undefined : '按住序号或空白边缘拖动调整子项顺序'}
       >
         {index + 1}
       </div>

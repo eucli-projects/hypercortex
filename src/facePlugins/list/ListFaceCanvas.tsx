@@ -14,18 +14,17 @@ import {
   reorderListItem,
   setListChildTone,
   setListItemTone,
-  toggleListChildFold,
-  toggleListItemExpand,
   updateListChildText,
   updateListItemText,
   type ListTone,
 } from './listDocument'
-import { AppendRowIcon, ChevronIcon, DotsIcon, PlusIcon, PrependRowIcon } from './listIcons'
+import { AppendRowIcon, ChevronIcon, DotsIcon, FoldAllIcon, PlusIcon, PrependRowIcon } from './listIcons'
 import { ListRowMenu } from './ListRowMenu'
 import { DEFAULT_LIST_MAX_VISIBLE_LINES, resolveListLineMaxHeightPx } from './listSettings'
 import { LIST_FACE_SCOPED_CSS } from './listStyles'
-import { ListSubRow, type ListDragMeta, type ListDragOverIndicator } from './ListSubRow'
+import { ListSubRow } from './ListSubRow'
 import { useListDocumentHistory, type ListDocumentHistory } from './useListDocumentHistory'
+import { useListPointerDnd } from './useListPointerDnd'
 
 type OpenMenuTarget =
   | { level: 1; rowId: string; anchorEl: HTMLElement }
@@ -46,14 +45,38 @@ function buildDeletePreview(text: string): string {
   return trimmed.length > 14 ? `${trimmed.slice(0, 14)}…` : trimmed
 }
 
+function addToSet(prev: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  if (prev.has(id)) return prev
+  const next = new Set(prev)
+  next.add(id)
+  return next
+}
+
+function removeFromSet(prev: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  if (!prev.has(id)) return prev
+  const next = new Set(prev)
+  next.delete(id)
+  return next
+}
+
+function removeManyFromSet(prev: ReadonlySet<string>, ids: readonly string[]): ReadonlySet<string> {
+  let next: Set<string> | null = null
+  for (const id of ids) {
+    if (prev.has(id)) {
+      if (!next) next = new Set(prev)
+      next.delete(id)
+    }
+  }
+  return next ?? prev
+}
+
 /**
- * 列表面核心画布（方案 D 定制融合版 1:1 落地，零 useEffect，零原生定时器）：
- * - 空气感暖纸条带 + 保留两级清晰编号（一级 01/02…，二级 1/2…）；
- * - 零拖拽手柄，在任意非输入区域按住直接拖放调序（同级严格隔离）；
- * - 右上角两个独立圆按钮分别在开头 / 末尾加一行；
- * - 一级平滑展开两级子列表，二级原地平滑收放自身多行内容（同款单向箭头、零闪白）；
- * - ⋯ 菜单四色色标 + 上下移 + 复制 + 免确认删除 + 底部撤回胶囊与 Ctrl+Z/Y；
- * - 超出可配置行数上限启用自定义悬浮细胶囊内滚动条。
+ * 列表面核心画布（方案 A 暖石内嵌下沉 + 纯内存临时展开态 + 指针事件拖拽，零 useEffect，零原生定时器）：
+ * - 空气感暖石条带 + 保留两级清晰编号（一级 01/02…，二级 1/2…）；
+ * - 展开与收起状态完全留存内存临时态（默认全部收起），绝不持久化进笔记 JSON；
+ * - 无额外拖拽手柄，经 Pointer Events 在序号与卡片非输入边缘直接拖放调序（同级严格隔离、兼容桌面 WebView2）；
+ * - 右上角双圆按钮分别在开头/末尾加一级行；一级展开时于 ^ 左侧呈现「一键收起展开子项」「顶部加子项」「底部加子项」；
+ * - ⋯ 菜单四色色标 + 上下移 + 复制 + 免确认删除 + 底部撤回胶囊与 Ctrl+Z/Y。
  */
 export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
   const { content, readonly, maxVisibleLines = DEFAULT_LIST_MAX_VISIBLE_LINES, onChange } = props
@@ -62,27 +85,20 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
   const history = props.history ?? internalHistory
   const { doc } = history
 
+  const rootRef = React.useRef<HTMLDivElement | null>(null)
   const [pendingFocusId, setPendingFocusId] = React.useState<string | null>(null)
   const [justAddedId, setJustAddedId] = React.useState<string | null>(null)
   const [openMenu, setOpenMenu] = React.useState<OpenMenuTarget | null>(null)
-  const [draggingId, setDraggingId] = React.useState<string | null>(null)
-  const [dragOver, setDragOver] = React.useState<ListDragOverIndicator | null>(null)
-  // 阅读态交互折叠覆写：允许用户在阅读模式下自由展开/收起母项与子项而不修改保存内容。
-  const [readExpandMap, setReadExpandMap] = React.useState<Record<string, boolean>>({})
-  const [readFoldMap, setReadFoldMap] = React.useState<Record<string, boolean>>({})
 
-  const dragMetaRef = React.useRef<ListDragMeta | null>(null)
+  // 纯内存临时展开状态（初始全空 = 一级默认全部收起，二级子项默认全部折叠为单行）。
+  const [expandedRowIds, setExpandedRowIds] = React.useState<ReadonlySet<string>>(() => new Set())
+  const [expandedChildIds, setExpandedChildIds] = React.useState<ReadonlySet<string>>(() => new Set())
 
   const l1MaxHeightPx = resolveListLineMaxHeightPx(maxVisibleLines, 1)
   const l2MaxHeightPx = resolveListLineMaxHeightPx(maxVisibleLines, 2)
 
   const consumeAutoFocus = React.useCallback(() => {
     setPendingFocusId(null)
-  }, [])
-
-  const updateDragMeta = React.useCallback((meta: ListDragMeta | null) => {
-    dragMetaRef.current = meta
-    setDraggingId(meta ? (meta.level === 1 ? meta.rowId : meta.childId) : null)
   }, [])
 
   /* ==================== 一级操作 ==================== */
@@ -108,6 +124,10 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
       const preview = buildDeletePreview(target.text)
       const childInfo = target.children.length > 0 ? `（含 ${target.children.length} 条子项）` : ''
       const message = preview ? `已删除「${preview}」${childInfo}` : `已删除空白行${childInfo}`
+      setExpandedRowIds(prev => removeFromSet(prev, rowId))
+      if (target.children.length > 0) {
+        setExpandedChildIds(prev => removeManyFromSet(prev, target.children.map(c => c.id)))
+      }
       history.commitStructural(deleteListItem(doc, rowId), {
         banner: { message, canUndo: true },
       })
@@ -158,20 +178,35 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
       setOpenMenu(null)
       const row = doc.items.find(item => item.id === rowId)
       if (!row) return
-      if (readonly) {
-        setReadExpandMap(prev => ({ ...prev, [rowId]: !(prev[rowId] ?? row.expanded) }))
+
+      if (expandedRowIds.has(rowId)) {
+        setExpandedRowIds(prev => removeFromSet(prev, rowId))
         return
       }
-      const { doc: nextDoc, createdChildId } = toggleListItemExpand(doc, rowId, { autoCreateFirstChild: true })
-      if (createdChildId) {
-        setJustAddedId(createdChildId)
-        setPendingFocusId(createdChildId)
-        history.commitStructural(nextDoc)
-      } else {
-        history.commitSilent(nextDoc)
+
+      setExpandedRowIds(prev => addToSet(prev, rowId))
+      // 编辑态展开尚无子项的空母项：自动生出第 1 条空白子项并展开聚焦，方便直接录入。
+      if (!readonly && row.children.length === 0) {
+        const { doc: nextDoc, createdId } = insertListChild(doc, rowId, 0)
+        if (createdId) {
+          setExpandedChildIds(prev => addToSet(prev, createdId))
+          setJustAddedId(createdId)
+          setPendingFocusId(createdId)
+          history.commitStructural(nextDoc)
+        }
       }
     },
-    [doc, history, readonly],
+    [doc, expandedRowIds, history, readonly],
+  )
+
+  const handleFoldAllChildren = React.useCallback(
+    (rowId: string) => {
+      setOpenMenu(null)
+      const row = doc.items.find(item => item.id === rowId)
+      if (!row || row.children.length === 0) return
+      setExpandedChildIds(prev => removeManyFromSet(prev, row.children.map(c => c.id)))
+    },
+    [doc.items],
   )
 
   /* ==================== 二级子项操作 ==================== */
@@ -181,6 +216,8 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
       setOpenMenu(null)
       const { doc: nextDoc, createdId } = insertListChild(doc, parentId, index)
       if (!createdId) return
+      setExpandedRowIds(prev => addToSet(prev, parentId))
+      setExpandedChildIds(prev => addToSet(prev, createdId))
       setJustAddedId(createdId)
       setPendingFocusId(createdId)
       history.commitStructural(nextDoc)
@@ -193,9 +230,13 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
       if (readonly) return
       const parent = doc.items.find(item => item.id === parentId)
       const target = parent?.children.find(child => child.id === childId)
-      if (!target) return
+      if (!parent || !target) return
       setOpenMenu(null)
       setJustAddedId(null)
+      setExpandedChildIds(prev => removeFromSet(prev, childId))
+      if (parent.children.length <= 1) {
+        setExpandedRowIds(prev => removeFromSet(prev, parentId))
+      }
       const preview = buildDeletePreview(target.text)
       const message = preview ? `已删除子项「${preview}」` : '已删除空白子项'
       history.commitStructural(deleteListChild(doc, parentId, childId), {
@@ -219,6 +260,8 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
       if (readonly) return
       const { doc: nextDoc, createdId } = duplicateListChild(doc, parentId, childId)
       if (!createdId) return
+      setExpandedRowIds(prev => addToSet(prev, parentId))
+      setExpandedChildIds(prev => addToSet(prev, createdId))
       setJustAddedId(createdId)
       setPendingFocusId(createdId)
       history.commitStructural(nextDoc)
@@ -244,23 +287,23 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
   )
 
   const handleToggleChildFold = React.useCallback(
-    (parentId: string, childId: string, focusAfterExpand: boolean) => {
+    (childId: string, focusAfterExpand: boolean) => {
       setOpenMenu(null)
-      const parent = doc.items.find(item => item.id === parentId)
-      const child = parent?.children.find(c => c.id === childId)
-      if (!child) return
-      if (readonly) {
-        setReadFoldMap(prev => ({ ...prev, [childId]: !(prev[childId] ?? child.collapsed) }))
-        return
-      }
-      const willExpand = child.collapsed
-      history.commitSilent(toggleListChildFold(doc, parentId, childId))
+      const willExpand = !expandedChildIds.has(childId)
+      setExpandedChildIds(prev => (willExpand ? addToSet(prev, childId) : removeFromSet(prev, childId)))
       if (willExpand && focusAfterExpand) {
         setPendingFocusId(childId)
       }
     },
-    [doc, history, readonly],
+    [expandedChildIds],
   )
+
+  const pointerDnd = useListPointerDnd({
+    readonly,
+    rootRef,
+    onReorderRow: handleReorderRow,
+    onReorderChild: handleReorderChild,
+  })
 
   /* ==================== 键盘撤回/重做 ==================== */
   const handleRootKeyDown = React.useCallback(
@@ -335,7 +378,11 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
   const totalChildren = doc.items.reduce((sum, item) => sum + item.children.length, 0)
 
   return (
-    <div className="hc-list-root" onKeyDown={handleRootKeyDown}>
+    <div
+      ref={rootRef}
+      className={`hc-list-root${pointerDnd.isDraggingAny ? ' is-pointer-dragging' : ''}`}
+      onKeyDown={handleRootKeyDown}
+    >
       <style data-hc-list-styles="1">{LIST_FACE_SCOPED_CSS}</style>
 
       <div className="hc-list-topbar">
@@ -383,12 +430,18 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
       ) : (
         <div className="hc-list-items">
           {doc.items.map((row, rowIdx) => {
-            const isExpanded = readonly ? (readExpandMap[row.id] ?? row.expanded) : row.expanded
+            const isExpanded = expandedRowIds.has(row.id) && row.children.length > 0
             const nonEmptyChildCount = row.children.filter(c => c.text.trim().length > 0).length
             const showCountPill = !isExpanded && nonEmptyChildCount > 0
+            const hasExpandedChild = row.children.some(
+              child => expandedChildIds.has(child.id) && (!readonly || child.text.includes('\n')),
+            )
             const isRowMenuOpen = openMenu?.level === 1 && openMenu.rowId === row.id
-            const isRowDragging = draggingId === row.id
-            const rowDragOverPos = dragOver?.level === 1 && dragOver.id === row.id ? dragOver.position : null
+            const isRowDragging = pointerDnd.dragging?.level === 1 && pointerDnd.dragging.id === row.id
+            const rowDragOverPos =
+              pointerDnd.dragOver?.level === 1 && pointerDnd.dragOver.id === row.id
+                ? pointerDnd.dragOver.position
+                : null
 
             const rowClasses = [
               'hc-list-row',
@@ -408,87 +461,24 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
                 ? `展开 ${nonEmptyChildCount} 条子项`
                 : '展开并添加二级子项'
 
-            const isCompatibleL1Drag = () => {
-              const active = dragMetaRef.current
-              return Boolean(active && active.level === 1 && active.rowId !== row.id)
-            }
-
+            const foldAllTitle = hasExpandedChild ? '一键收起已展开的子项' : '暂无已展开的子项'
             const rowNumStr = String(rowIdx + 1).padStart(2, '0')
+            const rowPointerHandlers = pointerDnd.createHandlers({ level: 1, id: row.id })
 
             return (
               <div
                 key={row.id}
                 data-list-row="1"
+                data-list-row-id={row.id}
                 data-tone={row.tone}
                 className={rowClasses}
-                onMouseDown={e => {
-                  if (readonly) return
-                  const target = e.target as HTMLElement | null
-                  if (target?.closest('textarea, input, button, .hc-custom-scrollbar, .hc-list-sub-row')) {
-                    e.currentTarget.draggable = false
-                    return
-                  }
-                  e.stopPropagation()
-                  e.currentTarget.draggable = true
-                }}
-                onMouseUp={e => {
-                  e.currentTarget.draggable = false
-                }}
-                onDragStart={e => {
-                  if (readonly || !e.currentTarget.draggable) {
-                    e.preventDefault()
-                    return
-                  }
-                  e.stopPropagation()
-                  updateDragMeta({ level: 1, rowId: row.id })
-                  e.dataTransfer.effectAllowed = 'move'
-                  try {
-                    e.dataTransfer.setData('text/plain', row.id)
-                  } catch {
-                    // 某些受限环境忽略自定义拖放载荷，内部由 dragMetaRef 持有。
-                  }
-                }}
-                onDragEnd={e => {
-                  e.stopPropagation()
-                  e.currentTarget.draggable = false
-                  updateDragMeta(null)
-                  setDragOver(null)
-                }}
-                onDragOver={e => {
-                  if (!isCompatibleL1Drag()) return
-                  e.preventDefault()
-                  e.stopPropagation()
-                  const rect = e.currentTarget.getBoundingClientRect()
-                  const position: 'top' | 'bottom' = e.clientY < rect.top + rect.height / 2 ? 'top' : 'bottom'
-                  if (dragOver?.level !== 1 || dragOver.id !== row.id || dragOver.position !== position) {
-                    setDragOver({ level: 1, id: row.id, position })
-                  }
-                }}
-                onDragLeave={e => {
-                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                    if (dragOver?.level === 1 && dragOver.id === row.id) {
-                      setDragOver(null)
-                    }
-                  }
-                }}
-                onDrop={e => {
-                  if (!isCompatibleL1Drag()) return
-                  e.preventDefault()
-                  e.stopPropagation()
-                  const active = dragMetaRef.current
-                  const placeBefore = rowDragOverPos === 'top'
-                  updateDragMeta(null)
-                  setDragOver(null)
-                  if (active && active.level === 1) {
-                    handleReorderRow(active.rowId, row.id, placeBefore)
-                  }
-                }}
+                {...rowPointerHandlers}
               >
                 <div className="hc-list-row-head">
                   <div
                     className="hc-list-row-index"
                     data-list-row-index={rowNumStr}
-                    title={readonly ? undefined : '按住非输入区拖动排序'}
+                    title={readonly ? undefined : '按住序号或空白边缘拖动排序'}
                   >
                     {rowNumStr}
                   </div>
@@ -519,6 +509,53 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
 
                   {!readonly ? (
                     <div className="hc-list-row-actions">
+                      {isExpanded ? (
+                        <>
+                          <button
+                            type="button"
+                            data-list-fold-all-children-btn="1"
+                            className="hc-list-action-btn"
+                            title={foldAllTitle}
+                            aria-label="一键收起已展开的子项"
+                            disabled={!hasExpandedChild}
+                            onClick={e => {
+                              e.stopPropagation()
+                              handleFoldAllChildren(row.id)
+                            }}
+                          >
+                            <FoldAllIcon />
+                          </button>
+
+                          <button
+                            type="button"
+                            data-list-prepend-child-btn="1"
+                            className="hc-list-action-btn is-add"
+                            title="在子列表顶部新增子项"
+                            aria-label="在子列表顶部新增子项"
+                            onClick={e => {
+                              e.stopPropagation()
+                              handleInsertChildAt(row.id, 0)
+                            }}
+                          >
+                            <PrependRowIcon />
+                          </button>
+
+                          <button
+                            type="button"
+                            data-list-append-child-btn="1"
+                            className="hc-list-action-btn is-add"
+                            title="在子列表底部新增子项"
+                            aria-label="在子列表底部新增子项"
+                            onClick={e => {
+                              e.stopPropagation()
+                              handleInsertChildAt(row.id, row.children.length)
+                            }}
+                          >
+                            <AppendRowIcon />
+                          </button>
+                        </>
+                      ) : null}
+
                       <button
                         type="button"
                         data-list-expand-btn="1"
@@ -563,6 +600,23 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
                     </div>
                   ) : row.children.length > 0 ? (
                     <div className="hc-list-row-actions">
+                      {isExpanded ? (
+                        <button
+                          type="button"
+                          data-list-fold-all-children-btn="1"
+                          className="hc-list-action-btn"
+                          title={foldAllTitle}
+                          aria-label="一键收起已展开的子项"
+                          disabled={!hasExpandedChild}
+                          onClick={e => {
+                            e.stopPropagation()
+                            handleFoldAllChildren(row.id)
+                          }}
+                        >
+                          <FoldAllIcon />
+                        </button>
+                      ) : null}
+
                       <button
                         type="button"
                         data-list-expand-btn="1"
@@ -582,16 +636,18 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
                   ) : null}
                 </div>
 
-                {isExpanded || row.children.length > 0 ? (
+                {row.children.length > 0 ? (
                   <div className={`hc-list-sub-wrap${isExpanded ? ' is-open' : ''}`}>
                     <div className="hc-list-sub-wrap-inner">
                       <div className="hc-list-sub-list">
                         {row.children.map((child, cIdx) => {
-                          const isChildFolded = readonly
-                            ? (readFoldMap[child.id] ?? child.collapsed)
-                            : child.collapsed
+                          const isChildFolded = !expandedChildIds.has(child.id)
                           const isChildMenuOpen =
                             openMenu?.level === 2 && openMenu.parentId === row.id && openMenu.childId === child.id
+                          const isChildDragging =
+                            pointerDnd.dragging?.level === 2 &&
+                            pointerDnd.dragging.parentId === row.id &&
+                            pointerDnd.dragging.id === child.id
 
                           return (
                             <ListSubRow
@@ -606,21 +662,18 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
                               isMenuOpen={isChildMenuOpen}
                               autoFocus={pendingFocusId === child.id}
                               onAutoFocusConsumed={consumeAutoFocus}
-                              dragMetaRef={dragMetaRef}
-                              draggingId={draggingId}
-                              dragOver={dragOver}
-                              onDragMetaChange={updateDragMeta}
-                              onDragOverChange={setDragOver}
-                              onReorderChild={(fromId, targetId, placeBefore) =>
-                                handleReorderChild(row.id, fromId, targetId, placeBefore)
-                              }
+                              isDragging={isChildDragging}
+                              dragOver={pointerDnd.dragOver}
+                              pointerHandlers={pointerDnd.createHandlers({
+                                level: 2,
+                                parentId: row.id,
+                                id: child.id,
+                              })}
                               onTextChange={nextText =>
                                 history.commitTyping(`L2:${row.id}:${child.id}`, updateListChildText(doc, row.id, child.id, nextText))
                               }
                               onFocusText={history.resetTypingSession}
-                              onToggleFold={focusAfterExpand =>
-                                handleToggleChildFold(row.id, child.id, focusAfterExpand)
-                              }
+                              onToggleFold={focusAfterExpand => handleToggleChildFold(child.id, focusAfterExpand)}
                               onInsertBelow={() => handleInsertChildAt(row.id, cIdx + 1)}
                               onOpenMenu={anchor =>
                                 setOpenMenu({ level: 2, parentId: row.id, childId: child.id, anchorEl: anchor })

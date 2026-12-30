@@ -24,8 +24,6 @@ export type ListDocumentHistory = {
   commitStructural: (nextDoc: ListDocumentV1, opts?: { banner?: ListUndoBannerState | null }) => void
   /** 文本输入修改：同一次聚焦连打合并为一条撤回快照，避免逐字符占满历史栈。 */
   commitTyping: (typingKey: string, nextDoc: ListDocumentV1) => void
-  /** 视觉状态切换（如展开已有子项、折叠多行内容）：写回内容但不污染撤回栈。 */
-  commitSilent: (nextDoc: ListDocumentV1) => void
   /** 输入框重新获得焦点时重置连打合并键。 */
   resetTypingSession: () => void
   undo: () => void
@@ -94,14 +92,6 @@ export function useListDocumentHistory(params: {
     [doc, emitDoc],
   )
 
-  const commitSilent = React.useCallback(
-    (nextDoc: ListDocumentV1) => {
-      if (nextDoc === doc) return
-      emitDoc(nextDoc)
-    },
-    [doc, emitDoc],
-  )
-
   const resetTypingSession = React.useCallback(() => {
     typingKeyRef.current = null
   }, [])
@@ -147,7 +137,6 @@ export function useListDocumentHistory(params: {
     banner: stack.banner,
     commitStructural,
     commitTyping,
-    commitSilent,
     resetTypingSession,
     undo,
     redo,

@@ -35,6 +35,16 @@ export function ChevronIcon(): React.ReactNode {
   )
 }
 
+/** 一键收起当前一级下全部已展开子项的对向收拢图标。 */
+export function FoldAllIcon(): React.ReactNode {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <polyline points="7 5 12 10 17 5" />
+      <polyline points="7 19 12 14 17 19" />
+    </svg>
+  )
+}
+
 export function PlusIcon(): React.ReactNode {
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
