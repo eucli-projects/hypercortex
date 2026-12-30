@@ -193,6 +193,13 @@ test('knowledge-showcase：多篇互引笔记、多面文档、收藏夹、PNG �
   const mindmapDoc = readJson(path.join(root, 'Notes', '2026-01', facesManifest.id, 'mindmap.json'))
   assert.equal(typeof mindmapDoc.data.text, 'string')
   assert.ok(Array.isArray(mindmapDoc.children))
+  const countMindmapNodes = (node) =>
+    1 + (Array.isArray(node.children) ? node.children.reduce((sum, child) => sum + countMindmapNodes(child), 0) : 0)
+  const measureMindmapDepth = (node) =>
+    1 + (Array.isArray(node.children) && node.children.length > 0 ? Math.max(...node.children.map(measureMindmapDepth)) : 0)
+  assert.ok(mindmapDoc.children.length >= 6, '展示导图应具备多条主分支以覆盖宽画布测试场景')
+  assert.ok(countMindmapNodes(mindmapDoc) >= 40, '展示导图应具备足够节点体量以超出常规视口')
+  assert.ok(measureMindmapDepth(mindmapDoc) >= 4, '展示导图应具备 4 层及以上深度以验证深层方向键导航')
 
   const htmlManifest = noteDirs
     .map((packageDir) => readJson(path.join(packageDir, 'manifest.json')))

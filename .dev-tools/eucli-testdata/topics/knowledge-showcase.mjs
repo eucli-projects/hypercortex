@@ -18,6 +18,110 @@ import {
 
 const ASSET_COLOR = [66, 133, 244, 255]
 
+function mindmapNode(text, children = []) {
+  return { data: { text }, children }
+}
+
+function buildShowcaseMindmapDocument(prefix, noteHtml) {
+  return mindmapNode(`多面能力演示（${prefix}）`, [
+    mindmapNode('一、核心架构与多面体系', [
+      mindmapNode('笔记包与多面共存', [
+        mindmapNode('文本面与导图面共存'),
+        mindmapNode('HTML 面独立沙箱渲染'),
+        mindmapNode('清单面临时展开态与宿主缓存', [
+          mindmapNode('不污染持久化笔记正文'),
+          mindmapNode('阅读与编辑切换零闪烁恢复'),
+        ]),
+      ]),
+      mindmapNode('前端与侧车协作', [
+        mindmapNode('Go 侧车单一事实源管理'),
+        mindmapNode('WebSocket 增量同步与版本锁'),
+        mindmapNode('资产池统一哈希去重与索引'),
+      ]),
+      mindmapNode('扩展面插件协议', [
+        mindmapNode('同级面插件目录导入隔离'),
+        mindmapNode('统一引用提取与搜索索引声明'),
+      ]),
+    ]),
+    mindmapNode('二、双链引用与关联检索', [
+      mindmapNode('跨面双向链接', [
+        mindmapNode(`引用：[[note_id=${noteHtml}|face=text|title=HTML 与素材演示]]`),
+        mindmapNode('导图节点内直接渲染引用徽标'),
+        mindmapNode('阅读态单击跳转，编辑态 Ctrl+点击'),
+      ]),
+      mindmapNode('全文与关系图谱', [
+        mindmapNode('局部关系图谱快速定位上下文'),
+        mindmapNode('全局知识网络支持按标签筛选'),
+        mindmapNode('反向引用列表实时更新'),
+      ]),
+      mindmapNode('收藏夹与多维组织', [
+        mindmapNode('嵌套收藏夹树状管理'),
+        mindmapNode('拖拽排序与跨夹归档'),
+      ]),
+    ]),
+    mindmapNode('三、思维导图视角与平滑导航', [
+      mindmapNode('方向键选区平滑跟随', [
+        mindmapNode('舒适区内切换节点保持镜头静止'),
+        mindmapNode('逼近视口边缘或越界时平滑滑动拉回', [
+          mindmapNode('临界阻尼弹簧无过冲停稳'),
+          mindmapNode('连续快按方向键无缝保留动量续接'),
+        ]),
+        mindmapNode('顶部安全边距自动避开悬浮工具条'),
+      ]),
+      mindmapNode('阅读态与编辑态统一浏览', [
+        mindmapNode('阅读态支持方向键游走与高亮焦点'),
+        mindmapNode('阅读态单击节点设为起点，严格屏蔽编辑键'),
+        mindmapNode('回到中心按钮同样平滑滑回根节点'),
+      ]),
+      mindmapNode('多输入平滑协同', [
+        mindmapNode('鼠标滚轮对数平滑缩放'),
+        mindmapNode('左键或右键拖动画布立即接管控制权'),
+        mindmapNode('阅读与编辑模式切换精准还原视角'),
+      ]),
+    ]),
+    mindmapNode('四、主题配色与视觉层次', [
+      mindmapNode('应用预设实时联动', [
+        mindmapNode('暖石默认浅色画布告别刺眼纯白'),
+        mindmapNode('暗色导图沿用当前预设深色色阶'),
+        mindmapNode('悬浮顶栏与工具条统一取色'),
+      ]),
+      mindmapNode('无线条层级设计', [
+        mindmapNode('通过柔和背景色阶区分层级'),
+        mindmapNode('悬停与选中态提供清晰焦点边框'),
+      ]),
+      mindmapNode('彩虹分支与多布局', [
+        mindmapNode('左右平衡思维导图与逻辑结构图'),
+        mindmapNode('组织架构图、时间轴与鱼骨图切换'),
+      ]),
+    ]),
+    mindmapNode('五、多媒体素材与附件预览', [
+      mindmapNode('节点内嵌富内容展示', [
+        mindmapNode('图片缩略图与灯箱图集浏览'),
+        mindmapNode('视频卡片与内联音频控件'),
+        mindmapNode('仅当前编辑节点退回原始文本'),
+      ]),
+      mindmapNode('剪贴板与批量导入', [
+        mindmapNode('原生粘贴图片自动上传并登记资源'),
+        mindmapNode('桌面端零额外剪贴板权限弹窗'),
+      ]),
+    ]),
+    mindmapNode('六、离线可靠与工程质量保障', [
+      mindmapNode('数据演进与可逆安全', [
+        mindmapNode('迁移账本严格把关数据版本升级'),
+        mindmapNode('回收站保留原路径支持一键还原', [
+          mindmapNode('笔记包与派生索引一致性校验'),
+          mindmapNode('损坏样本隔离拦截与清晰报错'),
+        ]),
+      ]),
+      mindmapNode('自动化验证体系', [
+        mindmapNode('纯函数单元测试与行为契约测试'),
+        mindmapNode('造数脚本确定性逐字节复现'),
+        mindmapNode('热重载本地隔离预览快速迭代'),
+      ]),
+    ]),
+  ])
+}
+
 function buildShowcaseNotes(context) {
   const prefix = context.batchPrefix
   const notePrimary = syntheticId(context, 'show', 1)
@@ -45,16 +149,7 @@ function buildShowcaseNotes(context) {
 思维导图中的节点同样可以引用其他笔记。
 `
 
-  const mindmapDocument = {
-    data: { text: `多面能力演示（${prefix}）` },
-    children: [
-      { data: { text: '文本面与导图面共存' }, children: [] },
-      {
-        data: { text: `引用：[[note_id=${noteHtml}|face=text|title=HTML 与素材演示]]` },
-        children: [],
-      },
-    ],
-  }
+  const mindmapDocument = buildShowcaseMindmapDocument(prefix, noteHtml)
 
   const htmlMarkdown = `## HTML 与素材演示
 
