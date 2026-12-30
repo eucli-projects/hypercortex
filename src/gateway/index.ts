@@ -157,7 +157,12 @@ function createHyperCortexAppHostApi() {
     },
     host: {
       back: () => getCurrentWindow().hide(),
-      writeClipboardText: (text: string) => invoke('write_clipboard_text', { text: String(text ?? '') }),
+      ...(isTauriRuntime()
+        ? {
+            writeClipboardText: (text: string) => invoke('write_clipboard_text', { text: String(text ?? '') }),
+            readClipboardText: () => invoke<string>('read_clipboard_text'),
+          }
+        : {}),
     },
   }
 }

@@ -84,6 +84,7 @@ const mocks = vi.hoisted(() => {
       updateRainLinesConfig: vi.fn(),
     }
     keyCommand = {
+      addShortcut: vi.fn(),
       removeShortcut: vi.fn(),
     }
     command = {
@@ -94,10 +95,15 @@ const mocks = vi.hoisted(() => {
     renderer = {
       root,
       activeNodeList: [] as unknown[],
+      beingCopyData: null as unknown,
       findNodeByUid: vi.fn((uid: string) => (uid === 'node-uid' ? childNode : null)),
       setRootNodeCenter: vi.fn(),
-      copy: vi.fn(),
-      cut: vi.fn(),
+      copy: vi.fn(() => {
+        this.renderer.beingCopyData = [{ data: { text: '子节点' }, children: [] }]
+      }),
+      cut: vi.fn(() => {
+        this.renderer.beingCopyData = [{ data: { text: '子节点' }, children: [] }]
+      }),
       paste: vi.fn(),
       renderTimer: null as number | ReturnType<typeof setTimeout> | null,
       emitNodeActiveEventTimer: null as number | ReturnType<typeof setTimeout> | null,
@@ -161,6 +167,7 @@ const mocks = vi.hoisted(() => {
 vi.mock('./mindmapEngine', () => ({ MindMap: mocks.FakeMindMap }))
 
 import { MindmapCanvas } from './MindmapCanvas'
+import { clearSharedMindmapClipboard } from './mindmapClipboard'
 
 beforeAll(() => {
   ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -194,6 +201,7 @@ let host: HTMLDivElement | null = null
 beforeEach(() => {
   mocks.instances.length = 0
   mocks.observers.length = 0
+  clearSharedMindmapClipboard()
 })
 
 afterEach(() => {
@@ -216,6 +224,7 @@ function renderCanvas(
     rainbowLines?: boolean
     visible?: boolean
     shortcuts?: Record<string, string>
+    clipboard?: { writeText: (text: string) => Promise<void>; readText?: () => Promise<string> }
     onContentChange?: (next: string) => void
     onToggleRainbowLines?: (next: boolean) => void
     onUploadFiles?: (files: File[]) => Promise<any[]>
@@ -238,6 +247,7 @@ function renderCanvas(
         scale: 1,
         visible: extra?.visible,
         shortcuts: extra?.shortcuts,
+        clipboard: extra?.clipboard,
         onContentChange: extra?.onContentChange,
         onToggleRainbowLines: extra?.onToggleRainbowLines,
         onUploadFiles: extra?.onUploadFiles,
@@ -848,7 +858,10 @@ describe('MindmapCanvas 节点右键菜单', () => {
     dispatchNodeContextMenu(instance, mocks.childNode, { clientX: 120, clientY: 140 })
     act(() => findMenuItem('粘贴节点')!.click())
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
-    expect(instance.renderer.paste).toHaveBeenCalledTimes(1)
+    expect(instance.renderer.paste).not.toHaveBeenCalled()
+    expect(instance.execCommand).toHaveBeenCalledWith('INSERT_MULTI_CHILD_NODE', [mocks.childNode], [
+      { data: { text: '子节点' }, children: [] },
+    ])
 
     dispatchRightMousedown(rootEl, { clientX: 120, clientY: 140 })
     dispatchNodeContextMenu(instance, mocks.childNode, { clientX: 120, clientY: 140 })
@@ -955,6 +968,65 @@ describe('MindmapCanvas 粘贴上传附件与媒体弹窗', () => {
     expect(onUploadFiles).toHaveBeenCalledWith([file])
     expect(onResourcesAdded).toHaveBeenCalledWith([{ assetId: 'img9', ext: 'png', kind: 'image', mime: 'image/png', name: '截图.png' }])
     expect(instance.execCommand).toHaveBeenCalledWith('SET_NODE_TEXT', mocks.childNode, '子节点\n{{asset:img9.png||320}}')
+  })
+
+  it('初始化禁用导图库自带剪贴板并移除 Control+v；Ctrl+V 粘贴分支走原生 paste 事件，绝不调用 navigator.clipboard.read', async () => {
+    mockSize(800, 600)
+    const browserRead = vi.fn(async () => [])
+    const browserReadText = vi.fn(async () => '')
+    const prevDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { read: browserRead, readText: browserReadText, writeText: vi.fn(async () => {}) },
+    })
+
+    try {
+      const clipboard = {
+        writeText: vi.fn(async () => {}),
+        readText: vi.fn(async () => '子节点'),
+      }
+      const rootEl = renderCanvas(false, { visible: true, clipboard })
+      const instance = mocks.instances[0]
+      instance.renderer.activeNodeList = [mocks.childNode]
+
+      expect(instance.options.disabledClipboard).toBe(true)
+      expect(instance.keyCommand.removeShortcut).toHaveBeenCalledWith('Control+v')
+
+      // 右键复制节点 -> 通过桌面剪贴板写入纯文本
+      dispatchRightMousedown(rootEl, { clientX: 120, clientY: 140 })
+      dispatchNodeContextMenu(instance, mocks.childNode, { clientX: 120, clientY: 140 })
+      act(() => findMenuItem('复制节点')!.click())
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+      expect(clipboard.writeText).toHaveBeenCalledWith('子节点')
+
+      // 触发标准 Ctrl+V paste 事件 -> 直接粘贴分支子树，零调用 navigator.clipboard.read
+      instance.execCommand.mockClear()
+      const pasteEvent = new Event('paste', { bubbles: true, cancelable: true }) as ClipboardEvent
+      Object.defineProperty(pasteEvent, 'clipboardData', {
+        value: {
+          files: [],
+          items: [],
+          getData: (type: string) => (type === 'text/plain' ? '子节点' : ''),
+        },
+      })
+      await act(async () => {
+        document.body.dispatchEvent(pasteEvent)
+        await new Promise(resolve => setTimeout(resolve, 0))
+      })
+
+      expect(pasteEvent.defaultPrevented).toBe(true)
+      expect(instance.execCommand).toHaveBeenCalledWith('INSERT_MULTI_CHILD_NODE', [], [
+        { data: { text: '子节点' }, children: [] },
+      ])
+      expect(browserRead).not.toHaveBeenCalled()
+      expect(browserReadText).not.toHaveBeenCalled()
+    } finally {
+      if (prevDescriptor) {
+        Object.defineProperty(navigator, 'clipboard', prevDescriptor)
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).clipboard
+      }
+    }
   })
 
   it('阅读态点击导图节点内的图片或视频卡片时打开对应预览弹窗并上报播放态', () => {

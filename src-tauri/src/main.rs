@@ -163,6 +163,16 @@ fn write_clipboard_text(text: String) -> Result<(), String> {
         .map_err(|e| format!("写入剪贴板失败: {e}"))
 }
 
+#[tauri::command]
+fn read_clipboard_text() -> Result<String, String> {
+    let mut clipboard = arboard::Clipboard::new().map_err(|e| format!("打开剪贴板失败: {e}"))?;
+    match clipboard.get_text() {
+        Ok(text) => Ok(text),
+        Err(arboard::Error::ContentNotAvailable) => Ok(String::new()),
+        Err(e) => Err(format!("读取剪贴板失败: {e}")),
+    }
+}
+
 fn desktop_identifier() -> &'static str {
     #[cfg(debug_assertions)]
     {
@@ -227,6 +237,7 @@ fn main() {
             pasted_asset_staging::cleanup_staged_pasted_asset_files,
             hide_to_tray,
             write_clipboard_text,
+            read_clipboard_text,
             external_link_guard::open_external_url,
             app_ready,
             fw_initial_command,

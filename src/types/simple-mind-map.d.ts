@@ -23,6 +23,7 @@ declare module 'simple-mind-map' {
     root: SimpleMindMapNode | null
     isRendering?: boolean
     activeNodeList?: SimpleMindMapNode[]
+    beingCopyData?: unknown
     findNodeByUid(uid: string): SimpleMindMapNode | null
     setRootNodeCenter?: () => void
     copy?: () => void
