@@ -737,6 +737,15 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     setConflictOpen(true)
   }, [])
 
+  // 「收藏于」：从收藏夹文档单向反查，同时驱动工具栏星标状态与信息侧栏列表。
+  const favoriteFolders = React.useMemo(
+    () =>
+      favoritesDoc
+        ? collectFoldersForTarget(favoritesDoc, 'note', noteId).map(folder => ({ id: folder.id, title: folderTitle(favoritesDoc, folder.id) }))
+        : [],
+    [favoritesDoc, noteId],
+  )
+
   const faceNoteChrome = React.useMemo<FaceNoteChrome>(
     () => ({
       editing,
@@ -744,6 +753,8 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
       dirty,
       isDraft,
       packageAvailable,
+      canFavorite: !isDraft && !!favoritesDoc,
+      favorited: favoriteFolders.length > 0,
       conflict: !!conflict,
       infoSidebarVisible,
       bodyScrollRef,
@@ -762,6 +773,7 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
       onOpenConflict: handleOpenConflict,
       onOpenVersionHistory: requestOpenVersionHistory,
       onOpenLocalGraph: handleOpenLocalGraph,
+      onOpenFavorites: openFavoritesPicker,
       onOpenMoreMenu: setMoreMenuAnchorEl,
       onCopyNoteRef: handleCopyNoteRef,
       onToggleInfoSidebar: handleToggleInfoSidebar,
@@ -773,6 +785,8 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
       editTags,
       editTitle,
       editing,
+      favoriteFolders.length,
+      favoritesDoc,
       handleAddTag,
       handleCopyNoteRef,
       handleDiscardRequest,
@@ -786,22 +800,13 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
       infoSidebarVisible,
       isDraft,
       note.title,
+      openFavoritesPicker,
       packageAvailable,
       requestOpenVersionHistory,
       saving,
       setMoreMenuAnchorEl,
       tagInput,
     ],
-  )
-
-  // 「收藏于」：从收藏夹文档单向反查，按收藏夹创建顺序列出收藏了当前笔记的收藏夹。
-  // 草稿引用只活在内存文档中，因此草稿同样能被列出。
-  const favoriteFolders = React.useMemo(
-    () =>
-      infoSidebarVisible && favoritesDoc
-        ? collectFoldersForTarget(favoritesDoc, 'note', noteId).map(folder => ({ id: folder.id, title: folderTitle(favoritesDoc, folder.id) }))
-        : [],
-    [favoritesDoc, infoSidebarVisible, noteId],
   )
 
   if (!noteId) return null
@@ -885,9 +890,7 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
 
       <NoteDetailFileMenus
         packageAvailable={packageAvailable}
-        isDraft={isDraft}
         saving={saving}
-        canFavorite={!!favoritesDoc}
         deletableFaceIds={deletableFaceIds}
         faceManifests={faceManifests}
         moreMenuOpen={moreMenuOpen}
@@ -896,7 +899,6 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
         onOpenNoteDir={requestOpenNoteDir}
         onOpenVersionHistory={requestOpenVersionHistory}
         onOpenNoteSettings={() => setNoteSettingsOpen(true)}
-        onOpenFavorites={openFavoritesPicker}
         onRequestDeleteNote={requestDeleteNote}
         deleteFaceMenuOpen={deleteFaceMenuOpen}
         deleteFaceMenuAnchorEl={deleteFaceMenuAnchorEl}

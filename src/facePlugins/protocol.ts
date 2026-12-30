@@ -38,6 +38,10 @@ export type FaceNoteChrome = {
   isDraft: boolean
   /** 笔记已落盘且打包目录可用（控制版本历史、局部关系图、打开目录、笔记设置等入口可用性）。 */
   packageAvailable: boolean
+  /** 是否允许收藏当前笔记（非草稿且收藏夹文档已就绪）。 */
+  canFavorite: boolean
+  /** 当前笔记是否已被收入至少一个收藏夹（用于点亮工具栏星标）。 */
+  favorited?: boolean
   /** 本地未保存改动与外部改动冲突。 */
   conflict: boolean
   /** 右侧笔记信息侧栏是否展开。 */
@@ -63,7 +67,9 @@ export type FaceNoteChrome = {
   onOpenConflict: () => void
   onOpenVersionHistory: () => void
   onOpenLocalGraph: () => void
-  /** 锚定到面内「更多操作」按钮，唤出宿主权威文件菜单（打开目录、笔记设置、收藏、删除等）。 */
+  /** 打开收藏夹选择弹窗，将当前笔记收藏到指定收藏夹或调整所属收藏夹。 */
+  onOpenFavorites: () => void
+  /** 锚定到面内「更多操作」按钮，唤出宿主权威文件菜单（打开目录、笔记设置、删除等）。 */
   onOpenMoreMenu: (anchor: HTMLElement) => void
   onCopyNoteRef: () => void
   onToggleInfoSidebar: () => void

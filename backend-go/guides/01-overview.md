@@ -14,7 +14,7 @@ HyperCortex 是一个本地优先（Local-First）的知识工作台，采用桌
 | --- | --- |
 | **仓库（Repo）** | 彼此完全隔离的知识库空间。每把外部访问密钥严格绑定单个仓库，无法跨仓越权读写；CLI 无默认仓库，读写命令需显式指定 `-r <仓库id>`。 |
 | **笔记（Note）** | 知识库的基本单元，由唯一不变的 `noteId` 与存储目录 `dir`（如 `Notes/2026-12/...`）标识，包含标题、简介、标签、更新时间 `updatedAtMs` 及若干个「面」。 |
-| **面（Face）** | 一篇笔记可承载多种表达形态（目前支持 `markdown` 文本面、`html` 网页面、`mindmap` 思维导图面）。同篇笔记中每种面类型最多出现一次，按 `faceOrder` 排列。 |
+| **面（Face）** | 一篇笔记可承载多种表达形态（目前支持 `markdown` 文本面、`html` 网页面、`mindmap` 思维导图面、`list` 列表面）。同篇笔记中每种面类型最多出现一次，按 `faceOrder` 排列。 |
 | **附件池（Assets）** | 仓库级统一附件库，按内容哈希自动去重。上传图片、视频、PDF、Office 文档等文件后会得到 `assetId`、`ext` 与可直接粘贴进正文的 `marker`。 |
 | **收藏夹（Favorites）** | 仓库内的层级目录树，可组织子文件夹、笔记与附件的快捷引用；整棵收藏夹树共用顶层 `updatedAtMs` 作为乐观锁版本。 |
 | **版本快照（Versions）** | 针对单篇笔记手动发布的不可变历史快照（`commitName`），支持列出、读取与版本间 diff，用于重要里程碑留档。 |
@@ -24,5 +24,5 @@ HyperCortex 是一个本地优先（Local-First）的知识工作台，采用桌
 ## 3. 延伸指南
 
 - 写正文、插图片/附件、写笔记互引：运行 `hyp guide syntax`
-- 了解 `markdown` / `html` / `mindmap` 多面写法与设置项：运行 `hyp guide faces`
+- 了解 `markdown` / `html` / `mindmap` / `list` 多面写法与设置项：运行 `hyp guide faces`
 - 通过 CLI 安全读写、局部改字与并发防覆盖：运行 `hyp guide writing`

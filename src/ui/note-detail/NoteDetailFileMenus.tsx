@@ -8,13 +8,11 @@ import { useWorkspaceVisible } from '../workspaceVisibility'
 
 /**
  * 笔记详情宿主文件菜单：锚定到当前面内「更多操作」按钮，
- * 统一承载打开目录、版本历史、笔记设置、收藏、删除笔记与删除面子菜单。
+ * 统一承载打开目录、版本历史、笔记设置、删除笔记与删除面子菜单。
  */
 export type NoteDetailFileMenusProps = {
   packageAvailable: boolean
-  isDraft: boolean
   saving: boolean
-  canFavorite: boolean
   deletableFaceIds: string[]
   faceManifests: Record<string, HyperCortexNoteFaceManifestV2>
   moreMenuOpen: boolean
@@ -23,7 +21,6 @@ export type NoteDetailFileMenusProps = {
   onOpenNoteDir: () => void
   onOpenVersionHistory: () => void
   onOpenNoteSettings: () => void
-  onOpenFavorites: () => void
   onRequestDeleteNote: () => void
   deleteFaceMenuOpen: boolean
   deleteFaceMenuAnchorEl: HTMLElement | null
@@ -35,9 +32,7 @@ export type NoteDetailFileMenusProps = {
 export function NoteDetailFileMenus(props: NoteDetailFileMenusProps): React.ReactNode {
   const {
     packageAvailable,
-    isDraft,
     saving,
-    canFavorite,
     deletableFaceIds,
     faceManifests,
     moreMenuOpen,
@@ -46,7 +41,6 @@ export function NoteDetailFileMenus(props: NoteDetailFileMenusProps): React.Reac
     onOpenNoteDir,
     onOpenVersionHistory,
     onOpenNoteSettings,
-    onOpenFavorites,
     onRequestDeleteNote,
     deleteFaceMenuOpen,
     deleteFaceMenuAnchorEl,
@@ -79,9 +73,6 @@ export function NoteDetailFileMenus(props: NoteDetailFileMenusProps): React.Reac
           disabled={!packageAvailable}
         >
           笔记设置…
-        </MenuItem>
-        <MenuItem onClick={onOpenFavorites} disabled={isDraft || !canFavorite}>
-          收藏到…
         </MenuItem>
         <MenuItem onClick={() => onRequestDeleteNote()} disabled={saving} sx={menuDangerItemSx}>
           删除当前整个笔记…

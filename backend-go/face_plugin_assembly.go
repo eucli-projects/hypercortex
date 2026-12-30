@@ -10,6 +10,7 @@ import (
 
 	"fast-window-hypercortex-backend/faceplugin"
 	htmlplugin "fast-window-hypercortex-backend/faceplugins/html"
+	listplugin "fast-window-hypercortex-backend/faceplugins/list"
 	markdownplugin "fast-window-hypercortex-backend/faceplugins/markdown"
 	mindmapplugin "fast-window-hypercortex-backend/faceplugins/mindmap"
 )
@@ -19,6 +20,7 @@ func init() {
 	mustRegisterFacePlugin(markdownplugin.Plugin())
 	mustRegisterFacePlugin(htmlplugin.Plugin())
 	mustRegisterFacePlugin(mindmapplugin.Plugin())
+	mustRegisterFacePlugin(listplugin.Plugin())
 }
 
 func mustRegisterFacePlugin(plugin faceplugin.Plugin) {

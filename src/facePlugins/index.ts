@@ -1,4 +1,5 @@
 import { htmlFaceViewPlugin } from './html'
+import { listFaceViewPlugin } from './list'
 import { markdownFaceViewPlugin } from './markdown'
 import { mindmapFaceViewPlugin } from './mindmap'
 import { registerFaceViewPlugin } from './protocol'
@@ -11,6 +12,7 @@ export function assembleFaceViewPlugins(): void {
   registerFaceViewPlugin(markdownFaceViewPlugin)
   registerFaceViewPlugin(htmlFaceViewPlugin)
   registerFaceViewPlugin(mindmapFaceViewPlugin)
+  registerFaceViewPlugin(listFaceViewPlugin)
 }
 
 assembleFaceViewPlugins()

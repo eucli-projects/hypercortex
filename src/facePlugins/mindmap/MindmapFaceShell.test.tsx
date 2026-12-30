@@ -45,6 +45,8 @@ function makeChrome(overrides?: Partial<FaceNoteChrome>): FaceNoteChrome {
     dirty: false,
     isDraft: false,
     packageAvailable: true,
+    canFavorite: true,
+    favorited: false,
     conflict: false,
     infoSidebarVisible: false,
     title: '任务结构图',
@@ -62,6 +64,7 @@ function makeChrome(overrides?: Partial<FaceNoteChrome>): FaceNoteChrome {
     onOpenConflict: vi.fn(),
     onOpenVersionHistory: vi.fn(),
     onOpenLocalGraph: vi.fn(),
+    onOpenFavorites: vi.fn(),
     onOpenMoreMenu: vi.fn(),
     onCopyNoteRef: vi.fn(),
     onToggleInfoSidebar: vi.fn(),
@@ -135,10 +138,12 @@ describe('MindmapFaceShell 思维导图全幅内部顶栏壳', () => {
     act(() => {
       host!.querySelector<HTMLButtonElement>('button[aria-label="添加标签"]')!.click()
       host!.querySelector<HTMLButtonElement>('button[aria-label="删除标签 规划"]')!.click()
+      host!.querySelector<HTMLButtonElement>('button[aria-label="收藏到收藏夹"]')!.click()
       host!.querySelector<HTMLButtonElement>('button[aria-label="更多操作"]')!.click()
     })
     expect(chrome.onAddTag).toHaveBeenCalledTimes(1)
     expect(chrome.onRemoveTag).toHaveBeenCalledWith('规划')
+    expect(chrome.onOpenFavorites).toHaveBeenCalledTimes(1)
     expect(chrome.onOpenMoreMenu).toHaveBeenCalledTimes(1)
   })
 

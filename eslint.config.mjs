@@ -161,7 +161,7 @@ const TAURI_IMPORT_PATTERN = {
 }
 
 // 内建面插件导入隔离：同级面插件之间禁止互引，共享能力下沉到共享契约或宿主公共层。
-const FACE_PLUGIN_IDS = ['html', 'markdown', 'mindmap']
+const FACE_PLUGIN_IDS = ['html', 'list', 'markdown', 'mindmap']
 const FACE_PLUGIN_RELATIVE_PREFIXES = ['..', '../..', '../../..']
 
 function buildSiblingImportPattern(pluginId, siblingId) {

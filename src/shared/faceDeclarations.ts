@@ -22,8 +22,8 @@ type FaceSettingFieldBase = {
   description?: string
   /** 笔记级说明，可含 {global} 占位（全局值）。 */
   noteDescription?: string
-  /** 数值展示格式；percent 表示 0.95 → 95%。 */
-  format?: 'percent'
+  /** 数值展示格式；percent 表示 0.95 → 95%，lines 表示 20 → 20 行。 */
+  format?: 'percent' | 'lines'
 }
 
 export type FaceSettingEnumField = FaceSettingFieldBase & {

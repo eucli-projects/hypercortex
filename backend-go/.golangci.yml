@@ -42,6 +42,18 @@ linters:
           files:
             - '**/faceplugins/html/**'
           deny:
+            - pkg: fast-window-hypercortex-backend/faceplugins/list
+              desc: "面插件之间禁止直接互引：公共能力请经由 faceplugin 公开契约包协作"
+            - pkg: fast-window-hypercortex-backend/faceplugins/markdown
+              desc: "面插件之间禁止直接互引：公共能力请经由 faceplugin 公开契约包协作"
+            - pkg: fast-window-hypercortex-backend/faceplugins/mindmap
+              desc: "面插件之间禁止直接互引：公共能力请经由 faceplugin 公开契约包协作"
+        faceplugins-list-isolation:
+          files:
+            - '**/faceplugins/list/**'
+          deny:
+            - pkg: fast-window-hypercortex-backend/faceplugins/html
+              desc: "面插件之间禁止直接互引：公共能力请经由 faceplugin 公开契约包协作"
             - pkg: fast-window-hypercortex-backend/faceplugins/markdown
               desc: "面插件之间禁止直接互引：公共能力请经由 faceplugin 公开契约包协作"
             - pkg: fast-window-hypercortex-backend/faceplugins/mindmap
@@ -52,6 +64,8 @@ linters:
           deny:
             - pkg: fast-window-hypercortex-backend/faceplugins/html
               desc: "面插件之间禁止直接互引：公共能力请经由 faceplugin 公开契约包协作"
+            - pkg: fast-window-hypercortex-backend/faceplugins/list
+              desc: "面插件之间禁止直接互引：公共能力请经由 faceplugin 公开契约包协作"
             - pkg: fast-window-hypercortex-backend/faceplugins/mindmap
               desc: "面插件之间禁止直接互引：公共能力请经由 faceplugin 公开契约包协作"
         faceplugins-mindmap-isolation:
@@ -59,6 +73,8 @@ linters:
             - '**/faceplugins/mindmap/**'
           deny:
             - pkg: fast-window-hypercortex-backend/faceplugins/html
+              desc: "面插件之间禁止直接互引：公共能力请经由 faceplugin 公开契约包协作"
+            - pkg: fast-window-hypercortex-backend/faceplugins/list
               desc: "面插件之间禁止直接互引：公共能力请经由 faceplugin 公开契约包协作"
             - pkg: fast-window-hypercortex-backend/faceplugins/markdown
               desc: "面插件之间禁止直接互引：公共能力请经由 faceplugin 公开契约包协作"
