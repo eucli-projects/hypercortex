@@ -84,6 +84,53 @@ describe('mindmapShortcuts 纯守卫逻辑', () => {
     }
   })
 
+  it('只读态仅放行无修饰符的方向键导航，严格拦截编辑/删除/组合键及隐藏或遮罩状态', () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    try {
+      const state = {
+        readonly: true,
+        visible: true,
+        contextMenuOpen: false,
+        containerEl: container,
+      }
+
+      for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) {
+        const navEvent = new KeyboardEvent('keydown', { key, bubbles: true })
+        Object.defineProperty(navEvent, 'target', { value: document.body })
+        expect(shouldEnableMindmapLibraryShortcut(navEvent, state)).toBe(true)
+      }
+
+      for (const blocked of [
+        { key: 'Delete' },
+        { key: 'Backspace' },
+        { key: 'Tab' },
+        { key: 'Enter' },
+        { key: 'z', ctrlKey: true },
+        { key: 'a', ctrlKey: true },
+        { key: 'ArrowRight', shiftKey: true },
+        { key: 'ArrowLeft', ctrlKey: true },
+      ]) {
+        const event = new KeyboardEvent('keydown', { ...blocked, bubbles: true })
+        Object.defineProperty(event, 'target', { value: document.body })
+        expect(shouldEnableMindmapLibraryShortcut(event, state)).toBe(false)
+      }
+
+      const hiddenEvent = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })
+      Object.defineProperty(hiddenEvent, 'target', { value: document.body })
+      expect(shouldEnableMindmapLibraryShortcut(hiddenEvent, { ...state, visible: false })).toBe(false)
+
+      const externalInput = document.createElement('input')
+      document.body.appendChild(externalInput)
+      const inputEvent = new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })
+      Object.defineProperty(inputEvent, 'target', { value: externalInput })
+      expect(shouldEnableMindmapLibraryShortcut(inputEvent, state)).toBe(false)
+      externalInput.remove()
+    } finally {
+      container.remove()
+    }
+  })
+
   it('isShortRightClick 区分原地短按右键与超过阈值的右键拖动', () => {
     expect(isShortRightClick(null, { x: 100, y: 100 })).toBe(true)
     expect(isShortRightClick({ x: 100, y: 100 }, { x: 103, y: 104 })).toBe(true)

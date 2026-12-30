@@ -16,7 +16,7 @@ import 'simple-mind-map/dist/simpleMindMap.esm.css'
  * - Drag：节点拖拽（左键）。
  * - Select：左键框选多选。
  * - MindMapLayoutPro：思维导图布局的左右分支方向落数据，增删节点时分支不左右乱跳。
- * - KeyboardNavigation：编辑态键盘方向键（上下左右）切换选中节点。
+ * - KeyboardNavigation：键盘方向键（上下左右）切换选中节点（由严格方格导航与平滑跟随控制器接管）。
  * - AssociativeLine：跨分支关联线。
  * - OuterFrame：节点分组外框。
  * - RainbowLines：按一级分支自动彩色区分连线。

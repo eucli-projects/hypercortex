@@ -11,6 +11,7 @@ import { attachMindmapClipboard, type MindmapClipboardController } from './mindm
 import { attachMindmapDragAndSelectPolicy } from './mindmapCanvasDrag'
 import { buildMindmapNodeContextMenuItems, isShortRightClick, type Point2D } from './mindmapContextMenu'
 import { MindMap } from './mindmapEngine'
+import { attachMindmapGridNavigation, type MindmapGridNavController } from './mindmapGridNavigation'
 import { MindmapMediaDialogs, type MindmapVideoPreview } from './MindmapMediaDialogs'
 import { createMindmapAssetResolver, type MindmapAssetResolver } from './mindmapNodeAssets'
 import { buildMindmapNodeContent } from './mindmapNodeRefs'
@@ -26,6 +27,7 @@ import {
   shouldEnableMindmapLibraryShortcut,
   stripOverriddenMindmapShortcuts,
 } from './mindmapShortcuts'
+import { attachMindmapSmoothPan, type MindmapSmoothPanController } from './mindmapSmoothPan'
 import { attachMindmapSmoothZoom, type MindmapSmoothZoomController } from './mindmapSmoothZoom'
 import { buildMindmapSurfacePalette, mindmapThemeConfig } from './mindmapTheme'
 import {
@@ -95,6 +97,8 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
   const mindRef = React.useRef<MindMap | null>(null)
   const assetResolverRef = React.useRef<MindmapAssetResolver | null>(null)
   const richNodesRef = React.useRef<MindmapRichNodeController | null>(null)
+  const gridNavRef = React.useRef<MindmapGridNavController | null>(null)
+  const smoothPanRef = React.useRef<MindmapSmoothPanController | null>(null)
   const smoothZoomRef = React.useRef<MindmapSmoothZoomController | null>(null)
   const clipboardControllerRef = React.useRef<MindmapClipboardController | null>(null)
   const instanceIdRef = React.useRef(0)
@@ -227,6 +231,11 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           data: parseMindmapForRender(initial.content),
           viewData: initialViewData,
           readonly,
+          // 必须保持 isShowCreateChildBtnIcon 为默认 true：simple-mind-map 仅在首个节点构造时
+          // 往全局 MindMapNode.prototype 混入 removeQuickCreateChildBtn 等方法；若首个只读实例传入 false，
+          // 随后切到编辑态刷新数据会抛出 this.removeQuickCreateChildBtn is not a function。
+          // 只读态改由容器级样式隐藏加号按钮 + customQuickCreateChildBtnClick 空实现双重兜底。
+          customQuickCreateChildBtnClick: readonly ? () => {} : null,
           // 关闭构造期延迟入栈，改为绑定 data_change 前同步写入初始历史，
           // 既保证首次编辑即可撤销，又彻底避免初始化 100ms 后误发 data_change。
           addHistoryOnInit: false,
@@ -238,6 +247,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           mousewheelZoomActionReverse: true,
           // 接管滚轮缩放：改为帧率无关的连续顺滑缩放，并同步维护拖拽锚点防止边拖边滚乱跳。
           customHandleMousewheel: (event: WheelEvent) => {
+            smoothPanRef.current?.cancel()
             smoothZoomRef.current?.handleWheel(event)
           },
           // 阅读态与编辑态统一由左键拖动画布（编辑态左键拖非根节点仍走节点拖拽），
@@ -246,8 +256,8 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           // 禁用导图库自带的 navigator.clipboard.read 读取，彻底避免桌面端 WebView2 权限弹窗；
           // 复制、剪切、粘贴统一由 attachMindmapClipboard 通过标准 paste 事件与原生剪贴板承接。
           disabledClipboard: true,
-          // 键盘快捷键作用域统一交由 customCheckEnableShortcut 守卫（编辑态可见且无遮罩时放行），
-          // 不因鼠标移出画布而让方向键失效，同时规避隐藏页签与阅读态误接管。
+          // 键盘快捷键作用域统一交由 customCheckEnableShortcut 守卫（编辑态放行全部快捷键，阅读态仅放行方向键浏览），
+          // 不因鼠标移出画布而让方向键失效，同时规避隐藏页签、弹窗遮罩与阅读态误触发编辑命令。
           enableShortcutOnlyWhenMouseInSvg: false,
           customCheckEnableShortcut: (event: KeyboardEvent) =>
             shouldEnableMindmapLibraryShortcut(event, {
@@ -280,17 +290,37 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         return
       }
       mindRef.current = mind
+      if (readonly) {
+        mind.appendCss?.(
+          'hc-mindmap-readonly-ui',
+          '[data-mindmap-canvas-shell="1"][data-readonly="1"] .smm-quick-create-child-btn { display: none; pointer-events: none; }',
+        )
+      }
       hadInitialViewport = Boolean(initialViewport)
       lastAppliedViewportRef.current = initialViewport
       lastCommittedViewportRef.current = initialViewport
       userMovedViewportRef.current = false
       detachRichNodes = richNodes.attach(mind, { isReadonly: () => propsRef.current.readonly })
       detachDragPolicy = attachMindmapDragAndSelectPolicy(mind)
+      gridNavRef.current = attachMindmapGridNavigation(mind)
+      const scheduleAnimationFrame = (cb: FrameRequestCallback) => window.requestAnimationFrame(cb)
+      const cancelAnimationFrameById = (id: number) => window.cancelAnimationFrame(id)
       smoothZoomRef.current = attachMindmapSmoothZoom(mind, {
         minScale: MIN_SCALE,
         maxScale: MAX_SCALE,
-        scheduleFrame: cb => window.requestAnimationFrame(cb),
-        cancelFrame: id => window.cancelAnimationFrame(id),
+        scheduleFrame: scheduleAnimationFrame,
+        cancelFrame: cancelAnimationFrameById,
+        onSettled: () => {
+          userMovedViewportRef.current = true
+          commitViewport()
+        },
+      })
+      smoothPanRef.current = attachMindmapSmoothPan(mind, {
+        scheduleFrame: scheduleAnimationFrame,
+        cancelFrame: cancelAnimationFrameById,
+        onBeforeStart: () => {
+          smoothZoomRef.current?.cancel()
+        },
         onSettled: () => {
           userMovedViewportRef.current = true
           commitViewport()
@@ -356,7 +386,8 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         if (
           !applyingExternalViewportRef.current &&
           !didDragCanvas &&
-          !smoothZoomRef.current?.isAnimating()
+          !smoothZoomRef.current?.isAnimating() &&
+          !smoothPanRef.current?.isAnimating()
         ) {
           userMovedViewportRef.current = true
           commitViewport()
@@ -432,6 +463,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     return () => {
       disposed = true
       observer?.disconnect()
+      smoothPanRef.current?.cancel()
       smoothZoomRef.current?.cancel()
       if (mind) {
         const current = captureMindmapViewport(mind, instanceId)
@@ -444,6 +476,10 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           commitViewport()
         }
       }
+      smoothPanRef.current?.detach()
+      smoothPanRef.current = null
+      gridNavRef.current?.detach()
+      gridNavRef.current = null
       smoothZoomRef.current?.detach()
       smoothZoomRef.current = null
       detachDragPolicy?.()
@@ -471,6 +507,8 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     if (props.content === lastSentRef.current) return
     const parsed = parseMindmapForRender(props.content)
     lastSentRef.current = props.content
+    gridNavRef.current?.clearMemory()
+    smoothPanRef.current?.cancel()
     smoothZoomRef.current?.cancel()
     richNodesRef.current?.resetEditingState()
     mind.setData(parsed)
@@ -488,7 +526,10 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     const prev = prevDisplayRef.current
     const nextRainbow = props.rainbowLines ?? true
     if (mind) {
-      if (props.layout !== prev.layout) mind.setLayout(props.layout)
+      if (props.layout !== prev.layout) {
+        gridNavRef.current?.clearMemory()
+        mind.setLayout(props.layout)
+      }
       if (props.theme !== prev.theme || colorPreset.id !== prev.colorPresetId) {
         mind.setThemeConfig(mindmapThemeConfig(props.theme, colorPreset))
         richNodesRef.current?.refreshRichNodes()
@@ -497,6 +538,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         mind.rainbowLines?.updateRainLinesConfig?.({ open: nextRainbow })
       }
       if (props.scale !== prev.scale) {
+        smoothPanRef.current?.cancel()
         smoothZoomRef.current?.cancel()
         try {
           mind.view.setScale(props.scale)
@@ -510,6 +552,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         props.viewport.sourceId !== instanceIdRef.current &&
         !userMovedViewportRef.current
       ) {
+        smoothPanRef.current?.cancel()
         smoothZoomRef.current?.cancel()
         applyingExternalViewportRef.current = true
         try {
@@ -551,6 +594,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
 
   const applyScale = React.useCallback((next: number) => {
     const clamped = Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.round(next * 10) / 10))
+    smoothPanRef.current?.cancel()
     smoothZoomRef.current?.cancel()
     try {
       mindRef.current?.view.setScale(clamped)
@@ -573,6 +617,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
   }, [])
 
   const handleFitView = React.useCallback(() => {
+    smoothPanRef.current?.cancel()
     smoothZoomRef.current?.cancel()
     try {
       mindRef.current?.view.fit()
@@ -662,6 +707,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
   return (
     <div
       data-mindmap-canvas-shell="1"
+      data-readonly={props.readonly ? '1' : '0'}
       data-color-preset={surfacePalette.presetId}
       style={{ position: 'relative', width: '100%', height: '100%', minHeight: CANVAS_MIN_HEIGHT, backgroundColor: surfacePalette.canvasBg }}
     >

@@ -77,6 +77,7 @@ const mocks = vi.hoisted(() => {
     setThemeConfig = vi.fn()
     render = vi.fn()
     reRender = vi.fn()
+    appendCss = vi.fn()
     execCommand = vi.fn()
     export = vi.fn(async () => '')
     associativeLine = {
@@ -380,11 +381,18 @@ describe('MindmapCanvas 引擎装配与交互配置', () => {
     expect(instance.event.emit).toHaveBeenCalledWith('drag', rightMoveEvent, rightState)
   })
 
-  it('阅读态启用左键拖动画布，同时保留右键拖动画布能力', () => {
+  it('阅读态启用左键拖动画布，同时保留右键拖动画布能力，并通过只读样式与空回调屏蔽快捷加号（不污染全局原型）', () => {
     mockSize(800, 600)
-    renderCanvas(true)
+    const rootEl = renderCanvas(true)
     const instance = mocks.instances[0]
     expect(instance.options.useLeftKeySelectionRightKeyDrag).toBe(false)
+    expect(instance.options.isShowCreateChildBtnIcon).toBeUndefined()
+    expect(typeof instance.options.customQuickCreateChildBtnClick).toBe('function')
+    expect(rootEl.querySelector('[data-mindmap-canvas-shell="1"]')?.getAttribute('data-readonly')).toBe('1')
+    expect(instance.appendCss).toHaveBeenCalledWith(
+      'hc-mindmap-readonly-ui',
+      expect.stringContaining('.smm-quick-create-child-btn'),
+    )
 
     // 右键拖动桥接：单按右键移动时转发 drag 事件，保持右键也能拖动画布
     const rightMoveEvent = { preventDefault: vi.fn() }
@@ -644,16 +652,38 @@ describe('MindmapCanvas 键盘导航与快捷键守卫', () => {
     expect(check(bodyEvent)).toBe(false)
   })
 
-  it('阅读态下 customCheckEnableShortcut 始终返回 false，方向键不接管不平移', () => {
+  it('阅读态下 customCheckEnableShortcut 仅放行方向键浏览导航，严格拦截编辑/删除快捷键与隐藏态', () => {
     mockSize(800, 600)
     renderCanvas(true, { visible: true })
     const instance = mocks.instances[0]
     const check = instance.options.customCheckEnableShortcut as (e: KeyboardEvent) => boolean
     expect(typeof check).toBe('function')
 
-    const bodyEvent = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })
-    Object.defineProperty(bodyEvent, 'target', { value: document.body })
-    expect(check(bodyEvent)).toBe(false)
+    const arrowEvent = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true })
+    Object.defineProperty(arrowEvent, 'target', { value: document.body })
+    expect(check(arrowEvent)).toBe(true)
+
+    const deleteEvent = new KeyboardEvent('keydown', { key: 'Delete', bubbles: true })
+    Object.defineProperty(deleteEvent, 'target', { value: document.body })
+    expect(check(deleteEvent)).toBe(false)
+
+    const undoEvent = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })
+    Object.defineProperty(undoEvent, 'target', { value: document.body })
+    expect(check(undoEvent)).toBe(false)
+
+    act(() => {
+      activeRoot!.render(
+        React.createElement(MindmapCanvas, {
+          content: '{"data":{"text":"根"},"children":[]}',
+          readonly: true,
+          layout: 'mindMap',
+          theme: 'default',
+          scale: 1,
+          visible: false,
+        }),
+      )
+    })
+    expect(check(arrowEvent)).toBe(false)
   })
 })
 

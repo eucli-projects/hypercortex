@@ -4,11 +4,17 @@ declare module 'simple-mind-map' {
   export type SimpleMindMapNode = {
     uid?: string
     isRoot?: boolean
+    dir?: string
+    left?: number
+    top?: number
+    width?: number
+    height?: number
     children?: SimpleMindMapNode[]
     getData(key: string): unknown
     getStyle?: (prop: string, root?: boolean) => string
     isUseCustomNodeContent?: () => boolean
     reRender?: (recreateTypes?: string[], opt?: Record<string, unknown>) => boolean
+    active?: (event?: unknown) => void
   }
 
   export type SimpleMindMapTextEditShowParams = {
@@ -25,6 +31,13 @@ declare module 'simple-mind-map' {
     activeNodeList?: SimpleMindMapNode[]
     beingCopyData?: unknown
     findNodeByUid(uid: string): SimpleMindMapNode | null
+    expandToNodeUid?: (uid: string, callback?: () => void) => void
+    clearActiveNodeList?: () => void
+    clearActiveNodeListOnDrawClick?: (event: unknown, eventType?: string) => void
+    addNodeToActiveList?: (node: SimpleMindMapNode, notEmitBefore?: boolean) => void
+    emitNodeActiveEvent?: (node?: SimpleMindMapNode | null) => void
+    goTargetNode?: (node: string | SimpleMindMapNode, callback?: (target: SimpleMindMapNode) => void) => void
+    moveNodeToCenter?: (node: SimpleMindMapNode | null | undefined, resetScale?: boolean) => void
     setRootNodeCenter?: () => void
     copy?: () => void
     cut?: () => void
@@ -55,6 +68,7 @@ declare module 'simple-mind-map' {
     setMode(mode: string): void
     render(callback?: (() => void) | null, source?: string): void
     reRender?(callback?: (() => void) | null, source?: string): void
+    appendCss?(key: string, cssText: string): void
     resize(): void
     destroy(): void
     export?(type: string, isDownload?: boolean, name?: string, ...args: unknown[]): Promise<unknown>
@@ -62,6 +76,9 @@ declare module 'simple-mind-map' {
     width?: number
     height?: number
     opt?: {
+      layout?: string
+      readonly?: boolean
+      resetScaleOnMoveNodeToCenter?: boolean
       useLeftKeySelectionRightKeyDrag?: boolean
     }
     toPos?: (x: number, y: number) => { x: number; y: number }
@@ -89,7 +106,12 @@ declare module 'simple-mind-map' {
       addShortcut?: (key: string, fn: () => void) => void
       removeShortcut?: (key: string, fn?: () => void) => void
     }
+    keyboardNavigation?: {
+      focus?: (dir: string) => void
+    }
     command?: {
+      add?: (name: string, fn: (...args: any[]) => void) => void
+      remove?: (name: string, fn?: (...args: any[]) => void) => void
       originAddHistory?: () => void
     }
     associativeLine?: {
@@ -105,6 +127,7 @@ declare module 'simple-mind-map' {
       y: number
       sx: number
       sy: number
+      firstDrag?: boolean
       setScale(scale: number, cx?: number, cy?: number): void
       fit(getRbox?: unknown, enlarge?: boolean, fitPadding?: number): void
       transform?: () => void
