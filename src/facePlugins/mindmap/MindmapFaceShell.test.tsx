@@ -19,6 +19,8 @@ vi.hoisted(() => {
   }
 })
 
+import { ColorPresetProvider } from '../../ui/colorPresetContext'
+import { getColorPreset } from '../../ui/colorPresets'
 import type { FaceNoteChrome } from '../protocol'
 import { MindmapFaceShell } from './MindmapFaceShell'
 
@@ -165,5 +167,66 @@ describe('MindmapFaceShell 思维导图全幅内部顶栏壳', () => {
 
     expect(host.querySelector('[data-mindmap-note-header="1"]')).toBeNull()
     expect(host.querySelector('[data-testid="pure-canvas"]')).not.toBeNull()
+  })
+
+  it('顶部栏与壳体背景实时跟随应用颜色预设切换（含浅色预设与暗色衍生）', () => {
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    const chrome = makeChrome({ editing: false, tags: ['标签'] })
+    const root = createRoot(host)
+    activeRoot = root
+
+    act(() => {
+      root.render(
+        React.createElement(
+          ColorPresetProvider,
+          { value: getColorPreset('claude-paper') },
+          React.createElement(
+            MindmapFaceShell,
+            { note: chrome, theme: 'default' },
+            React.createElement('div', null, '画布'),
+          ),
+        ),
+      )
+    })
+
+    const headerClaude = host.querySelector<HTMLElement>('[data-mindmap-note-header="1"]')!
+    expect(headerClaude.getAttribute('data-color-preset')).toBe('claude-paper')
+
+    act(() => {
+      root.render(
+        React.createElement(
+          ColorPresetProvider,
+          { value: getColorPreset('gruvbox-walnut') },
+          React.createElement(
+            MindmapFaceShell,
+            { note: chrome, theme: 'default' },
+            React.createElement('div', null, '画布'),
+          ),
+        ),
+      )
+    })
+
+    const headerGruvbox = host.querySelector<HTMLElement>('[data-mindmap-note-header="1"]')!
+    expect(headerGruvbox.getAttribute('data-color-preset')).toBe('gruvbox-walnut')
+    expect(headerGruvbox.getAttribute('data-theme')).toBe('default')
+
+    act(() => {
+      root.render(
+        React.createElement(
+          ColorPresetProvider,
+          { value: getColorPreset('tokyo-day') },
+          React.createElement(
+            MindmapFaceShell,
+            { note: chrome, theme: 'dark' },
+            React.createElement('div', null, '暗色画布'),
+          ),
+        ),
+      )
+    })
+
+    const headerTokyoDark = host.querySelector<HTMLElement>('[data-mindmap-note-header="1"]')!
+    expect(headerTokyoDark.getAttribute('data-color-preset')).toBe('tokyo-day')
+    expect(headerTokyoDark.getAttribute('data-theme')).toBe('dark')
   })
 })

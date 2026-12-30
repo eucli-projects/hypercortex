@@ -4,6 +4,7 @@ import type { VaultScope } from '../../core'
 import type { AssetsService, ClipboardGateway } from '../../gateway/types'
 import type { HyperCortexNoteResourceRef } from '../../noteSchema'
 import { ContextMenu } from '../../ui/ContextMenu'
+import { useColorPreset } from '../../ui/colorPresetContext'
 import { useImageViewerController } from '../../ui/preview/useImageViewerController'
 import { areMindmapDataEquivalent, parseMindmapForRender, serializeMindmap, type MindmapNode } from './mindmapContent'
 import { attachMindmapClipboard, type MindmapClipboardController } from './mindmapClipboard'
@@ -26,7 +27,7 @@ import {
   stripOverriddenMindmapShortcuts,
 } from './mindmapShortcuts'
 import { attachMindmapSmoothZoom, type MindmapSmoothZoomController } from './mindmapSmoothZoom'
-import { mindmapThemeConfig } from './mindmapTheme'
+import { buildMindmapSurfacePalette, mindmapThemeConfig } from './mindmapTheme'
 import {
   applyMindmapViewport,
   areMindmapViewportsEquivalent,
@@ -83,6 +84,13 @@ let nextCanvasInstanceId = 1
  * 编辑态仅将当前进入行内文本编辑的单个节点退回原始文本，退出后自动恢复富渲染。
  */
 export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
+  const colorPreset = useColorPreset()
+  const colorPresetRef = React.useRef(colorPreset)
+  colorPresetRef.current = colorPreset
+  const surfacePalette = React.useMemo(
+    () => buildMindmapSurfacePalette(props.theme, colorPreset),
+    [colorPreset, props.theme],
+  )
   const containerRef = React.useRef<HTMLDivElement>(null)
   const mindRef = React.useRef<MindMap | null>(null)
   const assetResolverRef = React.useRef<MindmapAssetResolver | null>(null)
@@ -124,6 +132,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
   const prevDisplayRef = React.useRef({
     layout: props.layout,
     theme: props.theme,
+    colorPresetId: colorPreset.id,
     rainbowLines: props.rainbowLines ?? true,
     scale: props.scale,
   })
@@ -223,7 +232,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           addHistoryOnInit: false,
           layout: initial.layout,
           theme: 'default',
-          themeConfig: mindmapThemeConfig(initial.theme),
+          themeConfig: mindmapThemeConfig(initial.theme, colorPresetRef.current),
           rainbowLinesConfig: { open: initial.rainbowLines ?? true },
           mousewheelAction: 'zoom',
           mousewheelZoomActionReverse: true,
@@ -258,6 +267,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
               noteId => propsRef.current.resolveRefTitle?.(noteId) || noteId,
               {
                 theme: propsRef.current.theme,
+                colorPreset: colorPresetRef.current,
                 interactiveMode: propsRef.current.readonly ? 'read' : 'edit',
                 textColor: nodeColor || undefined,
                 resolveAsset: (_ref, parsed) => assetResolver.resolve(parsed),
@@ -291,6 +301,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       prevDisplayRef.current = {
         layout: initial.layout,
         theme: initial.theme,
+        colorPresetId: colorPresetRef.current.id,
         rainbowLines: initial.rainbowLines ?? true,
         scale: initial.scale,
       }
@@ -478,8 +489,8 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     const nextRainbow = props.rainbowLines ?? true
     if (mind) {
       if (props.layout !== prev.layout) mind.setLayout(props.layout)
-      if (props.theme !== prev.theme) {
-        mind.setThemeConfig(mindmapThemeConfig(props.theme))
+      if (props.theme !== prev.theme || colorPreset.id !== prev.colorPresetId) {
+        mind.setThemeConfig(mindmapThemeConfig(props.theme, colorPreset))
         richNodesRef.current?.refreshRichNodes()
       }
       if (nextRainbow !== prev.rainbowLines) {
@@ -512,8 +523,14 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       }
     }
     if (props.scale !== prev.scale) setViewScale(props.scale)
-    prevDisplayRef.current = { layout: props.layout, theme: props.theme, rainbowLines: nextRainbow, scale: props.scale }
-  }, [props.layout, props.theme, props.rainbowLines, props.scale, props.viewport])
+    prevDisplayRef.current = {
+      layout: props.layout,
+      theme: props.theme,
+      colorPresetId: colorPreset.id,
+      rainbowLines: nextRainbow,
+      scale: props.scale,
+    }
+  }, [colorPreset, props.layout, props.theme, props.rainbowLines, props.scale, props.viewport])
 
   React.useEffect(() => {
     if (!props.visible) {
@@ -643,7 +660,11 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
   }, [nodeMenu])
 
   return (
-    <div style={{ position: 'relative', width: '100%', height: '100%', minHeight: CANVAS_MIN_HEIGHT }}>
+    <div
+      data-mindmap-canvas-shell="1"
+      data-color-preset={surfacePalette.presetId}
+      style={{ position: 'relative', width: '100%', height: '100%', minHeight: CANVAS_MIN_HEIGHT, backgroundColor: surfacePalette.canvasBg }}
+    >
       <div
         ref={containerRef}
         tabIndex={-1}

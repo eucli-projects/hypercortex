@@ -2,41 +2,15 @@ import * as React from 'react'
 import { Box, IconButton, InputBase, Typography } from '@mui/material'
 import AddRoundedIcon from '@mui/icons-material/AddRounded'
 
+import { useColorPreset } from '../../ui/colorPresetContext'
 import { NotePrimaryActions, NoteUtilityActions } from '../chrome/NoteActionButtons'
 import type { FaceNoteChrome } from '../protocol'
-
-function buildHeaderTokens(dark: boolean) {
-  return dark
-    ? {
-        surface: 'rgba(26, 31, 43, 0.96)',
-        border: '1px solid rgba(255, 255, 255, 0.1)',
-        titleColor: '#f1f5f9',
-        titleBg: 'rgba(255, 255, 255, 0.07)',
-        titleHoverBg: 'rgba(255, 255, 255, 0.11)',
-        chipBg: 'rgba(255, 255, 255, 0.1)',
-        chipColor: '#e2e8f0',
-        chipRemoveColor: 'rgba(226, 232, 240, 0.6)',
-        chipRemoveHover: '#ffffff',
-        inputBg: 'rgba(255, 255, 255, 0.08)',
-      }
-    : {
-        surface: 'rgba(255, 255, 255, 0.92)',
-        border: '1px solid rgba(15, 23, 42, 0.08)',
-        titleColor: '#111827',
-        titleBg: 'rgba(15, 23, 42, 0.04)',
-        titleHoverBg: 'rgba(15, 23, 42, 0.07)',
-        chipBg: 'rgba(15, 23, 42, 0.06)',
-        chipColor: '#374151',
-        chipRemoveColor: 'rgba(0, 0, 0, 0.48)',
-        chipRemoveHover: '#111827',
-        inputBg: 'rgba(15, 23, 42, 0.05)',
-      }
-}
+import { buildMindmapSurfacePalette } from './mindmapTheme'
 
 /**
  * 思维导图全幅面壳：自主接管笔记主舞台，顶部以紧凑内部顶栏承载笔记操作、标题与标签
  *（阅读态无标签时收拢为单排，编辑态或有标签时以紧凑第二排展示标签），
- * 下方由导图画布全幅铺满，画布内原有悬浮小工具栏保持原样不动。
+ * 顶栏与画布容器均实时跟随应用当前颜色预设（浅色取预设表层/纸底，暗色由预设深色代码区色阶衍生）。
  * 预览场景未传入 note 契约时直接渲染纯画布。
  */
 export function MindmapFaceShell(props: {
@@ -45,13 +19,14 @@ export function MindmapFaceShell(props: {
   children?: React.ReactNode
 }): React.ReactNode {
   const { note, theme, children } = props
+  const colorPreset = useColorPreset()
 
   if (!note) {
     return <>{children}</>
   }
 
-  const dark = theme === 'dark'
-  const tokens = buildHeaderTokens(dark)
+  const palette = buildMindmapSurfacePalette(theme || 'default', colorPreset)
+  const dark = palette.dark
   const showTagsRow = note.editing || note.tags.length > 0
   const displayTitle = note.title || note.fallbackTitle || '未命名'
 
@@ -64,15 +39,17 @@ export function MindmapFaceShell(props: {
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
+        bgcolor: palette.canvasBg,
       }}
     >
       <Box
         data-mindmap-note-header="1"
         data-theme={dark ? 'dark' : 'default'}
+        data-color-preset={palette.presetId}
         sx={{
           flex: '0 0 auto',
-          bgcolor: tokens.surface,
-          borderBottom: tokens.border,
+          bgcolor: palette.headerBg,
+          boxShadow: palette.headerShadow,
           backdropFilter: 'blur(8px)',
           px: 1.5,
           py: 0.5,
@@ -99,12 +76,12 @@ export function MindmapFaceShell(props: {
                   px: 1,
                   py: 0.25,
                   borderRadius: 1.5,
-                  bgcolor: tokens.titleBg,
+                  bgcolor: palette.titleBg,
                   fontSize: 15,
                   lineHeight: 1.3,
                   fontWeight: 800,
-                  color: tokens.titleColor,
-                  '&:hover': { bgcolor: tokens.titleHoverBg },
+                  color: palette.titleColor,
+                  '&:hover': { bgcolor: palette.titleHoverBg },
                   '& input': { p: 0 },
                 }}
               />
@@ -118,7 +95,7 @@ export function MindmapFaceShell(props: {
                   fontSize: 15,
                   lineHeight: 1.3,
                   fontWeight: 800,
-                  color: tokens.titleColor,
+                  color: palette.titleColor,
                 }}
               >
                 {displayTitle}
@@ -152,8 +129,8 @@ export function MindmapFaceShell(props: {
                   pl: 1,
                   pr: note.editing ? 0.35 : 1,
                   borderRadius: 999,
-                  bgcolor: tokens.chipBg,
-                  color: tokens.chipColor,
+                  bgcolor: palette.chipBg,
+                  color: palette.chipColor,
                   fontSize: 11.5,
                   lineHeight: 1,
                   fontWeight: 600,
@@ -167,11 +144,11 @@ export function MindmapFaceShell(props: {
                     aria-label={`删除标签 ${tag}`}
                     onClick={() => note.onRemoveTag(tag)}
                     sx={{
-                      color: tokens.chipRemoveColor,
+                      color: palette.chipRemoveColor,
                       p: 0.2,
                       fontSize: 13,
                       lineHeight: 1,
-                      '&:hover': { bgcolor: tokens.titleHoverBg, color: tokens.chipRemoveHover },
+                      '&:hover': { bgcolor: palette.titleHoverBg, color: palette.chipRemoveHover },
                     }}
                   >
                     ×
@@ -189,7 +166,7 @@ export function MindmapFaceShell(props: {
                   pl: 1,
                   pr: 0.35,
                   borderRadius: 999,
-                  bgcolor: tokens.inputBg,
+                  bgcolor: palette.inputBg,
                   gap: 0.25,
                 }}
               >
@@ -208,7 +185,7 @@ export function MindmapFaceShell(props: {
                     minWidth: 76,
                     fontSize: 11.5,
                     lineHeight: 1,
-                    color: tokens.chipColor,
+                    color: palette.chipColor,
                     '& input': { p: 0 },
                   }}
                 />
@@ -217,9 +194,9 @@ export function MindmapFaceShell(props: {
                   aria-label="添加标签"
                   onClick={note.onAddTag}
                   sx={{
-                    color: tokens.chipRemoveColor,
+                    color: palette.chipRemoveColor,
                     p: 0.2,
-                    '&:hover': { bgcolor: tokens.titleHoverBg, color: tokens.chipRemoveHover },
+                    '&:hover': { bgcolor: palette.titleHoverBg, color: palette.chipRemoveHover },
                   }}
                 >
                   <AddRoundedIcon sx={{ fontSize: 14 }} />
@@ -230,7 +207,7 @@ export function MindmapFaceShell(props: {
         ) : null}
       </Box>
 
-      <Box sx={{ flex: 1, minHeight: 0, position: 'relative' }}>
+      <Box sx={{ flex: 1, minHeight: 0, position: 'relative', bgcolor: palette.canvasBg }}>
         {children}
       </Box>
     </Box>

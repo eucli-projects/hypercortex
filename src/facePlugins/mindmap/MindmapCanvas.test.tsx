@@ -3,6 +3,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import * as React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { ColorPresetProvider } from '../../ui/colorPresetContext'
+import { getColorPreset } from '../../ui/colorPresets'
 
 /**
  * 行为锁定测试（096 · 思维导图面）：
@@ -1283,5 +1285,88 @@ describe('MindmapCanvas 阅读/编辑态切换视角持久化', () => {
     expect(instance.view.y).toBe(55)
     expect(instance.view.transform).toHaveBeenCalled()
     expect(host.textContent).toContain('145%')
+  })
+})
+
+describe('MindmapCanvas 与应用颜色预设实时联动', () => {
+  it('默认态与暗色态均随 ColorPresetProvider 实时重算导图主题与悬浮工具条，消除写死白底', () => {
+    mockSize(800, 600)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const root = createRoot(host)
+    activeRoot = root
+
+    act(() => {
+      root.render(
+        React.createElement(
+          ColorPresetProvider,
+          { value: getColorPreset('claude-paper') },
+          React.createElement(MindmapCanvas, {
+            content: '{"data":{"text":"根"},"children":[]}',
+            readonly: true,
+            layout: 'logicalStructure',
+            theme: 'default',
+            scale: 1,
+          }),
+        ),
+      )
+    })
+
+    const instance = mocks.instances[0]
+    expect((instance.options.themeConfig as Record<string, any>).backgroundColor).toBe('#f5f4ed')
+    expect((instance.options.themeConfig as Record<string, any>).root.fillColor).toBe('#c96442')
+    const shell = host.querySelector<HTMLElement>('[data-mindmap-canvas-shell="1"]')!
+    expect(shell.getAttribute('data-color-preset')).toBe('claude-paper')
+    const toolbar = host.querySelector<HTMLElement>('[data-mindmap-toolbar="1"]')!
+    expect(toolbar.getAttribute('data-color-preset')).toBe('claude-paper')
+
+    // 实时切换全局颜色预设 -> 立即更新导图背景与配色
+    act(() => {
+      root.render(
+        React.createElement(
+          ColorPresetProvider,
+          { value: getColorPreset('gruvbox-walnut') },
+          React.createElement(MindmapCanvas, {
+            content: '{"data":{"text":"根"},"children":[]}',
+            readonly: true,
+            layout: 'logicalStructure',
+            theme: 'default',
+            scale: 1,
+          }),
+        ),
+      )
+    })
+
+    expect(instance.setThemeConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        backgroundColor: '#f2e5bc',
+        lineColor: '#af3a03',
+      }),
+    )
+    expect(host.querySelector<HTMLElement>('[data-mindmap-toolbar="1"]')?.getAttribute('data-color-preset')).toBe('gruvbox-walnut')
+
+    // 切到暗色主题 -> 取当前预设的深色代码区底色 (#282828)
+    instance.setThemeConfig.mockClear()
+    act(() => {
+      root.render(
+        React.createElement(
+          ColorPresetProvider,
+          { value: getColorPreset('gruvbox-walnut') },
+          React.createElement(MindmapCanvas, {
+            content: '{"data":{"text":"根"},"children":[]}',
+            readonly: true,
+            layout: 'logicalStructure',
+            theme: 'dark',
+            scale: 1,
+          }),
+        ),
+      )
+    })
+
+    expect(instance.setThemeConfig).toHaveBeenCalledWith(
+      expect.objectContaining({
+        backgroundColor: '#282828',
+      }),
+    )
   })
 })

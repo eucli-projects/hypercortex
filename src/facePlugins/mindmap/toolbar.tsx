@@ -13,6 +13,10 @@ import RestartAltRoundedIcon from '@mui/icons-material/RestartAltRounded'
 import UndoRoundedIcon from '@mui/icons-material/UndoRounded'
 import { Divider, IconButton, Menu, MenuItem, Tooltip } from '@mui/material'
 
+import { useColorPreset } from '../../ui/colorPresetContext'
+import type { HyperCortexColorPreset } from '../../ui/colorPresetTypes'
+import { buildMindmapSurfacePalette } from './mindmapTheme'
+
 export type MindmapExportFormat = 'png' | 'svg' | 'xmind'
 
 const LAYOUT_OPTIONS = [
@@ -34,47 +38,29 @@ const EXPORT_OPTIONS: { format: MindmapExportFormat; label: string }[] = [
   { format: 'xmind', label: '导出 XMind' },
 ]
 
-function buildToolbarVisualTokens(dark: boolean) {
+function buildToolbarVisualTokens(theme: string, preset: HyperCortexColorPreset) {
+  const palette = buildMindmapSurfacePalette(theme, preset)
   return {
-    container: dark
-      ? {
-          background: 'rgba(31, 36, 48, 0.92)',
-          border: '1px solid rgba(255, 255, 255, 0.12)',
-          boxShadow: '0 2px 10px rgba(0, 0, 0, 0.36)',
-        }
-      : {
-          background: 'rgba(255, 255, 255, 0.92)',
-          border: '1px solid rgba(0, 0, 0, 0.06)',
-          boxShadow: '0 1px 6px rgba(0, 0, 0, 0.14)',
-        },
-    textColor: dark ? 'rgba(226, 232, 240, 0.85)' : 'rgba(0, 0, 0, 0.6)',
-    dividerColor: dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.12)',
-    iconSx: dark
-      ? {
-          color: 'rgba(226, 232, 240, 0.82)',
-          p: 0.5,
-          '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.1)', color: '#ffffff' },
-          '&.Mui-disabled': { color: 'rgba(226, 232, 240, 0.25)' },
-        }
-      : {
-          color: 'rgba(0, 0, 0, 0.6)',
-          p: 0.5,
-          '&:hover': { bgcolor: 'rgba(0, 0, 0, 0.06)', color: '#111' },
-          '&.Mui-disabled': { color: 'rgba(0, 0, 0, 0.24)' },
-        },
-    activeIconSx: dark
-      ? {
-          color: '#a5b4fc',
-          bgcolor: 'rgba(99, 102, 241, 0.22)',
-          p: 0.5,
-          '&:hover': { bgcolor: 'rgba(99, 102, 241, 0.3)', color: '#c7d2fe' },
-        }
-      : {
-          color: '#4f46e5',
-          bgcolor: 'rgba(79, 70, 229, 0.1)',
-          p: 0.5,
-          '&:hover': { bgcolor: 'rgba(79, 70, 229, 0.16)', color: '#4338ca' },
-        },
+    dark: palette.dark,
+    presetId: palette.presetId,
+    container: {
+      background: palette.toolbarBg,
+      boxShadow: palette.toolbarShadow,
+    },
+    textColor: palette.toolbarTextColor,
+    dividerColor: palette.toolbarDividerColor,
+    iconSx: {
+      color: palette.iconColor,
+      p: 0.5,
+      '&:hover': { bgcolor: palette.iconHoverBg, color: palette.iconHoverColor },
+      '&.Mui-disabled': { color: palette.iconDisabledColor },
+    },
+    activeIconSx: {
+      color: palette.activeColor,
+      bgcolor: palette.activeBg,
+      p: 0.5,
+      '&:hover': { bgcolor: palette.activeHoverBg, color: palette.activeHoverColor },
+    },
   }
 }
 
@@ -128,13 +114,15 @@ export function MindmapFloatingToolbar(props: MindmapFloatingToolbarProps): Reac
   const [layoutAnchor, setLayoutAnchor] = React.useState<HTMLElement | null>(null)
   const [themeAnchor, setThemeAnchor] = React.useState<HTMLElement | null>(null)
   const [exportAnchor, setExportAnchor] = React.useState<HTMLElement | null>(null)
-  const dark = theme === 'dark'
-  const tokens = buildToolbarVisualTokens(dark)
+  const colorPreset = useColorPreset()
+  const tokens = buildToolbarVisualTokens(theme || 'default', colorPreset)
+  const dark = tokens.dark
 
   return (
     <div
       data-mindmap-toolbar="1"
       data-theme={dark ? 'dark' : 'default'}
+      data-color-preset={tokens.presetId}
       style={{
         display: 'flex',
         alignItems: 'center',
