@@ -156,6 +156,9 @@ func assertMindmapThemeSetting(t *testing.T, field map[string]any) {
 	if field["key"] != "theme" || field["kind"] != "enum" || field["label"] != "主题" || field["default"] != "default" {
 		t.Fatalf("theme field = %#v", field)
 	}
+	if field["allowCustomPrefix"] != "custom:" {
+		t.Fatalf("theme allowCustomPrefix = %#v, want custom:", field["allowCustomPrefix"])
+	}
 	options, ok := field["options"].([]any)
 	wantValues := []string{
 		"default",

@@ -19,10 +19,11 @@ func settingsDeclaration() []faceplugin.SettingField {
 			},
 		},
 		{
-			Key:     "theme",
-			Kind:    faceplugin.SettingKindEnum,
-			Label:   "主题",
-			Default: "default",
+			Key:               "theme",
+			Kind:              faceplugin.SettingKindEnum,
+			Label:             "主题",
+			Default:           "default",
+			AllowCustomPrefix: "custom:",
 			Options: []faceplugin.SettingOption{
 				{Value: "default", Label: "默认"},
 				{Value: "dark", Label: "暗色"},

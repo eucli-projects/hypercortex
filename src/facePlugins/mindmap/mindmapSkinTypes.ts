@@ -85,11 +85,12 @@ export type MindmapSkinPreviewSpec = {
 }
 
 export type MindmapSkinDefinition = {
-  id: MindmapSkinId
+  id: string
   label: string
   tagline: string
   category: MindmapSkinCategory
   dark: boolean
+  isCustom?: boolean
   rainbowColors?: readonly string[]
   surface?: MindmapSkinSurfaceSpec
   preview?: MindmapSkinPreviewSpec
@@ -175,7 +176,7 @@ export function makeMindmapNodeSpec(
 }
 
 export type CuratedSkinBlueprint = {
-  id: Exclude<MindmapSkinId, 'default' | 'dark'>
+  id: string
   label: string
   tagline: string
   category: 'light' | 'dark'

@@ -6,10 +6,27 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
 )
+
+var customEnumSuffixPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+
+// IsAllowedEnumValue 校验枚举值是否在声明选项内，或满足字段允许的自定义前缀及安全后缀规则（校验与归一化唯一单源）。
+func IsAllowedEnumValue(field SettingField, value string) bool {
+	for _, option := range field.Options {
+		if option.Value == value {
+			return true
+		}
+	}
+	if field.AllowCustomPrefix != "" && strings.HasPrefix(value, field.AllowCustomPrefix) {
+		suffix := strings.TrimPrefix(value, field.AllowCustomPrefix)
+		return customEnumSuffixPattern.MatchString(suffix)
+	}
+	return false
+}
 
 // ProtocolVersion 是当前协议版本；插件声明的版本必须一致才能注册。
 const ProtocolVersion = 1
@@ -49,9 +66,10 @@ type SettingField struct {
 	Description     string
 	NoteDescription string
 	Format          string
-	Default         any
-	Options         []SettingOption
-	Min             float64
+	Default           any
+	Options           []SettingOption
+	AllowCustomPrefix string
+	Min               float64
 	Max             float64
 	Step            float64
 }
@@ -61,16 +79,17 @@ func (field SettingField) MarshalJSON() ([]byte, error) {
 	switch field.Kind {
 	case SettingKindEnum:
 		payload := struct {
-			Key             string          `json:"key"`
-			Kind            string          `json:"kind"`
-			Label           string          `json:"label"`
-			GlobalLabel     string          `json:"globalLabel,omitempty"`
-			Description     string          `json:"description,omitempty"`
-			NoteDescription string          `json:"noteDescription,omitempty"`
-			Format          string          `json:"format,omitempty"`
-			Default         any             `json:"default"`
-			Options         []SettingOption `json:"options"`
-		}{Key: field.Key, Kind: field.Kind, Label: field.Label, GlobalLabel: field.GlobalLabel, Description: field.Description, NoteDescription: field.NoteDescription, Format: field.Format, Default: field.Default, Options: field.Options}
+			Key               string          `json:"key"`
+			Kind              string          `json:"kind"`
+			Label             string          `json:"label"`
+			GlobalLabel       string          `json:"globalLabel,omitempty"`
+			Description       string          `json:"description,omitempty"`
+			NoteDescription   string          `json:"noteDescription,omitempty"`
+			Format            string          `json:"format,omitempty"`
+			Default           any             `json:"default"`
+			Options           []SettingOption `json:"options"`
+			AllowCustomPrefix string          `json:"allowCustomPrefix,omitempty"`
+		}{Key: field.Key, Kind: field.Kind, Label: field.Label, GlobalLabel: field.GlobalLabel, Description: field.Description, NoteDescription: field.NoteDescription, Format: field.Format, Default: field.Default, Options: field.Options, AllowCustomPrefix: field.AllowCustomPrefix}
 		return json.Marshal(payload)
 	case SettingKindNumber:
 		payload := struct {

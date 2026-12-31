@@ -48,24 +48,37 @@ export const MINDMAP_SKIN_CATALOG: readonly MindmapSkinDefinition[] = [
   ...CURATED_DARK_MINDMAP_SKINS,
 ]
 
-export const MINDMAP_SKIN_IDS: readonly MindmapSkinId[] = MINDMAP_SKIN_CATALOG.map(skin => skin.id)
+export const MINDMAP_SKIN_IDS: readonly MindmapSkinId[] = MINDMAP_SKIN_CATALOG.map(skin => skin.id as MindmapSkinId)
 
 const SKIN_BY_ID = new Map<string, MindmapSkinDefinition>(MINDMAP_SKIN_CATALOG.map(skin => [skin.id, skin]))
 
-/** 按皮肤标识查找权威定义；未知或旧值安全回退到 default。 */
-export function resolveMindmapSkin(themeId: string | null | undefined): MindmapSkinDefinition {
+/** 按皮肤标识查找权威定义（优先匹配自定义皮肤，再查内置清单）；未知或已删除安全回退到 default。 */
+export function resolveMindmapSkin(
+  themeId: string | null | undefined,
+  customSkins?: readonly MindmapSkinDefinition[],
+): MindmapSkinDefinition {
   const key = String(themeId || '').trim()
+  if (key && Array.isArray(customSkins) && customSkins.length > 0) {
+    const customMatch = customSkins.find(skin => skin.id === key)
+    if (customMatch) return customMatch
+  }
   return SKIN_BY_ID.get(key) ?? MINDMAP_SKIN_CATALOG[0]
 }
 
 /** 判断指定导图皮肤是否属于深色外观。 */
-export function isMindmapDarkSkin(themeId: string | null | undefined): boolean {
-  return resolveMindmapSkin(themeId).dark
+export function isMindmapDarkSkin(
+  themeId: string | null | undefined,
+  customSkins?: readonly MindmapSkinDefinition[],
+): boolean {
+  return resolveMindmapSkin(themeId, customSkins).dark
 }
 
 /** 读取指定皮肤专属彩虹分支色板；随应用预设的两款返回 undefined 以保持原生默认彩虹色。 */
-export function mindmapSkinRainbowColors(themeId: string | null | undefined): readonly string[] | undefined {
-  return resolveMindmapSkin(themeId).rainbowColors
+export function mindmapSkinRainbowColors(
+  themeId: string | null | undefined,
+  customSkins?: readonly MindmapSkinDefinition[],
+): readonly string[] | undefined {
+  return resolveMindmapSkin(themeId, customSkins).rainbowColors
 }
 
 /** 获取指定皮肤用于微缩预览卡片的实时配色与结构摘要（随应用预设皮肤实时跟踪当前颜色预设）。 */

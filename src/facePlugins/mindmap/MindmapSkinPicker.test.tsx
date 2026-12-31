@@ -21,6 +21,8 @@ vi.hoisted(() => {
 
 import { ColorPresetProvider } from '../../ui/colorPresetContext'
 import { getColorPreset } from '../../ui/colorPresets'
+import { CustomMindmapSkinsProvider } from './customMindmapSkinsContext'
+import { MINDMAP_SKIN_IMPORT_TEMPLATE_JSON, validateAndParseCustomMindmapSkin } from './mindmapSkinImport'
 import { MINDMAP_SKIN_CATALOG } from './mindmapSkins'
 import { MindmapFloatingToolbar } from './toolbar'
 
@@ -107,5 +109,77 @@ describe('MindmapSkinPicker 导图外观皮肤可视化切换面板', () => {
       closeBtn!.click()
     })
     expect(trigger!.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('皮肤画廊接入自定义皮肤分组、导入弹窗触发、点选切换与删除回退', () => {
+    const parsed = validateAndParseCustomMindmapSkin({
+      rawJson: MINDMAP_SKIN_IMPORT_TEMPLATE_JSON,
+      nameOverride: '我的青瓷',
+    })
+    if (!parsed.ok) throw new Error('template invalid')
+
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    const onSelectTheme = vi.fn()
+    const onUpsert = vi.fn()
+    const onDelete = vi.fn()
+    const root = createRoot(host)
+    activeRoot = root
+
+    act(() => {
+      root.render(
+        React.createElement(
+          ColorPresetProvider,
+          { value: getColorPreset('claude-paper') },
+          React.createElement(
+            CustomMindmapSkinsProvider,
+            {
+              value: {
+                records: [parsed.record],
+                upsertSkin: onUpsert,
+                deleteSkin: onDelete,
+              },
+            },
+            React.createElement(MindmapFloatingToolbar, {
+              scale: 1,
+              onZoomIn: vi.fn(),
+              onZoomOut: vi.fn(),
+              onResetZoom: vi.fn(),
+              theme: parsed.record.id,
+              onSelectTheme,
+            }),
+          ),
+        ),
+      )
+    })
+
+    act(() => {
+      host!.querySelector<HTMLButtonElement>('button[aria-label="主题皮肤"]')!.click()
+    })
+
+    // 自定义分组可见并只列出自定义皮肤
+    const customTab = document.querySelector<HTMLButtonElement>('[data-mindmap-skin-filter="custom"]')
+    expect(customTab).not.toBeNull()
+    act(() => {
+      customTab!.click()
+    })
+    expect(document.querySelectorAll('[data-mindmap-skin-card]').length).toBe(1)
+
+    // 删除当前正在使用的自定义皮肤 -> 触发 onDelete 且主动切回 default 防止残留悬空标识
+    const deleteBtn = document.querySelector<HTMLButtonElement>(`[data-mindmap-skin-delete="${parsed.record.id}"]`)
+    expect(deleteBtn).not.toBeNull()
+    act(() => {
+      deleteBtn!.click()
+    })
+    expect(onDelete).toHaveBeenCalledWith(parsed.record.id)
+    expect(onSelectTheme).toHaveBeenCalledWith('default')
+
+    // 点击头部「导入 JSON」按钮 -> 打开外部导入弹窗
+    const importOpenBtn = document.querySelector<HTMLButtonElement>('button[data-mindmap-skin-open-import="1"]')
+    expect(importOpenBtn).not.toBeNull()
+    act(() => {
+      importOpenBtn!.click()
+    })
+    expect(document.querySelector('button[data-skin-import-validate="1"]')).not.toBeNull()
   })
 })

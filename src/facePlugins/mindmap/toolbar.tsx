@@ -15,7 +15,9 @@ import { Divider, IconButton, Menu, MenuItem, Tooltip } from '@mui/material'
 
 import { useColorPreset } from '../../ui/colorPresetContext'
 import type { HyperCortexColorPreset } from '../../ui/colorPresetTypes'
+import { useCustomMindmapSkins } from './customMindmapSkinsContext'
 import { MindmapSkinPicker } from './MindmapSkinPicker'
+import type { MindmapSkinDefinition } from './mindmapSkins'
 import { buildMindmapSurfacePalette, resolveMindmapSkin } from './mindmapTheme'
 
 export type MindmapExportFormat = 'png' | 'svg' | 'xmind'
@@ -34,8 +36,12 @@ const EXPORT_OPTIONS: { format: MindmapExportFormat; label: string }[] = [
   { format: 'xmind', label: '导出 XMind' },
 ]
 
-function buildToolbarVisualTokens(theme: string, preset: HyperCortexColorPreset) {
-  const palette = buildMindmapSurfacePalette(theme, preset)
+function buildToolbarVisualTokens(
+  theme: string,
+  preset: HyperCortexColorPreset,
+  customSkins?: readonly MindmapSkinDefinition[],
+) {
+  const palette = buildMindmapSurfacePalette(theme, preset, customSkins)
   return {
     dark: palette.dark,
     presetId: palette.presetId,
@@ -111,8 +117,9 @@ export function MindmapFloatingToolbar(props: MindmapFloatingToolbarProps): Reac
   const [themeAnchor, setThemeAnchor] = React.useState<HTMLElement | null>(null)
   const [exportAnchor, setExportAnchor] = React.useState<HTMLElement | null>(null)
   const colorPreset = useColorPreset()
-  const activeSkin = resolveMindmapSkin(theme)
-  const tokens = buildToolbarVisualTokens(activeSkin.id, colorPreset)
+  const { customSkins } = useCustomMindmapSkins()
+  const activeSkin = resolveMindmapSkin(theme, customSkins)
+  const tokens = buildToolbarVisualTokens(activeSkin.id, colorPreset, customSkins)
   const dark = tokens.dark
 
   return (

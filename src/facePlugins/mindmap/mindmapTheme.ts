@@ -5,6 +5,7 @@ import {
   isMindmapDarkSkin,
   mindmapSkinRainbowColors,
   resolveMindmapSkin,
+  type MindmapSkinDefinition,
   type MindmapSkinSurfaceSpec,
 } from './mindmapSkins'
 
@@ -202,8 +203,9 @@ function buildSurfacePaletteFromSpec(
 export function buildMindmapSurfacePalette(
   theme: string,
   preset: HyperCortexColorPreset = DEFAULT_PRESET,
+  customSkins?: readonly MindmapSkinDefinition[],
 ): MindmapSurfacePalette {
-  const skin = resolveMindmapSkin(theme)
+  const skin = resolveMindmapSkin(theme, customSkins)
   if (skin.surface) {
     return buildSurfacePaletteFromSpec(skin.id, preset.id, skin.surface)
   }
@@ -299,8 +301,9 @@ export function buildMindmapSurfacePalette(
 export function mindmapThemeConfig(
   theme: string,
   preset: HyperCortexColorPreset = DEFAULT_PRESET,
+  customSkins?: readonly MindmapSkinDefinition[],
 ): Record<string, unknown> {
-  const skin = resolveMindmapSkin(theme)
+  const skin = resolveMindmapSkin(theme, customSkins)
   if (skin.buildThemeConfig) {
     return skin.buildThemeConfig()
   }

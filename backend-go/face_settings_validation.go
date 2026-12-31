@@ -59,11 +59,11 @@ func validateFaceSettingValue(field faceplugin.SettingField, raw any) error {
 		if !ok {
 			return coded(codeInvalidFaceSetting, "面设置项 %s 需要字符串，收到 %s", field.Key, jsonValueTypeLabel(raw))
 		}
+		if faceplugin.IsAllowedEnumValue(field, text) {
+			return nil
+		}
 		optionValues := make([]string, 0, len(field.Options))
 		for _, option := range field.Options {
-			if option.Value == text {
-				return nil
-			}
 			optionValues = append(optionValues, option.Value)
 		}
 		return coded(codeInvalidFaceSetting, "面设置项 %s 取值 %s 不合法，可选值：%s", field.Key, formatSettingValue(raw), strings.Join(optionValues, "、"))
