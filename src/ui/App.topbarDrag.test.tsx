@@ -241,9 +241,15 @@ describe('HyperCortexApp 顶部栏挂载跨面入口后窗口拖拽回归保护'
     // 3. 点击跨面切换按钮、新增面按钮、右侧图标按钮：严禁触发拖拽
     firePointerDown(header.querySelector('[data-face-tab="mindmap"]')!, 0)
     firePointerDown(header.querySelector('button[aria-label="新增面"]')!, 0)
+    const backBtn = header.querySelector('button[aria-label="后退"]')!
+    const forwardBtn = header.querySelector('button[aria-label="前进"]')!
     const downloadsBtn = header.querySelector('button[aria-label="下载记录"]')!
     const favoritesBtn = header.querySelector('button[aria-label="收藏夹"]')!
+    expect(backBtn.compareDocumentPosition(forwardBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(forwardBtn.compareDocumentPosition(downloadsBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(downloadsBtn.compareDocumentPosition(favoritesBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    firePointerDown(backBtn, 0)
+    firePointerDown(forwardBtn, 0)
     firePointerDown(favoritesBtn, 0)
     firePointerDown(header.querySelector('button[aria-label="设置"]')!, 0)
     firePointerDown(downloadsBtn, 0)

@@ -13,6 +13,7 @@ import { RepoWorkspace } from './RepoWorkspace'
 import { HyperCortexShellProvider, type HyperCortexShellValue, type HyperCortexToolbarSlots } from './shellContext'
 import { ErrorBoundary } from './ErrorBoundary'
 import { bindTopbarWindowDrag } from './topbarWindowDrag'
+import { createTopbarCenterAlignController, type TopbarCenterAlignController } from './topbarCenterAlign'
 import { normalizeDefaultFaceKinds, normalizeFaceKindOrder } from '../facePreferences'
 import { filterCreatableFaceDeclarations, setFaceDeclarations, type FaceDeclaration } from '../facePlugins'
 import { normalizeFacePluginSettingsContainer } from '../facePlugins/settings'
@@ -130,12 +131,12 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
   }, [enqueueAppCommand])
 
   // ---- 工具栏槽位（现场工具栏与跨面切换器经 portal 渲染到外壳顶部栏）
-  const [toolbarLeftSlot, setToolbarLeftSlot] = React.useState<HTMLElement | null>(null)
   const [toolbarCenterSlot, setToolbarCenterSlot] = React.useState<HTMLElement | null>(null)
+  const [toolbarRightLeadingSlot, setToolbarRightLeadingSlot] = React.useState<HTMLElement | null>(null)
   const [toolbarRightSlot, setToolbarRightSlot] = React.useState<HTMLElement | null>(null)
   const toolbarSlots = React.useMemo<HyperCortexToolbarSlots>(
-    () => ({ left: toolbarLeftSlot, center: toolbarCenterSlot, right: toolbarRightSlot }),
-    [toolbarCenterSlot, toolbarLeftSlot, toolbarRightSlot],
+    () => ({ center: toolbarCenterSlot, rightLeading: toolbarRightLeadingSlot, right: toolbarRightSlot }),
+    [toolbarCenterSlot, toolbarRightLeadingSlot, toolbarRightSlot],
   )
 
   // ---- 切换仓库：目标入列/置尾，现场从不销毁。
@@ -288,6 +289,8 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
   const gatewayRef = React.useRef(gateway)
   gatewayRef.current = gateway
   const topbarDragCleanupRef = React.useRef<(() => void) | null>(null)
+  const centerAlignRef = React.useRef<TopbarCenterAlignController | null>(null)
+  if (!centerAlignRef.current) centerAlignRef.current = createTopbarCenterAlignController()
   const handleTopbarRef = React.useCallback((node: HTMLDivElement | null) => {
     topbarDragCleanupRef.current?.()
     topbarDragCleanupRef.current = node
@@ -295,6 +298,14 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
           void gatewayRef.current.host.startDragging()
         })
       : null
+    centerAlignRef.current?.setToolbar(node)
+  }, [])
+  const handleToolbarCenterSlotRef = React.useCallback((node: HTMLDivElement | null) => {
+    setToolbarCenterSlot(node)
+    centerAlignRef.current?.setCorridor(node)
+  }, [])
+  const registerNoteStageElement = React.useCallback((node: HTMLElement | null) => {
+    centerAlignRef.current?.setStage(node)
   }, [])
 
   const appCommands = React.useMemo(() => ({
@@ -317,6 +328,7 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
     pickDataDir,
     importLegacyData,
     toolbarSlots,
+    registerNoteStageElement,
     appCommands,
   }), [
     activeRepoId,
@@ -332,6 +344,7 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
     pickDataDir,
     refreshDataDirStatus,
     refreshRepos,
+    registerNoteStageElement,
     repos,
     toolbarSlots,
   ])
@@ -393,21 +406,18 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
                 justifyContent: 'space-between',
               }}
             >
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flex: '0 0 auto' }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ml: 6 }}>
-                  <RepoSwitcher
-                    repos={repos}
-                    activeRepoId={activeRepoId}
-                    residentCount={residentRepoIds.length}
-                    onSwitch={repoId => handleSwitchRepo(repoId)}
-                    onCreateRequest={() => setRepoCreateOpen(true)}
-                  />
-                  <Box ref={setToolbarLeftSlot} sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }} />
-                </Box>
+              <Box sx={{ display: 'flex', alignItems: 'center', pl: 1, gap: 0.5, flex: '0 0 auto' }}>
+                <RepoSwitcher
+                  repos={repos}
+                  activeRepoId={activeRepoId}
+                  residentCount={residentRepoIds.length}
+                  onSwitch={repoId => handleSwitchRepo(repoId)}
+                  onCreateRequest={() => setRepoCreateOpen(true)}
+                />
               </Box>
 
               <Box
-                ref={setToolbarCenterSlot}
+                ref={handleToolbarCenterSlotRef}
                 sx={{
                   flex: '1 1 0',
                   alignSelf: 'stretch',
@@ -421,6 +431,7 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
               />
 
               <Box sx={{ display: 'flex', alignItems: 'center', pr: 1, gap: 0.25, flex: '0 0 auto' }}>
+                <Box ref={setToolbarRightLeadingSlot} sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }} />
                 {gateway.downloads ? <DownloadsMenuButton downloads={gateway.downloads} /> : null}
                 <Box ref={setToolbarRightSlot} sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }} />
                 {standaloneWindowControls}

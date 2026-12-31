@@ -1,15 +1,25 @@
 import * as React from 'react'
-import { Box, Button, Typography } from '@mui/material'
+import { Box, Typography } from '@mui/material'
 import AddRoundedIcon from '@mui/icons-material/AddRounded'
-import AccountTreeRoundedIcon from '@mui/icons-material/AccountTreeRounded'
+import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded'
 import AttachFileRoundedIcon from '@mui/icons-material/AttachFileRounded'
-import NotesRoundedIcon from '@mui/icons-material/NotesRounded'
-import OpenInNewRoundedIcon from '@mui/icons-material/OpenInNewRounded'
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded'
+import StarBorderRoundedIcon from '@mui/icons-material/StarBorderRounded'
 import type { NoteMeta } from '../core'
-import { HomeNetworkOrbBackground } from './HomeNetworkOrbBackground'
+import { useColorPreset } from './colorPresetContext'
+import { HomeKineticMosaic } from './HomeKineticMosaic'
+import {
+  MOSAIC_SHAPE_PATHS,
+  buildHoldMorphTimeline,
+  buildLoopValues,
+  formatHomeCalendarDate,
+  formatRecentNoteDate,
+  selectVisibleRecentNotes,
+  type MosaicShapeId,
+} from './homeMosaicModel'
 import { unstyledButtonSurfaceSx } from './pluginUiStyles'
-import { FEATURE_TONES, type HyperCortexToneId, toneFgVar, toneFocusVisibleSx } from './uiTones'
+import { usePrefersReducedMotion } from './usePrefersReducedMotion'
+import type { HyperCortexToneId } from './uiTones'
 
 type HomePageStats = {
   noteCount: number
@@ -30,33 +40,134 @@ type HomePageProps = {
   onOpenNote: (note: NoteMeta) => void
 }
 
-function formatDate(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return '未知时间'
-  const d = new Date(ms)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+const ENTER_EASE = 'cubic-bezier(0.16, 1, 0.3, 1)'
+const HAPTIC_EASE = 'cubic-bezier(0.32, 0.72, 0, 1)'
+const TITLE_PARTS: { text: string; weight: number; accent: boolean }[] = [
+  { text: 'Hyper', weight: 800, accent: false },
+  { text: 'Cortex', weight: 300, accent: true },
+]
+const GLYPH_SEQUENCE: MosaicShapeId[] = ['circle', 'quarter', 'leaf', 'half']
+const GLYPH_TIMELINE = buildHoldMorphTimeline(GLYPH_SEQUENCE.length, 0.55)
+const RECENT_CARD_MOTIFS: { tone: HyperCortexToneId; from: MosaicShapeId; to: MosaicShapeId }[] = [
+  { tone: 'sage', from: 'circle', to: 'leaf' },
+  { tone: 'clay', from: 'quarter', to: 'circle' },
+  { tone: 'sky', from: 'half', to: 'square' },
+]
+
+function riseSx(delayMs: number) {
+  return {
+    '@keyframes hcHomeRise': {
+      '0%': { opacity: 0, transform: 'translate3d(0, 16px, 0)' },
+      '100%': { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+    },
+    animation: `hcHomeRise 720ms ${ENTER_EASE} both`,
+    animationDelay: `${delayMs}ms`,
+    '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+  }
 }
 
-function StatTile(props: { label: string; value: number | string; hint: string; tone: HyperCortexToneId }): React.ReactNode {
+/** 日期前的呼吸几何字形：在圆、扇、叶、半圆之间循环变形并缓慢自转。 */
+function MorphGlyph(): React.ReactNode {
+  const reducedMotion = usePrefersReducedMotion()
+  const clock = {
+    dur: '9s',
+    repeatCount: 'indefinite',
+    calcMode: 'spline' as const,
+    keyTimes: GLYPH_TIMELINE.keyTimes,
+    keySplines: GLYPH_TIMELINE.keySplines,
+  }
+  const pathValues = buildLoopValues(GLYPH_SEQUENCE.map(id => MOSAIC_SHAPE_PATHS[id])).join(';')
+  const rotateValues = buildLoopValues([0, 90, 180, 270].map(a => `${a} 50 50`))
+  rotateValues[rotateValues.length - 1] = '360 50 50'
+
   return (
-    <Box
-      sx={{
-        px: 1.5,
-        py: 1.25,
-        borderRadius: 3,
-        bgcolor: 'var(--hc-surface)',
-        boxShadow: '0 12px 28px var(--hc-shadow)',
-        minWidth: 0,
-      }}
-    >
-      <Typography sx={{ fontSize: 24, lineHeight: 1.1, fontWeight: 950, color: toneFgVar(props.tone) }}>{props.value}</Typography>
-      <Typography sx={{ mt: 0.35, fontSize: 12, fontWeight: 850, color: 'var(--hc-text)' }}>{props.label}</Typography>
-      <Typography sx={{ mt: 0.15, fontSize: 11, color: 'var(--hc-text-muted)' }} noWrap>{props.hint}</Typography>
+    <Box component="svg" viewBox="0 0 100 100" aria-hidden="true" sx={{ width: 16, height: 16, display: 'block', flexShrink: 0 }}>
+      <g>
+        {reducedMotion ? null : <animateTransform attributeName="transform" type="rotate" values={rotateValues.join(';')} {...clock} />}
+        <path d={MOSAIC_SHAPE_PATHS.circle} fill="var(--hc-primary)">
+          {reducedMotion ? null : <animate attributeName="d" values={pathValues} {...clock} />}
+        </path>
+      </g>
     </Box>
   )
 }
 
-function ActionCard(props: { title: string; body: string; icon: React.ReactNode; tone: HyperCortexToneId; onClick: () => void }): React.ReactNode {
+/** 逐字母错峰升起的标题。 */
+function KineticTitle(): React.ReactNode {
+  let letterIndex = 0
+  return (
+    <Typography
+      component="h1"
+      aria-label="HyperCortex"
+      sx={{
+        mt: 2.5,
+        fontSize: { xs: '2.75rem', sm: '3.5rem', md: '4.4rem' },
+        lineHeight: 1.04,
+        letterSpacing: '-0.045em',
+        color: 'var(--hc-text)',
+        userSelect: 'none',
+        whiteSpace: 'nowrap',
+        '@keyframes hcHomeLetter': {
+          '0%': { opacity: 0, transform: 'translate3d(0, 0.42em, 0) rotate(6deg)' },
+          '100%': { opacity: 1, transform: 'translate3d(0, 0, 0) rotate(0deg)' },
+        },
+      }}
+    >
+      {TITLE_PARTS.map(part => (
+        <Box
+          key={part.text}
+          component="span"
+          aria-hidden="true"
+          sx={{ fontWeight: part.weight, color: part.accent ? 'var(--hc-primary)' : 'inherit' }}
+        >
+          {Array.from(part.text).map(char => {
+            const delay = 80 + letterIndex * 42
+            letterIndex += 1
+            return (
+              <Box
+                key={`${part.text}-${delay}`}
+                component="span"
+                sx={{
+                  display: 'inline-block',
+                  animation: `hcHomeLetter 760ms ${ENTER_EASE} both`,
+                  animationDelay: `${delay}ms`,
+                  '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+                }}
+              >
+                {char}
+              </Box>
+            )
+          })}
+        </Box>
+      ))}
+    </Typography>
+  )
+}
+
+function QuietMetric(props: { value: number; unit: string; delayMs: number }): React.ReactNode {
+  return (
+    <Box sx={{ display: 'inline-flex', alignItems: 'baseline', gap: 0.75, ...riseSx(props.delayMs) }}>
+      <Typography
+        component="span"
+        sx={{
+          fontSize: { xs: 26, md: 30 },
+          lineHeight: 1,
+          fontWeight: 350,
+          letterSpacing: '-0.03em',
+          color: 'var(--hc-text)',
+          fontVariantNumeric: 'tabular-nums',
+        }}
+      >
+        {props.value}
+      </Typography>
+      <Typography component="span" sx={{ fontSize: 12, fontWeight: 500, color: 'var(--hc-text-subtle)' }}>
+        {props.unit}
+      </Typography>
+    </Box>
+  )
+}
+
+function QuietTextTrigger(props: { label: string; icon: React.ReactNode; onClick: () => void }): React.ReactNode {
   return (
     <Box
       component="button"
@@ -64,134 +175,310 @@ function ActionCard(props: { title: string; body: string; icon: React.ReactNode;
       onClick={props.onClick}
       sx={{
         ...unstyledButtonSurfaceSx,
-        width: '100%',
-        minHeight: 116,
-        p: 1.5,
-        textAlign: 'left',
-        borderRadius: 3,
-        bgcolor: 'var(--hc-surface)',
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 0.65,
+        height: 38,
+        px: 1.5,
+        borderRadius: 999,
+        bgcolor: 'transparent',
+        color: 'var(--hc-text-muted)',
+        fontSize: 13,
+        fontWeight: 600,
+        whiteSpace: 'nowrap',
         cursor: 'pointer',
-        boxShadow: '0 10px 26px var(--hc-shadow)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 1,
-        transition: 'transform .16s ease, box-shadow .16s ease, background-color .16s ease',
-        '&:hover': {
-          transform: 'translateY(-2px)',
-          boxShadow: '0 14px 34px var(--hc-shadow-strong)',
-          bgcolor: 'var(--hc-surface-soft)',
-        },
-        '&:focus-visible': toneFocusVisibleSx(props.tone, '0 14px 34px var(--hc-shadow-strong)'),
+        transition: `background-color 240ms ${HAPTIC_EASE}, color 240ms ${HAPTIC_EASE}, transform 180ms ${HAPTIC_EASE}`,
+        '& .hc-trigger-icon': { display: 'inline-flex', transition: `transform 360ms ${HAPTIC_EASE}` },
+        '&:hover': { bgcolor: 'var(--hc-surface-soft)', color: 'var(--hc-text)' },
+        '&:hover .hc-trigger-icon': { transform: 'rotate(-12deg) scale(1.12)' },
+        '&:active': { transform: 'scale(0.97)' },
+        '&:focus-visible': { bgcolor: 'var(--hc-primary-soft)', color: 'var(--hc-primary)' },
       }}
     >
-      <Box sx={{ width: 34, height: 34, borderRadius: 2.5, bgcolor: 'var(--hc-surface)', color: toneFgVar(props.tone), display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 8px 18px var(--hc-shadow)' }}>
+      <Box component="span" className="hc-trigger-icon">
         {props.icon}
       </Box>
-      <Box>
-        <Typography sx={{ fontSize: 14, fontWeight: 950, color: 'var(--hc-text)' }}>{props.title}</Typography>
-        <Typography sx={{ mt: 0.35, fontSize: 12, lineHeight: 1.55, color: 'var(--hc-text-muted)' }}>{props.body}</Typography>
+      <Box component="span">{props.label}</Box>
+    </Box>
+  )
+}
+
+function PrimaryCreateButton(props: { onClick: () => void }): React.ReactNode {
+  return (
+    <Box
+      component="button"
+      type="button"
+      onClick={props.onClick}
+      sx={{
+        ...unstyledButtonSurfaceSx,
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 1.5,
+        height: 48,
+        pl: 2.75,
+        pr: 0.9,
+        borderRadius: 999,
+        bgcolor: 'var(--hc-text)',
+        color: 'var(--hc-surface)',
+        fontSize: 14,
+        fontWeight: 700,
+        letterSpacing: '0.02em',
+        whiteSpace: 'nowrap',
+        cursor: 'pointer',
+        boxShadow: '0 14px 32px var(--hc-shadow-strong)',
+        transition: `transform 280ms ${HAPTIC_EASE}, box-shadow 280ms ${HAPTIC_EASE}`,
+        '& .hc-create-orb': {
+          width: 32,
+          height: 32,
+          borderRadius: 999,
+          bgcolor: 'var(--hc-primary)',
+          color: 'var(--hc-surface)',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          transition: `transform 460ms ${HAPTIC_EASE}`,
+        },
+        '&:hover': { transform: 'translate3d(0, -2px, 0)', boxShadow: '0 20px 42px var(--hc-shadow-strong)' },
+        '&:hover .hc-create-orb': { transform: 'rotate(90deg) scale(1.08)' },
+        '&:active': { transform: 'scale(0.97)' },
+        '&:focus-visible': { outline: '2px solid var(--hc-primary)', outlineOffset: 3 },
+      }}
+    >
+      <Box component="span">新建笔记</Box>
+      <Box component="span" className="hc-create-orb">
+        <AddRoundedIcon sx={{ fontSize: 18 }} />
       </Box>
     </Box>
   )
 }
 
-function RecentNoteRow(props: { note: NoteMeta; onOpen: (note: NoteMeta) => void }): React.ReactNode {
-  const { note, onOpen } = props
+function RecentNoteCard(props: {
+  note: NoteMeta
+  index: number
+  nowMs: number
+  onOpen: (note: NoteMeta) => void
+}): React.ReactNode {
+  const { note, index, nowMs, onOpen } = props
+  const motif = RECENT_CARD_MOTIFS[index % RECENT_CARD_MOTIFS.length]
+
   return (
     <Box
       component="button"
       type="button"
+      data-home-recent-note={note.id}
       onClick={() => onOpen(note)}
       sx={{
         ...unstyledButtonSurfaceSx,
         width: '100%',
-        bgcolor: 'transparent',
-        cursor: 'pointer',
+        minWidth: 0,
         textAlign: 'left',
+        p: 1.5,
+        pr: 2,
+        borderRadius: '20px',
+        bgcolor: 'var(--hc-surface)',
+        boxShadow: '0 6px 20px var(--hc-shadow)',
+        cursor: 'pointer',
         display: 'grid',
-        gridTemplateColumns: '1fr auto',
+        gridTemplateColumns: '48px minmax(0, 1fr) 18px',
         alignItems: 'center',
-        gap: 1.25,
-        px: 1.25,
-        py: 1,
-        borderRadius: 2.5,
-        '&:hover': { bgcolor: 'var(--hc-surface-soft)' },
-        '&:focus-visible': { bgcolor: 'var(--hc-primary-soft)', boxShadow: '0 10px 24px var(--hc-shadow)' },
+        gap: 1.5,
+        ...riseSx(520 + index * 90),
+        transition: `transform 300ms ${HAPTIC_EASE}, box-shadow 300ms ${HAPTIC_EASE}`,
+        '& .hc-recent-shape': {
+          d: `path("${MOSAIC_SHAPE_PATHS[motif.from]}")`,
+          transformOrigin: '50px 50px',
+          transition: `d 620ms ${HAPTIC_EASE}, transform 620ms ${HAPTIC_EASE}`,
+        },
+        '& .hc-recent-arrow': {
+          opacity: 0,
+          transform: 'translate3d(-6px, 0, 0)',
+          transition: `opacity 260ms ${HAPTIC_EASE}, transform 320ms ${HAPTIC_EASE}`,
+        },
+        '&:hover': { transform: 'translate3d(0, -3px, 0)', boxShadow: '0 16px 36px var(--hc-shadow-strong)' },
+        '&:hover .hc-recent-shape': { d: `path("${MOSAIC_SHAPE_PATHS[motif.to]}")`, transform: 'rotate(90deg)' },
+        '&:hover .hc-recent-arrow': { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+        '&:active': { transform: 'scale(0.985)' },
+        '&:focus-visible': { bgcolor: 'var(--hc-primary-soft)' },
       }}
     >
-      <Box sx={{ minWidth: 0 }}>
-        <Typography sx={{ fontSize: 13.5, fontWeight: 850, color: 'var(--hc-text)' }} noWrap>{note.title || '未命名'}</Typography>
-        <Typography sx={{ mt: 0.2, fontSize: 11.5, color: 'var(--hc-text-subtle)' }} noWrap>{note.description || formatDate(note.updatedAtMs)}</Typography>
+      <Box
+        sx={{
+          width: 48,
+          height: 48,
+          borderRadius: '14px',
+          bgcolor: `var(--hc-tone-${motif.tone}-bg)`,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Box component="svg" viewBox="0 0 100 100" aria-hidden="true" sx={{ width: 28, height: 28, display: 'block' }}>
+          <path className="hc-recent-shape" d={MOSAIC_SHAPE_PATHS[motif.from]} fill={`var(--hc-tone-${motif.tone}-fg)`} />
+        </Box>
       </Box>
-      <OpenInNewRoundedIcon sx={{ fontSize: 16, color: 'var(--hc-text-subtle)' }} />
+
+      <Box sx={{ minWidth: 0 }}>
+        <Typography noWrap sx={{ fontSize: 14, fontWeight: 700, lineHeight: 1.35, color: 'var(--hc-text)' }}>
+          {note.title || '未命名'}
+        </Typography>
+        <Typography noWrap sx={{ mt: 0.25, fontSize: 12, lineHeight: 1.45, color: 'var(--hc-text-subtle)' }}>
+          {note.description || formatRecentNoteDate(note.updatedAtMs, nowMs)}
+        </Typography>
+      </Box>
+
+      <ArrowForwardRoundedIcon className="hc-recent-arrow" sx={{ fontSize: 18, color: 'var(--hc-text-muted)' }} />
     </Box>
   )
 }
 
 export function HomePage(props: HomePageProps): React.ReactNode {
-  const { stats, recentNotes, onCreateNote, onOpenIndex, onOpenAttachments, onOpenAllNotes, onOpenSearch, onOpenNote } = props
+  const {
+    stats,
+    recentNotes,
+    activeWorkspaceTitle,
+    onCreateNote,
+    onOpenIndex,
+    onOpenAttachments,
+    onOpenAllNotes,
+    onOpenSearch,
+    onOpenNote,
+  } = props
+  const preset = useColorPreset()
+  const now = new Date()
+  const nowMs = now.getTime()
+  const visibleRecent = selectVisibleRecentNotes(recentNotes, 3)
 
   return (
-    <Box sx={{ width: '100%', maxWidth: 1180, mx: 'auto', display: 'flex', flexDirection: 'column', gap: 2.25 }}>
+    <Box
+      component="main"
+      data-home-page="1"
+      data-color-preset={preset.id}
+      sx={{
+        position: 'relative',
+        flex: '1 1 auto',
+        width: '100%',
+        minHeight: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'center',
+        overflowX: 'hidden',
+      }}
+    >
       <Box
         sx={{
-          position: 'relative',
-          overflow: 'hidden',
-          borderRadius: 5,
-          px: { xs: 2, md: 3 },
-          py: { xs: 2.25, md: 3 },
-          bgcolor: 'var(--hc-surface-soft)',
-          boxShadow: '0 18px 44px var(--hc-shadow-strong)',
+          width: '100%',
+          maxWidth: 1100,
+          mx: 'auto',
+          px: { xs: 1.5, sm: 3, md: 4.5 },
+          py: { xs: 2.5, md: 4 },
+          display: 'flex',
+          flexDirection: 'column',
+          gap: { xs: 4, md: 6 },
         }}
       >
-        <HomeNetworkOrbBackground />
-        <Box sx={{ position: 'relative', zIndex: 1, display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1.35fr) minmax(320px, .65fr)' }, gap: 2.5, alignItems: 'end' }}>
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1fr) minmax(320px, 0.92fr)' },
+            gap: { xs: 4, md: 7 },
+            alignItems: 'center',
+          }}
+        >
+          <Box sx={{ minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+            <Box
+              sx={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 1.25,
+                color: 'var(--hc-text-subtle)',
+                fontSize: 12.5,
+                fontWeight: 550,
+                letterSpacing: '0.04em',
+                fontVariantNumeric: 'tabular-nums',
+                ...riseSx(0),
+              }}
+            >
+              <MorphGlyph />
+              <Box component="span">{formatHomeCalendarDate(now)}</Box>
+              {activeWorkspaceTitle ? (
+                <Box component="span" sx={{ color: 'var(--hc-text-muted)' }}>
+                  {activeWorkspaceTitle}
+                </Box>
+              ) : null}
+            </Box>
+
+            <KineticTitle />
+
+            <Box sx={{ mt: 4.5, display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 4, rowGap: 1.5 }}>
+              <QuietMetric value={stats.noteCount} unit="篇笔记" delayMs={420} />
+              <QuietMetric value={stats.assetCount} unit="份附件" delayMs={480} />
+              <QuietMetric value={stats.workspaceCount} unit="个工作区" delayMs={540} />
+            </Box>
+
+            <Box sx={{ mt: 4.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.25, ...riseSx(600) }}>
+              <PrimaryCreateButton onClick={onCreateNote} />
+              <QuietTextTrigger label="快速搜索" icon={<SearchRoundedIcon sx={{ fontSize: 16 }} />} onClick={onOpenSearch} />
+              <QuietTextTrigger label="收藏夹" icon={<StarBorderRoundedIcon sx={{ fontSize: 16 }} />} onClick={onOpenIndex} />
+              <QuietTextTrigger label="附件" icon={<AttachFileRoundedIcon sx={{ fontSize: 16 }} />} onClick={onOpenAttachments} />
+            </Box>
+          </Box>
+
           <Box sx={{ minWidth: 0 }}>
-            <Typography sx={{ fontSize: 12, letterSpacing: '.08em', textTransform: 'uppercase', fontWeight: 950, color: 'var(--hc-text-subtle)' }}>HyperCortex Workspace</Typography>
-            <Typography sx={{ mt: 0.75, fontSize: { xs: 30, md: 42 }, lineHeight: 1.05, fontWeight: 950, color: 'var(--hc-text)', maxWidth: 720 }}>
-              hypercortex
-            </Typography>
-            <Box sx={{ mt: 2, display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-              <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={onCreateNote} sx={{ borderRadius: 999, px: 2, fontWeight: 900, textTransform: 'none' }}>
-                新建笔记
-              </Button>
+            <HomeKineticMosaic noteCount={stats.noteCount} assetCount={stats.assetCount} />
+          </Box>
+        </Box>
+
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 0.5, ...riseSx(480) }}>
+            <Typography sx={{ fontSize: 13, fontWeight: 700, color: 'var(--hc-text-muted)' }}>最近更新</Typography>
+            <Box
+              component="button"
+              type="button"
+              onClick={onOpenAllNotes}
+              sx={{
+                ...unstyledButtonSurfaceSx,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 0.5,
+                px: 1,
+                py: 0.5,
+                borderRadius: 999,
+                color: 'var(--hc-text-muted)',
+                fontSize: 12.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+                transition: `color 220ms ${HAPTIC_EASE}, background-color 220ms ${HAPTIC_EASE}`,
+                '& .hc-all-arrow': { transition: `transform 260ms ${HAPTIC_EASE}` },
+                '&:hover': { color: 'var(--hc-text)', bgcolor: 'var(--hc-surface-soft)' },
+                '&:hover .hc-all-arrow': { transform: 'translate3d(3px, 0, 0)' },
+              }}
+            >
+              <Box component="span">全部笔记</Box>
+              <ArrowForwardRoundedIcon className="hc-all-arrow" sx={{ fontSize: 14 }} />
             </Box>
           </Box>
 
-          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1 }}>
-            <StatTile label="笔记" value={stats.noteCount} hint="知识库条目" tone={FEATURE_TONES.notes} />
-            <StatTile label="附件" value={stats.assetCount} hint="素材池文件" tone={FEATURE_TONES.assets} />
-            <StatTile label="打开" value={stats.openTabCount} hint="当前标签" tone={FEATURE_TONES.search} />
-            <StatTile label="工作区" value={stats.workspaceCount} hint="上下文切换" tone={FEATURE_TONES.index} />
-          </Box>
-        </Box>
-      </Box>
-
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, .9fr) minmax(360px, .55fr)' }, gap: 2 }}>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 1.25 }}>
-          <ActionCard title="打开索引" body="进入可视化收藏夹，把笔记、附件和文件夹组织成你的知识地图。" icon={<AccountTreeRoundedIcon fontSize="small" />} tone={FEATURE_TONES.index} onClick={onOpenIndex} />
-          <ActionCard title="全部笔记" body="按更新时间浏览知识库，适合找最近写过但还没放进索引的内容。" icon={<NotesRoundedIcon fontSize="small" />} tone={FEATURE_TONES.notes} onClick={onOpenAllNotes} />
-          <ActionCard title="附件池" body="管理图片、视频、PDF、Word 等素材，并复制可嵌入笔记的引用标记。" icon={<AttachFileRoundedIcon fontSize="small" />} tone={FEATURE_TONES.assets} onClick={onOpenAttachments} />
-          <ActionCard title="快速搜索" body="用标题直达笔记或附件；当库变大时，这会比翻列表更稳定。" icon={<SearchRoundedIcon fontSize="small" />} tone={FEATURE_TONES.search} onClick={onOpenSearch} />
-        </Box>
-
-        <Box sx={{ borderRadius: 4, bgcolor: 'var(--hc-surface)', boxShadow: '0 10px 26px var(--hc-shadow)', overflow: 'hidden' }}>
-          <Box sx={{ px: 1.5, py: 1.25, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
-            <Box>
-              <Typography sx={{ fontSize: 14, fontWeight: 950, color: 'var(--hc-text)' }}>最近更新</Typography>
-              <Typography sx={{ mt: 0.15, fontSize: 11.5, color: 'var(--hc-text-subtle)' }}>继续刚才的思路，不丢上下文</Typography>
+          {visibleRecent.length > 0 ? (
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: {
+                  xs: '1fr',
+                  sm: `repeat(${Math.min(visibleRecent.length, 2)}, minmax(0, 1fr))`,
+                  md: `repeat(${visibleRecent.length}, minmax(0, 1fr))`,
+                },
+                gap: 1.5,
+              }}
+            >
+              {visibleRecent.map((note, index) => (
+                <RecentNoteCard key={note.id} note={note} index={index} nowMs={nowMs} onOpen={onOpenNote} />
+              ))}
             </Box>
-            <Button size="small" onClick={onOpenAllNotes} sx={{ borderRadius: 999, fontSize: 12, fontWeight: 900, textTransform: 'none' }}>全部</Button>
-          </Box>
-
-          <Box sx={{ p: 0.75 }}>
-            {recentNotes.length ? recentNotes.map(note => <RecentNoteRow key={note.id} note={note} onOpen={onOpenNote} />) : (
-              <Box sx={{ px: 1.25, py: 2 }}>
-                <Typography sx={{ fontSize: 13, fontWeight: 850, color: 'var(--hc-text)' }}>还没有笔记</Typography>
-                <Typography sx={{ mt: 0.35, fontSize: 12, lineHeight: 1.6, color: 'var(--hc-text-muted)' }}>先新建一条笔记，主页就会自动显示最近更新。</Typography>
-              </Box>
-            )}
-          </Box>
+          ) : (
+            <Box sx={{ px: 2.25, py: 2, borderRadius: '20px', bgcolor: 'var(--hc-surface)', boxShadow: '0 6px 20px var(--hc-shadow)', ...riseSx(520) }}>
+              <Typography sx={{ fontSize: 13, color: 'var(--hc-text-muted)' }}>还没有笔记，新建一篇开始吧。</Typography>
+            </Box>
+          )}
         </Box>
       </Box>
     </Box>

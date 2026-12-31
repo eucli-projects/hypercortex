@@ -9,10 +9,13 @@ declare module 'simple-mind-map' {
     top?: number
     width?: number
     height?: number
+    parent?: SimpleMindMapNode | null
     children?: SimpleMindMapNode[]
+    group?: { node?: Node | null }
     getData(key: string): unknown
     getStyle?: (prop: string, root?: boolean) => string
     isUseCustomNodeContent?: () => boolean
+    hasCustomPosition?: () => boolean
     reRender?: (recreateTypes?: string[], opt?: Record<string, unknown>) => boolean
     active?: (event?: unknown) => void
   }
@@ -29,12 +32,17 @@ declare module 'simple-mind-map' {
     root: SimpleMindMapNode | null
     isRendering?: boolean
     activeNodeList?: SimpleMindMapNode[]
+    layout?: {
+      doLayout?: (callback: (root: SimpleMindMapNode) => void) => void
+    } | null
+    setLayout?: () => void
     beingCopyData?: unknown
     findNodeByUid(uid: string): SimpleMindMapNode | null
     expandToNodeUid?: (uid: string, callback?: () => void) => void
     clearActiveNodeList?: () => void
     clearActiveNodeListOnDrawClick?: (event: unknown, eventType?: string) => void
     addNodeToActiveList?: (node: SimpleMindMapNode, notEmitBefore?: boolean) => void
+    removeNodeFromActiveList?: (node: SimpleMindMapNode) => void
     emitNodeActiveEvent?: (node?: SimpleMindMapNode | null) => void
     goTargetNode?: (node: string | SimpleMindMapNode, callback?: (target: SimpleMindMapNode) => void) => void
     moveNodeToCenter?: (node: SimpleMindMapNode | null | undefined, resetScale?: boolean) => void
@@ -99,7 +107,15 @@ declare module 'simple-mind-map' {
       drawTransform?: { scaleX: number; scaleY: number; translateX: number; translateY: number }
     }
     select?: {
+      isMousedown?: boolean
+      isSelecting?: boolean
+      mouseDownX?: number
+      mouseDownY?: number
+      mouseMoveX?: number
+      mouseMoveY?: number
+      checkInNodes?: () => void
       onMousedown?: (event: MouseEvent) => void
+      onMouseup?: () => void
     }
     editNodeClassList?: string[]
     keyCommand?: {
@@ -112,6 +128,8 @@ declare module 'simple-mind-map' {
     command?: {
       add?: (name: string, fn: (...args: any[]) => void) => void
       remove?: (name: string, fn?: (...args: any[]) => void) => void
+      pause?: () => void
+      recovery?: () => void
       originAddHistory?: () => void
     }
     associativeLine?: {

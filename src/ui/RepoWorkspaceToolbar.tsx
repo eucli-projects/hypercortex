@@ -125,8 +125,8 @@ export function RepoWorkspaceToolbar(props: RepoWorkspaceToolbarProps) {
   const goBackDisabled = navigation.backCount <= 0 || navigation.modalOpen
   const goForwardDisabled = navigation.forwardCount <= 0 || navigation.modalOpen
 
-  const leftNode = (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+  const rightLeadingNode = (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
       <NavIconButton ariaLabel="后退" disabled={goBackDisabled} onClick={navigation.onBack}>
         <ArrowBackRoundedIcon fontSize="small" />
       </NavIconButton>
@@ -301,7 +301,7 @@ export function RepoWorkspaceToolbar(props: RepoWorkspaceToolbarProps) {
 
   return (
     <>
-      {slots.left ? createPortal(leftNode, slots.left) : null}
+      {slots.rightLeading ? createPortal(rightLeadingNode, slots.rightLeading) : null}
       {slots.right ? createPortal(rightNode, slots.right) : null}
     </>
   )

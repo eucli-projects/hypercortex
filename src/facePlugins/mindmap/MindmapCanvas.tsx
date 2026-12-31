@@ -10,12 +10,23 @@ import { useImageViewerController } from '../../ui/preview/useImageViewerControl
 import { areMindmapDataEquivalent, parseMindmapForRender, serializeMindmap, type MindmapNode } from './mindmapContent'
 import { attachMindmapClipboard, type MindmapClipboardController } from './mindmapClipboard'
 import { attachMindmapDragAndSelectPolicy } from './mindmapCanvasDrag'
-import { buildMindmapNodeContextMenuItems, isShortRightClick, type Point2D } from './mindmapContextMenu'
+import {
+  buildMindmapNodeContextMenuItems,
+  buildMindmapOuterFrameContextMenuItems,
+  isShortRightClick,
+  type Point2D,
+} from './mindmapContextMenu'
 import { MindMap } from './mindmapEngine'
 import { attachMindmapGridNavigation, type MindmapGridNavController } from './mindmapGridNavigation'
 import { MindmapMediaDialogs, type MindmapVideoPreview } from './MindmapMediaDialogs'
 import { createMindmapAssetResolver, type MindmapAssetResolver } from './mindmapNodeAssets'
 import { buildMindmapNodeContent } from './mindmapNodeRefs'
+import {
+  attachMindmapOuterFrame,
+  nodeHasOuterFrame,
+  type MindmapOuterFrameController,
+  type MindmapOuterFrameNodeLike,
+} from './mindmapOuterFrame'
 import {
   bindMindmapNodeInteractions,
   cancelPendingMindmapTimers,
@@ -67,14 +78,26 @@ export type MindmapCanvasProps = {
   onToggleRainbowLines?: (next: boolean) => void
 }
 
-type MindmapNodeMenuState = {
-  x: number
-  y: number
-  isRoot: boolean
-  hasChildren: boolean
-  expanded: boolean
-  node: MindmapRichNodeLike
-}
+type MindmapContextMenuState =
+  | {
+      kind: 'node'
+      x: number
+      y: number
+      isRoot: boolean
+      hasChildren: boolean
+      expanded: boolean
+      hasOuterFrame: boolean
+      node: MindmapRichNodeLike
+      selectedNodes: MindmapRichNodeLike[]
+    }
+  | {
+      kind: 'outerFrame'
+      x: number
+      y: number
+      hasText: boolean
+      dashed: boolean
+      strokeColor: string
+    }
 
 const MIN_SCALE = 0.2
 const MAX_SCALE = 4
@@ -100,9 +123,11 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
   const assetResolverRef = React.useRef<MindmapAssetResolver | null>(null)
   const richNodesRef = React.useRef<MindmapRichNodeController | null>(null)
   const gridNavRef = React.useRef<MindmapGridNavController | null>(null)
+  const outerFrameRef = React.useRef<MindmapOuterFrameController | null>(null)
   const smoothPanRef = React.useRef<MindmapSmoothPanController | null>(null)
   const smoothZoomRef = React.useRef<MindmapSmoothZoomController | null>(null)
   const clipboardControllerRef = React.useRef<MindmapClipboardController | null>(null)
+  const syncCanvasSizeRef = React.useRef<(() => boolean) | null>(null)
   const instanceIdRef = React.useRef(0)
   if (instanceIdRef.current === 0) instanceIdRef.current = nextCanvasInstanceId++
   const lastCommittedViewportRef = React.useRef<MindmapViewportSnapshot | null>(props.viewport ?? null)
@@ -121,18 +146,18 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
   const [videoPreview, setVideoPreview] = React.useState<MindmapVideoPreview | null>(null)
   const lastActiveUidRef = React.useRef('')
   const rightDownPosRef = React.useRef<Point2D | null>(null)
-  const [nodeMenu, setNodeMenu] = React.useState<MindmapNodeMenuState | null>(null)
-  const nodeMenuOpen = Boolean(nodeMenu) && !props.readonly && props.visible !== false
-  const nodeMenuOpenRef = React.useRef(nodeMenuOpen)
-  nodeMenuOpenRef.current = nodeMenuOpen
+  const [contextMenu, setContextMenu] = React.useState<MindmapContextMenuState | null>(null)
+  const contextMenuOpen = Boolean(contextMenu) && !props.readonly && props.visible !== false
+  const contextMenuOpenRef = React.useRef(contextMenuOpen)
+  contextMenuOpenRef.current = contextMenuOpen
 
   const toastCb = React.useCallback((message: string) => propsRef.current.onToast?.(message), [])
   const imageViewer = useImageViewerController({ toast: toastCb })
   const openImageViewerRef = React.useRef(imageViewer.controller.actions.openImageViewer)
   openImageViewerRef.current = imageViewer.controller.actions.openImageViewer
 
-  const closeNodeMenu = React.useCallback(() => {
-    setNodeMenu(null)
+  const closeContextMenu = React.useCallback(() => {
+    setContextMenu(null)
   }, [])
 
   const prevDisplayRef = React.useRef({
@@ -153,7 +178,34 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     let disposed = false
     let didDragCanvas = false
     let hadInitialViewport = false
+    let lastSyncedWidth = 0
+    let lastSyncedHeight = 0
     const instanceId = instanceIdRef.current
+
+    const readContainerSize = (): { width: number; height: number } => {
+      const rect = el.getBoundingClientRect()
+      const width = rect.width > 0 ? rect.width : el.clientWidth
+      const height = rect.height > 0 ? rect.height : el.clientHeight
+      return { width, height }
+    }
+
+    const syncCanvasSize = (): boolean => {
+      if (!mind || disposed) return false
+      const { width, height } = readContainerSize()
+      if (width <= 0 || height <= 0) return false
+      if (Math.abs(width - lastSyncedWidth) < 0.5 && Math.abs(height - lastSyncedHeight) < 0.5) {
+        return false
+      }
+      lastSyncedWidth = width
+      lastSyncedHeight = height
+      try {
+        mind.resize?.()
+      } catch {
+        /* 容器尺寸同步失败忽略 */
+      }
+      return true
+    }
+    syncCanvasSizeRef.current = syncCanvasSize
 
     const commitViewport = () => {
       if (!mind) return
@@ -208,8 +260,10 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       const command = resolveMindmapDeclaredShortcutCommand(event, propsRef.current.shortcuts, {
         readonly: propsRef.current.readonly,
         visible: propsRef.current.visible,
-        contextMenuOpen: nodeMenuOpenRef.current,
-        isTextEditing: Boolean(current.renderer?.textEdit?.isShowTextEdit?.()),
+        contextMenuOpen: contextMenuOpenRef.current,
+        isTextEditing: Boolean(
+          current.renderer?.textEdit?.isShowTextEdit?.() || outerFrameRef.current?.isTextEditing(),
+        ),
         containerEl: el,
         editNodeClassList: current.editNodeClassList,
       })
@@ -245,6 +299,8 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           theme: 'default',
           themeConfig: mindmapThemeConfig(initial.theme, colorPresetRef.current),
           rainbowLinesConfig: { open: initial.rainbowLines ?? true },
+          outerFramePaddingX: 10,
+          outerFramePaddingY: 10,
           mousewheelAction: 'zoom',
           mousewheelZoomActionReverse: true,
           // 接管滚轮缩放：改为帧率无关的连续顺滑缩放，并同步维护拖拽锚点防止边拖边滚乱跳。
@@ -265,7 +321,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
             shouldEnableMindmapLibraryShortcut(event, {
               readonly: propsRef.current.readonly,
               visible: propsRef.current.visible,
-              contextMenuOpen: nodeMenuOpenRef.current,
+              contextMenuOpen: contextMenuOpenRef.current,
               containerEl: el,
               editNodeClassList: mindRef.current?.editNodeClassList,
             }),
@@ -305,6 +361,22 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       detachRichNodes = richNodes.attach(mind, { isReadonly: () => propsRef.current.readonly })
       detachDragPolicy = attachMindmapDragAndSelectPolicy(mind)
       gridNavRef.current = attachMindmapGridNavigation(mind)
+      outerFrameRef.current = attachMindmapOuterFrame(mind, {
+        containerEl: el,
+        isReadonly: () => propsRef.current.readonly,
+        isVisible: () => propsRef.current.visible !== false,
+        getRightDownPos: () => {
+          const pos = rightDownPosRef.current
+          rightDownPosRef.current = null
+          return pos
+        },
+        onContextMenu: event => {
+          setContextMenu({ kind: 'outerFrame', ...event })
+        },
+        onDeactivate: () => {
+          setContextMenu(prev => (prev?.kind === 'outerFrame' ? null : prev))
+        },
+      })
       const scheduleAnimationFrame = (cb: FrameRequestCallback) => window.requestAnimationFrame(cb)
       const cancelAnimationFrameById = (id: number) => window.cancelAnimationFrame(id)
       smoothZoomRef.current = attachMindmapSmoothZoom(mind, {
@@ -341,7 +413,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       if (!readonly) {
         stripOverriddenMindmapShortcuts(mind)
         clipboardControllerRef.current = attachMindmapClipboard(mind, {
-          isActive: () => !propsRef.current.readonly && propsRef.current.visible !== false && !nodeMenuOpenRef.current,
+          isActive: () => !propsRef.current.readonly && propsRef.current.visible !== false && !contextMenuOpenRef.current,
           clipboard: propsRef.current.clipboard,
           onUploadFiles: propsRef.current.onUploadFiles,
           onResourcesAdded: propsRef.current.onResourcesAdded,
@@ -376,7 +448,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         setCanRedo(Number(index) < Number(len) - 1)
       })
       mind.on('scale', () => {
-        setNodeMenu(null)
+        setContextMenu(null)
         const current = (mindRef.current as unknown as { view?: { scale?: number } })?.view?.scale
         if (typeof current === 'number' && Number.isFinite(current)) setViewScale(current)
         if (!applyingExternalViewportRef.current && !smoothZoomRef.current?.isAnimating()) {
@@ -418,19 +490,31 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           rightDownPosRef.current = null
           if (propsRef.current.readonly || propsRef.current.visible === false || !node) return
           if (!isShortRightClick(downPos, { x: event.clientX, y: event.clientY })) return
-          const hasChildren = Array.isArray(node.children) && node.children.length > 0
-          const expanded = node.getData('expand') !== false
-          setNodeMenu({
+          const activeList = Array.isArray(mind?.renderer?.activeNodeList)
+            ? (mind.renderer.activeNodeList as MindmapRichNodeLike[])
+            : []
+          const selectedNodes = activeList.length > 1 && activeList.includes(node) ? [...activeList] : [node]
+          const nonRootNodes = selectedNodes.filter(item => !item.isRoot)
+          const expandableNodes = selectedNodes.filter(item => Array.isArray(item.children) && item.children.length > 0)
+          const hasChildren = expandableNodes.length > 0
+          const expanded =
+            selectedNodes.length > 1
+              ? expandableNodes.some(item => item.getData('expand') !== false)
+              : node.getData('expand') !== false
+          setContextMenu({
+            kind: 'node',
             x: event.clientX,
             y: event.clientY,
-            isRoot: Boolean(node.isRoot),
+            isRoot: nonRootNodes.length === 0,
             hasChildren,
             expanded,
+            hasOuterFrame: nonRootNodes.some(item => nodeHasOuterFrame(item as MindmapOuterFrameNodeLike)),
             node,
+            selectedNodes,
           })
         })
-        mind.on('draw_click', () => setNodeMenu(null))
-        mind.on('before_show_text_edit', () => setNodeMenu(null))
+        mind.on('draw_click', () => setContextMenu(null))
+        mind.on('before_show_text_edit', () => setContextMenu(null))
         el.addEventListener('dblclick', handleBlankDblclick)
         el.addEventListener('mousedown', handleRightMousedown, true)
         window.addEventListener('keydown', handleDeclaredShortcut, true)
@@ -452,18 +536,21 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         setViewScale(initial.scale)
       }
 
-      observer?.disconnect()
-      observer = null
+      const initialSize = readContainerSize()
+      lastSyncedWidth = initialSize.width
+      lastSyncedHeight = initialSize.height
     }
 
     init()
-    if (!mind) {
-      observer = new ResizeObserver(() => init())
-      observer.observe(el)
-    }
+    observer = new ResizeObserver(() => {
+      if (!mind) init()
+      else syncCanvasSize()
+    })
+    observer.observe(el)
 
     return () => {
       disposed = true
+      syncCanvasSizeRef.current = null
       observer?.disconnect()
       smoothPanRef.current?.cancel()
       smoothZoomRef.current?.cancel()
@@ -480,6 +567,8 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       }
       smoothPanRef.current?.detach()
       smoothPanRef.current = null
+      outerFrameRef.current?.detach()
+      outerFrameRef.current = null
       gridNavRef.current?.detach()
       gridNavRef.current = null
       smoothZoomRef.current?.detach()
@@ -579,12 +668,14 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
 
   React.useEffect(() => {
     if (!props.visible) {
-      setNodeMenu(null)
+      setContextMenu(null)
       return
     }
     const mind = mindRef.current
     if (!mind) return
     const frame = window.requestAnimationFrame(() => {
+      const resized = syncCanvasSizeRef.current?.() ?? false
+      if (resized) return
       try {
         mind.render?.()
       } catch {
@@ -659,36 +750,72 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       })
   }, [])
 
-  const nodeMenuItems = React.useMemo(() => {
-    const target = nodeMenu?.node
-    const expanded = nodeMenu?.expanded ?? true
-    const hasChildren = Boolean(nodeMenu?.hasChildren)
+  const contextMenuItems = React.useMemo(() => {
+    if (!contextMenu) return []
+    if (contextMenu.kind === 'outerFrame') {
+      return buildMindmapOuterFrameContextMenuItems({
+        hasText: contextMenu.hasText,
+        dashed: contextMenu.dashed,
+        strokeColor: contextMenu.strokeColor,
+        onEditTitle: () => {
+          if (propsRef.current.readonly) return
+          outerFrameRef.current?.editActiveOuterFrameText()
+        },
+        onClearTitle: () => {
+          if (propsRef.current.readonly) return
+          outerFrameRef.current?.clearActiveOuterFrameText()
+        },
+        onToggleDashed: () => {
+          if (propsRef.current.readonly) return
+          outerFrameRef.current?.toggleActiveOuterFrameDashed()
+        },
+        onSelectColor: preset => {
+          if (propsRef.current.readonly) return
+          outerFrameRef.current?.applyActiveOuterFrameColor(preset)
+        },
+        onRemoveOuterFrame: () => {
+          if (propsRef.current.readonly) return
+          outerFrameRef.current?.removeActiveOuterFrame()
+        },
+      })
+    }
+    const target = contextMenu.node
+    const selectedNodes = contextMenu.selectedNodes
+    const nonRootNodes = selectedNodes.filter(item => !item.isRoot)
+    const isMulti = selectedNodes.length > 1
+    const expanded = contextMenu.expanded
+    const hasChildren = contextMenu.hasChildren
     return buildMindmapNodeContextMenuItems({
-      isRoot: Boolean(nodeMenu?.isRoot),
+      isRoot: contextMenu.isRoot,
       hasChildren,
       expanded,
+      selectedCount: selectedNodes.length,
+      hasOuterFrame: contextMenu.hasOuterFrame,
       onEditNode: () => {
-        if (!target || propsRef.current.readonly) return
+        if (!target || isMulti || propsRef.current.readonly) return
         richNodesRef.current?.editNode(target)
       },
       onInsertChild: () => {
-        if (!target || propsRef.current.readonly) return
-        mindRef.current?.execCommand('INSERT_CHILD_NODE', true, [target])
+        if (selectedNodes.length === 0 || propsRef.current.readonly) return
+        mindRef.current?.execCommand('INSERT_CHILD_NODE', !isMulti, selectedNodes)
       },
       onInsertSibling: () => {
-        if (!target || target.isRoot || propsRef.current.readonly) return
-        mindRef.current?.execCommand('INSERT_NODE', true, [target])
+        if (nonRootNodes.length === 0 || propsRef.current.readonly) return
+        mindRef.current?.execCommand('INSERT_NODE', !isMulti, nonRootNodes)
       },
       onToggleExpand: () => {
-        if (!target || !hasChildren || propsRef.current.readonly) return
-        mindRef.current?.execCommand('SET_NODE_EXPAND', target, !expanded)
+        if (!hasChildren || propsRef.current.readonly) return
+        const expandable = selectedNodes.filter(item => Array.isArray(item.children) && item.children.length > 0)
+        for (const item of expandable) {
+          mindRef.current?.execCommand('SET_NODE_EXPAND', item, !expanded)
+        }
       },
       onCopy: () => {
         if (!target || propsRef.current.readonly) return
         clipboardControllerRef.current?.copy()
       },
       onCut: () => {
-        if (!target || target.isRoot || propsRef.current.readonly) return
+        if (nonRootNodes.length === 0 || propsRef.current.readonly) return
         clipboardControllerRef.current?.cut()
       },
       onPaste: () => {
@@ -696,27 +823,35 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         void clipboardControllerRef.current?.pasteFromMenu(target)
       },
       onAddGeneralization: () => {
-        if (!target || target.isRoot || propsRef.current.readonly) return
+        if (nonRootNodes.length === 0 || propsRef.current.readonly) return
         mindRef.current?.execCommand('ADD_GENERALIZATION')
       },
       onAddAssociativeLine: () => {
-        if (!target || propsRef.current.readonly) return
+        if (!target || isMulti || propsRef.current.readonly) return
         mindRef.current?.associativeLine?.createLine?.(target)
       },
       onAddOuterFrame: () => {
-        if (!target || target.isRoot || propsRef.current.readonly) return
-        mindRef.current?.execCommand('ADD_OUTER_FRAME', [target])
+        if (nonRootNodes.length === 0 || propsRef.current.readonly) return
+        mindRef.current?.execCommand('ADD_OUTER_FRAME', nonRootNodes)
+      },
+      onSelectOuterFrame: () => {
+        if (!target || target.isRoot || isMulti || propsRef.current.readonly) return
+        outerFrameRef.current?.selectNodeOuterFrame(target as MindmapOuterFrameNodeLike)
+      },
+      onRemoveOuterFrame: () => {
+        if (nonRootNodes.length === 0 || propsRef.current.readonly) return
+        outerFrameRef.current?.removeNodesOuterFrames(nonRootNodes as MindmapOuterFrameNodeLike[])
       },
       onRemoveNode: () => {
-        if (!target || target.isRoot || propsRef.current.readonly) return
-        mindRef.current?.execCommand('REMOVE_NODE', [target])
+        if (nonRootNodes.length === 0 || propsRef.current.readonly) return
+        mindRef.current?.execCommand('REMOVE_NODE', nonRootNodes)
       },
       onRemoveCurrentNode: () => {
-        if (!target || target.isRoot || propsRef.current.readonly) return
-        mindRef.current?.execCommand('REMOVE_CURRENT_NODE', [target])
+        if (nonRootNodes.length === 0 || propsRef.current.readonly) return
+        mindRef.current?.execCommand('REMOVE_CURRENT_NODE', nonRootNodes)
       },
     })
-  }, [nodeMenu])
+  }, [contextMenu])
 
   return (
     <div
@@ -755,11 +890,11 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       </div>
       {!props.readonly ? (
         <ContextMenu
-          open={nodeMenuOpen}
-          x={nodeMenu?.x ?? 0}
-          y={nodeMenu?.y ?? 0}
-          items={nodeMenuItems}
-          onClose={closeNodeMenu}
+          open={contextMenuOpen}
+          x={contextMenu?.x ?? 0}
+          y={contextMenu?.y ?? 0}
+          items={contextMenuItems}
+          onClose={closeContextMenu}
           disableRestoreFocus
         />
       ) : null}

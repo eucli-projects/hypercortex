@@ -281,7 +281,7 @@ function OrchestrationHarness(props: {
       refreshDataDirStatus: async () => {},
       pickDataDir: async () => null,
       importLegacyData: async () => null,
-      toolbarSlots: { left: null, center: null, right: null },
+      toolbarSlots: { center: null, rightLeading: null, right: null },
       appCommands: {
         queue: [],
         enqueue: () => {},
