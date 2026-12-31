@@ -227,4 +227,26 @@ describe('mindmapOuterFrameLayout 外框防重叠排版计算', () => {
     detach()
     expect(renderer.setLayout).toBe(origSetLayout)
   })
+
+  it('同级套框与部分交叠外框（[a,b] + [b,c]）自动在各自顶部与底部留出标题与边线空间', () => {
+    const root = makeNode('root', { left: 0, top: 100 })
+    const a = makeNode('a', { left: 180, top: 40 }, { outerFrame: { groupId: 'f1', text: '框一' } })
+    const b = makeNode('b', { left: 180, top: 72 })
+    b.data.outerFrame = { groupId: 'f1', text: '框一' }
+    b.data.outerFrames = [
+      { groupId: 'f1', text: '框一' },
+      { groupId: 'f2', text: '框二' },
+    ]
+    const c = makeNode('c', { left: 180, top: 104 }, { outerFrame: { groupId: 'f2', text: '框二' } })
+    attachChildren(root, [a, b, c])
+
+    const changed = applyOuterFrameLayoutSpacing(root, { layout: 'logicalStructure' })
+    expect(changed).toBe(true)
+
+    const titleH = estimateOuterFrameTitleHeight({ text: '框二' })
+    // 框二的顶部边框 + 标题（在 b 上方）不压到 a
+    expect(b.top - WORLD_OUTER_FRAME_PADDING_Y - 2 - titleH).toBeGreaterThanOrEqual(a.top + a.height + 4)
+    // 框一的底边框（在 b 下方）不压到 c
+    expect(c.top).toBeGreaterThanOrEqual(b.top + b.height + WORLD_OUTER_FRAME_PADDING_Y + 2 + 4)
+  })
 })

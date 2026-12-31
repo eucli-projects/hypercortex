@@ -1,41 +1,25 @@
-/**
- * 思维导图外框防重叠布局引擎：
- * simple-mind-map 内置 OuterFrame 插件仅在排版结束后叠加绘制矩形与标题徽章，
- * 不会为外框内边距与顶部标题预留空间，导致外框边框和标题直接压在上下相邻节点及堂兄弟分支上。
- * 本模块在 layout.doLayout 产出的节点坐标之上执行一次自底向上的碰撞消解：
- * - 将共享同一 groupId 的连续同级节点打包为外框视觉单元，计入世界坐标恒定内边距与顶部标题高度；
- * - 逐层推开紧邻的同级与堂兄弟子树，并保持父节点相对子节点集合的视觉居中；
- * - 对不含外框的导图 0px 零改动，对全部布局切换持续生效并在卸载时完整还原。
- */
+import {
+  OUTER_FRAME_NESTED_RING_GAP,
+  WORLD_OUTER_FRAME_PADDING_X,
+  WORLD_OUTER_FRAME_PADDING_Y,
+  collectTreeOuterFrames,
+  didOuterFrameTitleHeightChange,
+  estimateOuterFrameTitleHeight,
+  type MindmapOuterFrameData,
+  type MindmapOuterFrameNodeLike,
+} from './mindmapOuterFrameModel'
 
-export const WORLD_OUTER_FRAME_PADDING_X = 10
-export const WORLD_OUTER_FRAME_PADDING_Y = 10
+export {
+  WORLD_OUTER_FRAME_PADDING_X,
+  WORLD_OUTER_FRAME_PADDING_Y,
+  didOuterFrameTitleHeightChange,
+  estimateOuterFrameTitleHeight,
+}
+
 const OUTER_FRAME_STROKE_WIDTH_DEFAULT = 2
 const OUTER_FRAME_CLEARANCE_GAP = 10
-const DEFAULT_FONT_SIZE = 14
-const DEFAULT_LINE_HEIGHT = 1.2
-const DEFAULT_TEXT_PADDING_V = 5
 
-type OuterFrameStyleRecord = {
-  groupId?: string
-  text?: string
-  strokeWidth?: number
-  fontSize?: number
-  lineHeight?: number
-  textFillPadding?: readonly number[]
-}
-
-export type OuterFrameLayoutNodeLike = {
-  left?: number
-  top?: number
-  width?: number
-  height?: number
-  dir?: string
-  children?: OuterFrameLayoutNodeLike[]
-  parent?: OuterFrameLayoutNodeLike | null
-  getData: (key: string) => unknown
-  hasCustomPosition?: () => boolean
-}
+export type OuterFrameLayoutNodeLike = MindmapOuterFrameNodeLike
 
 export type OuterFrameLayoutHookHost = {
   opt?: {
@@ -49,13 +33,6 @@ export type OuterFrameLayoutHookHost = {
   } | null
 }
 
-function readNodeOuterFrame(node: OuterFrameLayoutNodeLike | null | undefined): OuterFrameStyleRecord | null {
-  if (!node || typeof node.getData !== 'function') return null
-  const raw = node.getData('outerFrame')
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
-  return raw as OuterFrameStyleRecord
-}
-
 function isExpanded(node: OuterFrameLayoutNodeLike): boolean {
   return node.getData('expand') !== false
 }
@@ -63,39 +40,6 @@ function isExpanded(node: OuterFrameLayoutNodeLike): boolean {
 function getVisibleChildren(node: OuterFrameLayoutNodeLike): OuterFrameLayoutNodeLike[] {
   if (!isExpanded(node) || !Array.isArray(node.children)) return []
   return node.children
-}
-
-/** 计算外框标题徽章在 SVG 世界坐标中的高度（无标题时也预留单行徽章位，避免点击编辑时压字或剧烈跳动）。 */
-export function estimateOuterFrameTitleHeight(style: OuterFrameStyleRecord | null | undefined): number {
-  const fontSize = typeof style?.fontSize === 'number' && style.fontSize > 0 ? style.fontSize : DEFAULT_FONT_SIZE
-  const lineHeight = typeof style?.lineHeight === 'number' && style.lineHeight > 0 ? style.lineHeight : DEFAULT_LINE_HEIGHT
-  const pad = Array.isArray(style?.textFillPadding) ? style.textFillPadding : null
-  const pt = typeof pad?.[1] === 'number' ? pad[1] : DEFAULT_TEXT_PADDING_V
-  const pb = typeof pad?.[3] === 'number' ? pad[3] : DEFAULT_TEXT_PADDING_V
-  const rawText = typeof style?.text === 'string' ? style.text.replace(/\n$/g, '') : ''
-  const lineCount = rawText ? Math.max(1, rawText.split(/\n/g).length) : 1
-  const textHeight = (lineCount - 1) * fontSize * lineHeight + fontSize * 1.45
-  return Math.ceil(textHeight + pt + pb)
-}
-
-function getOuterFrameLineCount(style: OuterFrameStyleRecord | null | undefined): number {
-  const rawText = typeof style?.text === 'string' ? style.text.replace(/\n$/g, '') : ''
-  return rawText ? Math.max(1, rawText.split(/\n/g).length) : 1
-}
-
-/** 判断两份外框标题文本是否导致预留高度变化（1 行与空文本同高度，多行变化触发重排）。 */
-export function didOuterFrameTitleHeightChange(prevText: string, nextText: string): boolean {
-  return getOuterFrameLineCount({ text: prevText }) !== getOuterFrameLineCount({ text: nextText })
-}
-
-function treeHasAnyOuterFrame(root: OuterFrameLayoutNodeLike): boolean {
-  const stack: OuterFrameLayoutNodeLike[] = [root]
-  while (stack.length > 0) {
-    const cur = stack.pop()!
-    if (readNodeOuterFrame(cur)) return true
-    for (const child of getVisibleChildren(cur)) stack.push(child)
-  }
-  return false
 }
 
 function shiftSubtree(node: OuterFrameLayoutNodeLike, dx: number, dy: number): void {
@@ -108,104 +52,112 @@ function shiftSubtree(node: OuterFrameLayoutNodeLike, dx: number, dy: number): v
   }
 }
 
-type SiblingRun = {
-  nodes: OuterFrameLayoutNodeLike[]
-  outerFrame: OuterFrameStyleRecord | null
+type NodeFrameReserve = {
+  top: number
+  bottom: number
+  left: number
+  right: number
 }
 
-/** 将同一父节点（或同侧方向）的有序子节点按连续相同 groupId 切分为外框组或普通单节点。 */
-function partitionSiblingRuns(siblings: OuterFrameLayoutNodeLike[]): SiblingRun[] {
-  const runs: SiblingRun[] = []
-  let i = 0
-  while (i < siblings.length) {
-    const first = siblings[i]
-    const firstFrame = readNodeOuterFrame(first)
-    if (!firstFrame) {
-      runs.push({ nodes: [first], outerFrame: null })
-      i += 1
-      continue
+function getStrokeWidth(style: MindmapOuterFrameData): number {
+  return typeof style.strokeWidth === 'number' && style.strokeWidth > 0 ? style.strokeWidth : OUTER_FRAME_STROKE_WIDTH_DEFAULT
+}
+
+/**
+ * 为整棵树上所有自由外框计算每个边界节点需要预留的外廓留白：
+ * - 单外框：最上节点预留 paddingY + stroke + titleH，最下节点预留 paddingY + stroke；
+ * - 同级套框/多框叠加在同一起止节点时逐层叠加环距（NESTED_RING_GAP）与标题高度；
+ * - 部分交叠外框（如 [A,B] 与 [B,C]）在 B 上方留出框二标题位、在 B 下方留出框一底边位，互不压字；
+ * - 跨分支外框在最上成员上方与最下成员下方自动留白，推开框外上下相邻节点与分支。
+ */
+function buildNodeFrameReserves(
+  root: OuterFrameLayoutNodeLike,
+  paddingX: number,
+  paddingY: number,
+): Map<OuterFrameLayoutNodeLike, NodeFrameReserve> {
+  const reserves = new Map<OuterFrameLayoutNodeLike, NodeFrameReserve>()
+  const groups = collectTreeOuterFrames(root)
+  if (groups.length === 0) return reserves
+
+  const ensure = (node: OuterFrameLayoutNodeLike): NodeFrameReserve => {
+    let rec = reserves.get(node)
+    if (!rec) {
+      rec = { top: 0, bottom: 0, left: 0, right: 0 }
+      reserves.set(node, rec)
     }
-    const groupId = typeof firstFrame.groupId === 'string' && firstFrame.groupId ? firstFrame.groupId : ''
-    if (!groupId) {
-      runs.push({ nodes: [first], outerFrame: firstFrame })
-      i += 1
-      continue
-    }
-    const groupNodes: OuterFrameLayoutNodeLike[] = [first]
-    let j = i + 1
-    while (j < siblings.length) {
-      const nextFrame = readNodeOuterFrame(siblings[j])
-      if (nextFrame?.groupId === groupId) {
-        groupNodes.push(siblings[j])
-        j += 1
-      } else {
-        break
-      }
-    }
-    runs.push({ nodes: groupNodes, outerFrame: firstFrame })
-    i = j
+    return rec
   }
-  return runs
+
+  for (const group of groups) {
+    if (group.nodes.length === 0) continue
+    let topNode = group.nodes[0]
+    let bottomNode = group.nodes[0]
+    let leftNode = group.nodes[0]
+    let rightNode = group.nodes[0]
+
+    for (let i = 1; i < group.nodes.length; i++) {
+      const cur = group.nodes[i]
+      if ((cur.top ?? 0) < (topNode.top ?? 0)) topNode = cur
+      if ((cur.top ?? 0) + (cur.height ?? 0) > (bottomNode.top ?? 0) + (bottomNode.height ?? 0)) bottomNode = cur
+      if ((cur.left ?? 0) < (leftNode.left ?? 0)) leftNode = cur
+      if ((cur.left ?? 0) + (cur.width ?? 0) > (rightNode.left ?? 0) + (rightNode.width ?? 0)) rightNode = cur
+    }
+
+    const stroke = getStrokeWidth(group.style)
+    const titleH = estimateOuterFrameTitleHeight(group.style)
+
+    const topRec = ensure(topNode)
+    topRec.top += topRec.top === 0 ? paddingY + stroke + titleH : titleH + OUTER_FRAME_NESTED_RING_GAP
+
+    const bottomRec = ensure(bottomNode)
+    bottomRec.bottom += bottomRec.bottom === 0 ? paddingY + stroke : OUTER_FRAME_NESTED_RING_GAP
+
+    const leftRec = ensure(leftNode)
+    leftRec.left += leftRec.left === 0 ? paddingX + stroke : OUTER_FRAME_NESTED_RING_GAP
+
+    const rightRec = ensure(rightNode)
+    rightRec.right += rightRec.right === 0 ? paddingX + stroke : OUTER_FRAME_NESTED_RING_GAP
+  }
+
+  return reserves
 }
 
 type VerticalBounds = {
   top: number
   bottom: number
-  hasFrame: boolean
-}
-
-function computeFrameVerticalPads(style: OuterFrameStyleRecord, paddingY: number): { topPad: number; bottomPad: number } {
-  const strokeWidth =
-    typeof style.strokeWidth === 'number' && style.strokeWidth > 0 ? style.strokeWidth : OUTER_FRAME_STROKE_WIDTH_DEFAULT
-  const titleHeight = estimateOuterFrameTitleHeight(style)
-  return {
-    topPad: paddingY + strokeWidth + titleHeight,
-    bottomPad: paddingY + strokeWidth,
-  }
+  hasSubFrame: boolean
 }
 
 function layoutVerticalStack(
   siblings: OuterFrameLayoutNodeLike[],
   childBoundsMap: Map<OuterFrameLayoutNodeLike, VerticalBounds>,
-  paddingY: number,
+  reserves: Map<OuterFrameLayoutNodeLike, NodeFrameReserve>,
 ): { bounds: VerticalBounds; mutated: boolean } {
-  const runs = partitionSiblingRuns(siblings)
   type Unit = {
-    nodes: OuterFrameLayoutNodeLike[]
+    node: OuterFrameLayoutNodeLike
     top: number
     bottom: number
-    hasFrame: boolean
+    hasTopEdge: boolean
+    hasBottomEdge: boolean
+    hasAnyFrame: boolean
   }
 
   let origNodeTop = Infinity
   let origNodeBottom = -Infinity
-  const units: Unit[] = runs.map(run => {
-    let minTop = Infinity
-    let maxBottom = -Infinity
-    let hasSubFrame = Boolean(run.outerFrame)
-    for (const n of run.nodes) {
-      const b = childBoundsMap.get(n)!
-      if (b.top < minTop) minTop = b.top
-      if (b.bottom > maxBottom) maxBottom = b.bottom
-      if (b.hasFrame) hasSubFrame = true
-    }
-    if (minTop < origNodeTop) origNodeTop = minTop
-    if (maxBottom > origNodeBottom) origNodeBottom = maxBottom
-
-    if (run.outerFrame) {
-      const { topPad, bottomPad } = computeFrameVerticalPads(run.outerFrame, paddingY)
-      return {
-        nodes: run.nodes,
-        top: minTop - topPad,
-        bottom: maxBottom + bottomPad,
-        hasFrame: true,
-      }
-    }
+  const units: Unit[] = siblings.map(node => {
+    const b = childBoundsMap.get(node)!
+    if (b.top < origNodeTop) origNodeTop = b.top
+    if (b.bottom > origNodeBottom) origNodeBottom = b.bottom
+    const reserve = reserves.get(node)
+    const topPad = reserve?.top ?? 0
+    const bottomPad = reserve?.bottom ?? 0
     return {
-      nodes: run.nodes,
-      top: minTop,
-      bottom: maxBottom,
-      hasFrame: hasSubFrame,
+      node,
+      top: b.top - topPad,
+      bottom: b.bottom + bottomPad,
+      hasTopEdge: b.hasSubFrame || topPad > 0,
+      hasBottomEdge: b.hasSubFrame || bottomPad > 0,
+      hasAnyFrame: b.hasSubFrame || topPad > 0 || bottomPad > 0,
     }
   })
 
@@ -218,14 +170,14 @@ function layoutVerticalStack(
   for (let u = 1; u < units.length; u++) {
     const prev = units[u - 1]
     const cur = units[u]
-    const hasFrameBoundary = prev.hasFrame || cur.hasFrame
+    const hasFrameBoundary = prev.hasBottomEdge || cur.hasTopEdge
     const requiredGap = hasFrameBoundary
       ? Math.max(origUnitGaps[u], OUTER_FRAME_CLEARANCE_GAP)
       : origUnitGaps[u]
     const gap = cur.top - prev.bottom
     if (gap < requiredGap) {
       const pushDown = requiredGap - gap
-      for (const n of cur.nodes) shiftSubtree(n, 0, pushDown)
+      shiftSubtree(cur.node, 0, pushDown)
       cur.top += pushDown
       cur.bottom += pushDown
       mutated = true
@@ -238,7 +190,7 @@ function layoutVerticalStack(
   for (const unit of units) {
     if (unit.top < stackTop) stackTop = unit.top
     if (unit.bottom > stackBottom) stackBottom = unit.bottom
-    if (unit.hasFrame) anyFrame = true
+    if (unit.hasAnyFrame) anyFrame = true
   }
 
   if (mutated && Number.isFinite(origNodeTop) && Number.isFinite(origNodeBottom)) {
@@ -247,7 +199,7 @@ function layoutVerticalStack(
     const recenterDy = origCenter - nextCenter
     if (Math.abs(recenterDy) > 1e-3) {
       for (const unit of units) {
-        for (const n of unit.nodes) shiftSubtree(n, 0, recenterDy)
+        shiftSubtree(unit.node, 0, recenterDy)
         unit.top += recenterDy
         unit.bottom += recenterDy
       }
@@ -257,7 +209,7 @@ function layoutVerticalStack(
   }
 
   return {
-    bounds: { top: stackTop, bottom: stackBottom, hasFrame: anyFrame },
+    bounds: { top: stackTop, bottom: stackBottom, hasSubFrame: anyFrame },
     mutated,
   }
 }
@@ -265,7 +217,7 @@ function layoutVerticalStack(
 function applyVerticalLayoutSpacing(
   root: OuterFrameLayoutNodeLike,
   isMindMap: boolean,
-  paddingY: number,
+  reserves: Map<OuterFrameLayoutNodeLike, NodeFrameReserve>,
 ): boolean {
   let anyMutated = false
 
@@ -273,10 +225,10 @@ function applyVerticalLayoutSpacing(
     const children = getVisibleChildren(node)
     let minTop = node.top ?? 0
     let maxBottom = (node.top ?? 0) + (node.height ?? 0)
-    let hasFrame = Boolean(readNodeOuterFrame(node))
+    let hasSubFrame = false
 
     if (children.length === 0) {
-      return { top: minTop, bottom: maxBottom, hasFrame }
+      return { top: minTop, bottom: maxBottom, hasSubFrame }
     }
 
     const childBoundsMap = new Map<OuterFrameLayoutNodeLike, VerticalBounds>()
@@ -290,14 +242,14 @@ function applyVerticalLayoutSpacing(
         : [children]
 
     for (const stack of groups) {
-      const result = layoutVerticalStack(stack, childBoundsMap, paddingY)
+      const result = layoutVerticalStack(stack, childBoundsMap, reserves)
       if (result.mutated) anyMutated = true
       if (result.bounds.top < minTop) minTop = result.bounds.top
       if (result.bounds.bottom > maxBottom) maxBottom = result.bounds.bottom
-      if (result.bounds.hasFrame) hasFrame = true
+      if (result.bounds.hasSubFrame) hasSubFrame = true
     }
 
-    return { top: minTop, bottom: maxBottom, hasFrame }
+    return { top: minTop, bottom: maxBottom, hasSubFrame }
   }
 
   walkPostOrder(root, true)
@@ -309,13 +261,12 @@ type Box2D = {
   right: number
   top: number
   bottom: number
-  hasFrame: boolean
+  hasSubFrame: boolean
 }
 
 function applyHorizontalOrgLayoutSpacing(
   root: OuterFrameLayoutNodeLike,
-  paddingX: number,
-  paddingY: number,
+  reserves: Map<OuterFrameLayoutNodeLike, NodeFrameReserve>,
 ): boolean {
   let anyMutated = false
 
@@ -325,10 +276,10 @@ function applyHorizontalOrgLayoutSpacing(
     let maxRight = (node.left ?? 0) + (node.width ?? 0)
     let minTop = node.top ?? 0
     let maxBottom = (node.top ?? 0) + (node.height ?? 0)
-    let hasFrame = Boolean(readNodeOuterFrame(node))
+    let hasSubFrame = false
 
     if (children.length === 0) {
-      return { left: minLeft, right: maxRight, top: minTop, bottom: maxBottom, hasFrame }
+      return { left: minLeft, right: maxRight, top: minTop, bottom: maxBottom, hasSubFrame }
     }
 
     const childBoxes = new Map<OuterFrameLayoutNodeLike, Box2D>()
@@ -336,57 +287,53 @@ function applyHorizontalOrgLayoutSpacing(
       childBoxes.set(child, walkPostOrder(child))
     }
 
-    const runs = partitionSiblingRuns(children)
     type HUnit = {
-      nodes: OuterFrameLayoutNodeLike[]
+      node: OuterFrameLayoutNodeLike
       left: number
       right: number
       top: number
       bottom: number
-      hasFrame: boolean
+      hasLeftEdge: boolean
+      hasRightEdge: boolean
+      hasAnyFrame: boolean
     }
 
     let origLeft = Infinity
     let origRight = -Infinity
     let minChildVisualTop = Infinity
 
-    const units: HUnit[] = runs.map(run => {
-      let uLeft = Infinity
-      let uRight = -Infinity
-      let uTop = Infinity
-      let uBottom = -Infinity
-      let uHasFrame = Boolean(run.outerFrame)
-      for (const n of run.nodes) {
-        const b = childBoxes.get(n)!
-        if (b.left < uLeft) uLeft = b.left
-        if (b.right > uRight) uRight = b.right
-        if (b.top < uTop) uTop = b.top
-        if (b.bottom > uBottom) uBottom = b.bottom
-        if (b.hasFrame) uHasFrame = true
-      }
-      if (uLeft < origLeft) origLeft = uLeft
-      if (uRight > origRight) origRight = uRight
-      if (run.outerFrame) {
-        const strokeWidth =
-          typeof run.outerFrame.strokeWidth === 'number' && run.outerFrame.strokeWidth > 0
-            ? run.outerFrame.strokeWidth
-            : OUTER_FRAME_STROKE_WIDTH_DEFAULT
-        const { topPad, bottomPad } = computeFrameVerticalPads(run.outerFrame, paddingY)
-        uLeft -= paddingX + strokeWidth
-        uRight += paddingX + strokeWidth
-        uTop -= topPad
-        uBottom += bottomPad
-      }
+    const units: HUnit[] = children.map(child => {
+      const b = childBoxes.get(child)!
+      if (b.left < origLeft) origLeft = b.left
+      if (b.right > origRight) origRight = b.right
+      const reserve = reserves.get(child)
+      const leftPad = reserve?.left ?? 0
+      const rightPad = reserve?.right ?? 0
+      const topPad = reserve?.top ?? 0
+      const bottomPad = reserve?.bottom ?? 0
+      const uLeft = b.left - leftPad
+      const uRight = b.right + rightPad
+      const uTop = b.top - topPad
+      const uBottom = b.bottom + bottomPad
+      const uHasAny = b.hasSubFrame || leftPad > 0 || rightPad > 0 || topPad > 0 || bottomPad > 0
       if (uTop < minChildVisualTop) minChildVisualTop = uTop
-      return { nodes: run.nodes, left: uLeft, right: uRight, top: uTop, bottom: uBottom, hasFrame: uHasFrame }
+      return {
+        node: child,
+        left: uLeft,
+        right: uRight,
+        top: uTop,
+        bottom: uBottom,
+        hasLeftEdge: b.hasSubFrame || leftPad > 0,
+        hasRightEdge: b.hasSubFrame || rightPad > 0,
+        hasAnyFrame: uHasAny,
+      }
     })
 
-    // 若外框标题向上顶到父节点底部，将整行子节点整体下移留白。
     const parentBottom = (node.top ?? 0) + (node.height ?? 0)
-    if (units.some(u => u.hasFrame) && minChildVisualTop < parentBottom + OUTER_FRAME_CLEARANCE_GAP) {
+    if (units.some(u => u.hasAnyFrame) && minChildVisualTop < parentBottom + OUTER_FRAME_CLEARANCE_GAP) {
       const pushDownY = parentBottom + OUTER_FRAME_CLEARANCE_GAP - minChildVisualTop
       for (const unit of units) {
-        for (const n of unit.nodes) shiftSubtree(n, 0, pushDownY)
+        shiftSubtree(unit.node, 0, pushDownY)
         unit.top += pushDownY
         unit.bottom += pushDownY
       }
@@ -402,14 +349,14 @@ function applyHorizontalOrgLayoutSpacing(
     for (let u = 1; u < units.length; u++) {
       const prev = units[u - 1]
       const cur = units[u]
-      const hasFrameBoundary = prev.hasFrame || cur.hasFrame
+      const hasFrameBoundary = prev.hasRightEdge || cur.hasLeftEdge
       const requiredGap = hasFrameBoundary
         ? Math.max(origUnitGapsX[u], OUTER_FRAME_CLEARANCE_GAP)
         : origUnitGapsX[u]
       const gap = cur.left - prev.right
       if (gap < requiredGap) {
         const pushRight = requiredGap - gap
-        for (const n of cur.nodes) shiftSubtree(n, pushRight, 0)
+        shiftSubtree(cur.node, pushRight, 0)
         cur.left += pushRight
         cur.right += pushRight
         rowMutatedX = true
@@ -427,14 +374,14 @@ function applyHorizontalOrgLayoutSpacing(
       if (u.right > rowRight) rowRight = u.right
       if (u.top < rowTop) rowTop = u.top
       if (u.bottom > rowBottom) rowBottom = u.bottom
-      if (u.hasFrame) rowHasFrame = true
+      if (u.hasAnyFrame) rowHasFrame = true
     }
 
     if (rowMutatedX && Number.isFinite(origLeft) && Number.isFinite(origRight)) {
       const recenterDx = (origLeft + origRight) / 2 - (rowLeft + rowRight) / 2
       if (Math.abs(recenterDx) > 1e-3) {
         for (const u of units) {
-          for (const n of u.nodes) shiftSubtree(n, recenterDx, 0)
+          shiftSubtree(u.node, recenterDx, 0)
           u.left += recenterDx
           u.right += recenterDx
         }
@@ -447,9 +394,9 @@ function applyHorizontalOrgLayoutSpacing(
     if (rowRight > maxRight) maxRight = rowRight
     if (rowTop < minTop) minTop = rowTop
     if (rowBottom > maxBottom) maxBottom = rowBottom
-    if (rowHasFrame) hasFrame = true
+    if (rowHasFrame) hasSubFrame = true
 
-    return { left: minLeft, right: maxRight, top: minTop, bottom: maxBottom, hasFrame }
+    return { left: minLeft, right: maxRight, top: minTop, bottom: maxBottom, hasSubFrame }
   }
 
   walkPostOrder(root)
@@ -457,22 +404,24 @@ function applyHorizontalOrgLayoutSpacing(
 }
 
 /**
- * 对导图布局结果执行外框防重叠调整。
+ * 对导图布局结果执行自由外框防重叠调整（含单框、多节点框、同级套框、交叠框与跨分支外框）。
  * 返回 true 表示至少移动了一个节点；无外框或已无重叠时返回 false。
  */
 export function applyOuterFrameLayoutSpacing(
   root: OuterFrameLayoutNodeLike | null | undefined,
   options: { layout?: string; paddingX?: number; paddingY?: number } = {},
 ): boolean {
-  if (!root || !treeHasAnyOuterFrame(root)) return false
-  const layout = String(options.layout || 'logicalStructure')
+  if (!root) return false
   const paddingX = options.paddingX ?? WORLD_OUTER_FRAME_PADDING_X
   const paddingY = options.paddingY ?? WORLD_OUTER_FRAME_PADDING_Y
+  const reserves = buildNodeFrameReserves(root, paddingX, paddingY)
+  if (reserves.size === 0) return false
 
+  const layout = String(options.layout || 'logicalStructure')
   if (layout === 'organizationStructure') {
-    return applyHorizontalOrgLayoutSpacing(root, paddingX, paddingY)
+    return applyHorizontalOrgLayoutSpacing(root, reserves)
   }
-  return applyVerticalLayoutSpacing(root, layout === 'mindMap', paddingY)
+  return applyVerticalLayoutSpacing(root, layout === 'mindMap', reserves)
 }
 
 /**
@@ -486,8 +435,8 @@ export function attachOuterFrameLayoutHook(
   const renderer = mind.renderer
   if (!renderer) return () => {}
 
-  let wrappedLayout: { doLayout?: (callback: (root: OuterFrameLayoutNodeLike) => void) => void } | null = null
-  let origDoLayout: ((callback: (root: OuterFrameLayoutNodeLike) => void) => void) | null = null
+  let wrappedLayout: { doLayout?: (callback: (root: any) => void) => void } | null = null
+  let origDoLayout: ((callback: (root: any) => void) => void) | null = null
   let hadOwnDoLayout = false
 
   const restoreCurrentLayout = () => {

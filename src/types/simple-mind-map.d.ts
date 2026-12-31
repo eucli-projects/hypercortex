@@ -119,6 +119,8 @@ declare module 'simple-mind-map' {
     command?: {
       add?: (name: string, fn: (...args: any[]) => void) => void
       remove?: (name: string, fn?: (...args: any[]) => void) => void
+      pause?: () => void
+      recovery?: () => void
       originAddHistory?: () => void
     }
     associativeLine?: {

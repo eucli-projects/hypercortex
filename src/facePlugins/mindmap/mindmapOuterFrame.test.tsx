@@ -160,11 +160,17 @@ function createFakeNode(
   uid: string,
   outerFrame: Record<string, unknown> | null = null,
   parent: MindmapOuterFrameNodeLike | null = null,
+  rect: { left?: number; top?: number; width?: number; height?: number } = {},
 ): MindmapOuterFrameNodeLike & { data: Record<string, unknown> } {
-  const data: Record<string, unknown> = { uid, text: uid }
+  const data: Record<string, unknown> = { uid, text: uid, expand: true }
   if (outerFrame !== null) data.outerFrame = outerFrame
   const node: MindmapOuterFrameNodeLike & { data: Record<string, unknown> } = {
     uid,
+    isRoot: parent === null,
+    left: rect.left ?? 100,
+    top: rect.top ?? 100,
+    width: rect.width ?? 120,
+    height: rect.height ?? 28,
     parent,
     children: [],
     data,
@@ -178,14 +184,25 @@ function createFakeNode(
 function createFakeOuterFrameHost(options: { readonly?: boolean } = {}) {
   const listeners = new Map<string, Array<(...args: any[]) => void>>()
   const shortcuts = new Map<string, Array<() => void>>()
+  const commands = new Map<string, Array<(...args: any[]) => void>>()
   const createdRects: FakeSvgElement[] = []
-  const historySnapshots: Array<Array<{ uid: string; outerFrame: unknown }>> = []
+  const historySnapshots: Array<Array<{ uid: string; outerFrame: unknown; outerFrames: unknown }>> = []
   let commandPaused = false
 
-  const root = createFakeNode('root')
-  const childA = createFakeNode('a', { groupId: 'g1', text: '分组A', strokeDasharray: '5,5', strokeColor: '#0984e3' }, root)
-  const childB = createFakeNode('b', { groupId: 'g1', text: '分组A', strokeDasharray: '5,5', strokeColor: '#0984e3' }, root)
-  const childC = createFakeNode('c', null, root)
+  const root = createFakeNode('root', null, null, { left: 0, top: 100 })
+  const childA = createFakeNode(
+    'a',
+    { groupId: 'g1', text: '分组A', strokeDasharray: '5,5', strokeColor: '#0984e3' },
+    root,
+    { left: 180, top: 40 },
+  )
+  const childB = createFakeNode(
+    'b',
+    { groupId: 'g1', text: '分组A', strokeDasharray: '5,5', strokeColor: '#0984e3' },
+    root,
+    { left: 180, top: 90 },
+  )
+  const childC = createFakeNode('c', null, root, { left: 180, top: 140 })
   root.children = [childA, childB, childC]
 
   const emit = (event: string, ...args: any[]) => {
@@ -198,6 +215,9 @@ function createFakeOuterFrameHost(options: { readonly?: boolean } = {}) {
       root.children!.map(c => ({
         uid: String(c.getData('uid')),
         outerFrame: c.getData('outerFrame') ? { ...(c.getData('outerFrame') as Record<string, unknown>) } : null,
+        outerFrames: Array.isArray(c.getData('outerFrames'))
+          ? [...(c.getData('outerFrames') as Array<Record<string, unknown>>)]
+          : null,
       })),
     )
     emit('data_change', {})
@@ -258,6 +278,14 @@ function createFakeOuterFrameHost(options: { readonly?: boolean } = {}) {
           dasharray: styleConfig.strokeDasharray,
         })
         .fill({ color: styleConfig.fill })
+    },
+    addOuterFrame: vi.fn(),
+    createOuterFrameEl(x: number, y: number, width: number, height: number, styleConfig: Record<string, unknown> = {}) {
+      const el = createFakeSvgEl('rect', { x, y, width, height })
+      outerFrame.styleOuterFrame(el, styleConfig)
+      el.cacheStyle = { dasharray: String(styleConfig.strokeDasharray ?? '5,5') }
+      outerFrame.outerFrameElList.push(el)
+      return el
     },
     renderText(str: string, _rect: FakeSvgElement, textNode: FakeSvgElement) {
       // 真实还原 simple-mind-map outerFrameText.js:140 的原生 bug：if (!str) return 在 clear() 之前！
@@ -395,8 +423,20 @@ function createFakeOuterFrameHost(options: { readonly?: boolean } = {}) {
       readonly: Boolean(options.readonly),
       defaultOuterFrameText: '外框',
     },
+    renderer: {
+      root,
+      activeNodeList: [],
+    },
     outerFrame,
     command: {
+      add: vi.fn((name: string, fn: (...args: any[]) => void) => {
+        const list = commands.get(name) ?? []
+        list.push(fn)
+        commands.set(name, list)
+      }),
+      remove: vi.fn((name: string) => {
+        commands.delete(name)
+      }),
       pause: vi.fn(() => {
         commandPaused = true
       }),
@@ -419,11 +459,18 @@ function createFakeOuterFrameHost(options: { readonly?: boolean } = {}) {
       }),
     },
     execCommand: vi.fn((cmd: string, ...args: unknown[]) => {
-      const [target, patch] = args as [any, Record<string, unknown> | undefined]
-      if (cmd === 'SET_NODE_DATA' && target && patch) {
-        Object.assign(target.data, patch)
-        if (!commandPaused) recordHistory()
+      if (cmd === 'SET_NODE_DATA') {
+        const [target, patch] = args as [any, Record<string, unknown> | undefined]
+        if (target && patch) {
+          Object.assign(target.data, patch)
+          if (!commandPaused) recordHistory()
+        }
+        return
       }
+      for (const fn of [...(commands.get(cmd) ?? [])]) fn(...args)
+    }),
+    render: vi.fn(() => {
+      emit('node_tree_render_end')
     }),
     appendCss: vi.fn(),
     removeAppendCss: vi.fn(),
@@ -446,6 +493,7 @@ function createFakeOuterFrameHost(options: { readonly?: boolean } = {}) {
   mind.on('data_change', outerFrame.renderOuterFrames)
   mind.on('draw_click', outerFrame.clearActiveOuterFrame)
   mind.on('node_click', outerFrame.clearActiveOuterFrame)
+  mind.command!.add!('ADD_OUTER_FRAME', outerFrame.addOuterFrame)
   mind.keyCommand!.addShortcut!('Del|Backspace', outerFrame.removeActiveOuterFrame)
 
   return {
@@ -778,6 +826,41 @@ describe('attachMindmapOuterFrame 交互、右键菜单、只读守卫与原子�
     controller.detach()
     expect(hitRect.removed).toBe(true)
     expect(env.mind.removeAppendCss).toHaveBeenCalledWith('hc-mindmap-outer-frame')
+  })
+
+  it('允许自由外框交叠与同级嵌套：框选“框内节点+框外节点”新建外框时完整保留旧框并生成新框，且各自独立改色与删除', () => {
+    const env = createFakeOuterFrameHost({ readonly: false })
+    cleanupCallbacks.push(env.cleanupDom)
+    const controller = attachMindmapOuterFrame(env.mind, {
+      containerEl: env.containerEl,
+      isReadonly: () => false,
+      getRightDownPos: () => ({ x: 80, y: 90 }),
+      onContextMenu: vi.fn(),
+    })
+    cleanupCallbacks.push(() => controller.detach())
+
+    env.mind.emit('node_tree_render_end')
+    expect(env.outerFrame.outerFrameElList).toHaveLength(1)
+
+    // 已有外框 g1 包裹 [childA, childB]；现在多选 [childB(框内), childC(框外)] 新建外框 -> 两者同时被新框包裹，旧框 g1 完整保留
+    env.mind.execCommand('ADD_OUTER_FRAME', [env.childB, env.childC])
+    expect(env.outerFrame.outerFrameElList).toHaveLength(2)
+
+    const bFrames = env.childB.getData('outerFrames') as Array<Record<string, unknown>>
+    expect(Array.isArray(bFrames)).toBe(true)
+    expect(bFrames).toHaveLength(2)
+    expect(bFrames[0].groupId).toBe('g1')
+    expect(bFrames[1].groupId).not.toBe('g1')
+    // 自动切到与旧蓝框不同的配色预设
+    expect(bFrames[1].strokeColor).not.toBe('#0984e3')
+
+    // 选中并删除新框（childC 只属于新框）-> 仅删新框，旧框 g1（[childA, childB]）完好无损
+    expect(controller.selectNodeOuterFrame(env.childC)).toBe(true)
+    controller.removeActiveOuterFrame()
+    expect(env.outerFrame.outerFrameElList).toHaveLength(1)
+    expect(env.childC.getData('outerFrame')).toBeNull()
+    expect((env.childB.getData('outerFrame') as Record<string, unknown>).groupId).toBe('g1')
+    expect(env.childB.getData('outerFrames')).toBeNull()
   })
 })
 

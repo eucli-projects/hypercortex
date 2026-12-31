@@ -1,65 +1,37 @@
 import { isShortRightClick, type Point2D } from './mindmapContextMenu'
+import { attachOuterFrameLayoutHook, type OuterFrameLayoutHookHost } from './mindmapOuterFrameLayout'
 import {
+  DEFAULT_OUTER_FRAME_STYLE,
+  MINDMAP_OUTER_FRAME_PRESETS,
   WORLD_OUTER_FRAME_PADDING_X,
   WORLD_OUTER_FRAME_PADDING_Y,
-  attachOuterFrameLayoutHook,
+  collectOuterFrameGroupNodes,
+  collectTreeOuterFrames,
+  computeOuterFrameWorldRects,
+  createOuterFrameGroupId,
   didOuterFrameTitleHeightChange,
-  type OuterFrameLayoutHookHost,
-} from './mindmapOuterFrameLayout'
+  encodeNodeOuterFramesPatch,
+  isOuterFrameDashed,
+  mergeOuterFrameStyle,
+  nodeHasOuterFrame,
+  pickNextOuterFramePreset,
+  readNodeOuterFrames,
+  resolveNewOuterFrameTargets,
+  type MindmapOuterFrameColorPreset,
+  type MindmapOuterFrameData,
+  type MindmapOuterFrameNodeLike,
+  type TreeOuterFrameGroup,
+} from './mindmapOuterFrameModel'
 
-/** 外框配色预设：在浅色暖石与暗色导图画布下均保持克制对比与清晰层级。 */
-export type MindmapOuterFrameColorPreset = {
-  id: string
-  label: string
-  strokeColor: string
-  fill: string
-  textFill: string
+export {
+  MINDMAP_OUTER_FRAME_PRESETS,
+  collectOuterFrameGroupNodes,
+  isOuterFrameDashed,
+  nodeHasOuterFrame,
+  type MindmapOuterFrameColorPreset,
+  type MindmapOuterFrameData,
+  type MindmapOuterFrameNodeLike,
 }
-
-export const MINDMAP_OUTER_FRAME_PRESETS: readonly MindmapOuterFrameColorPreset[] = [
-  {
-    id: 'blue',
-    label: '天青蓝',
-    strokeColor: '#2563eb',
-    fill: 'rgba(37, 99, 235, 0.08)',
-    textFill: '#2563eb',
-  },
-  {
-    id: 'emerald',
-    label: '翡翠绿',
-    strokeColor: '#1f8a5b',
-    fill: 'rgba(31, 138, 91, 0.08)',
-    textFill: '#1f8a5b',
-  },
-  {
-    id: 'amber',
-    label: '琥珀金',
-    strokeColor: '#c07a1c',
-    fill: 'rgba(192, 122, 28, 0.09)',
-    textFill: '#c07a1c',
-  },
-  {
-    id: 'terracotta',
-    label: '陶土红',
-    strokeColor: '#c04b3b',
-    fill: 'rgba(192, 75, 59, 0.08)',
-    textFill: '#c04b3b',
-  },
-  {
-    id: 'violet',
-    label: '暮光紫',
-    strokeColor: '#7c52b8',
-    fill: 'rgba(124, 82, 184, 0.08)',
-    textFill: '#7c52b8',
-  },
-  {
-    id: 'slate',
-    label: '石墨灰',
-    strokeColor: '#64748b',
-    fill: 'rgba(100, 116, 139, 0.09)',
-    textFill: '#64748b',
-  },
-] as const
 
 const OUTER_FRAME_CSS_KEY = 'hc-mindmap-outer-frame'
 const OUTER_FRAME_DRAG_THRESHOLD_PX = 5
@@ -96,26 +68,6 @@ const OUTER_FRAME_INTERACTION_CSS = `
 }
 `
 
-export type MindmapOuterFrameData = {
-  groupId?: string
-  text?: string
-  radius?: number
-  strokeWidth?: number
-  strokeColor?: string
-  strokeDasharray?: string
-  fill?: string
-  textFill?: string
-  [key: string]: unknown
-}
-
-export type MindmapOuterFrameNodeLike = {
-  uid?: string
-  isRoot?: boolean
-  parent?: MindmapOuterFrameNodeLike | null
-  children?: MindmapOuterFrameNodeLike[]
-  getData: (key: string) => unknown
-}
-
 type SvgElementLike = {
   cacheStyle?: { dasharray?: string }
   node?: { getBoundingClientRect?: () => DOMRect }
@@ -130,10 +82,16 @@ type SvgElementLike = {
   addClass?: (cls: string) => SvgElementLike
   removeClass?: (cls: string) => SvgElementLike
   on?: (event: string, fn: (e: any) => void) => SvgElementLike
+  click?: (fn: (e: any) => void) => SvgElementLike
   remove?: () => void
   clear?: () => void
   children?: () => unknown[]
   insertAfter?: (target: SvgElementLike) => SvgElementLike
+}
+
+type GroupAnchorNode = MindmapOuterFrameNodeLike & {
+  __hcOuterFrameGroupId: string
+  __hcOuterFrameNodes: MindmapOuterFrameNodeLike[]
 }
 
 type ActiveOuterFrameRecord = {
@@ -141,16 +99,22 @@ type ActiveOuterFrameRecord = {
   node: MindmapOuterFrameNodeLike
   range: [number, number]
   textNode: SvgElementLike
+  groupId?: string
 }
 
 type OuterFramePluginLike = {
-  draw?: { rect?: () => SvgElementLike }
+  draw?: {
+    rect?: () => SvgElementLike
+    group?: () => SvgElementLike
+  }
   isNotRenderOuterFrames?: boolean
   textNodeList?: SvgElementLike[]
   outerFrameElList?: SvgElementLike[]
   activeOuterFrame?: ActiveOuterFrameRecord | null
   textEditNode?: HTMLElement | null
   showTextEdit?: boolean
+  addOuterFrame?: (appointNodes?: unknown, config?: Record<string, unknown>) => void
+  createOuterFrameEl?: (x: number, y: number, width: number, height: number, styleConfig?: MindmapOuterFrameData) => SvgElementLike
   getStyle?: (node: MindmapOuterFrameNodeLike) => MindmapOuterFrameData
   getText?: (node: MindmapOuterFrameNodeLike) => string
   getRangeNodeList?: (node: MindmapOuterFrameNodeLike, range: [number, number]) => MindmapOuterFrameNodeLike[]
@@ -164,6 +128,7 @@ type OuterFramePluginLike = {
   setActiveOuterFrame?: (el: SvgElementLike, node: MindmapOuterFrameNodeLike, range: [number, number], textNode: SvgElementLike) => void
   clearActiveOuterFrame?: () => void
   clearTextNodes?: () => void
+  clearOuterFrameElList?: () => void
   updateOuterFrameStyle?: () => void
   updateActiveOuterFrame?: (config?: Record<string, unknown>) => void
   removeActiveOuterFrame?: () => void
@@ -182,8 +147,14 @@ export type MindmapOuterFrameHost = OuterFrameLayoutHookHost & {
   draw?: {
     transform?: () => { scaleX?: number; scaleY?: number }
   }
+  renderer?: OuterFrameLayoutHookHost['renderer'] & {
+    root?: MindmapOuterFrameNodeLike | null
+    activeNodeList?: MindmapOuterFrameNodeLike[]
+  }
   outerFrame?: OuterFramePluginLike | null
   command?: {
+    add?: (name: string, fn: (...args: any[]) => void) => void
+    remove?: (name: string, fn?: (...args: any[]) => void) => void
     pause?: () => void
     recovery?: () => void
     originAddHistory?: () => void
@@ -220,9 +191,9 @@ export type AttachMindmapOuterFrameOptions = {
 }
 
 export type MindmapOuterFrameController = {
-  /** 从节点反查并激活其所属外框。 */
+  /** 从节点反查并激活其所属外框（若隶属多个外框，优先激活最内层/顶层外框）。 */
   selectNodeOuterFrame: (node: MindmapOuterFrameNodeLike | null | undefined) => boolean
-  /** 从节点直接移除其所属整组外框（同 groupId 的全部兄弟节点）。 */
+  /** 从节点直接移除其关联的全部外框。 */
   removeNodeOuterFrame: (node: MindmapOuterFrameNodeLike | null | undefined) => boolean
   /** 批量移除多个选中节点关联的全部外框（单步原子历史并自动重排）。 */
   removeNodesOuterFrames: (nodes: readonly MindmapOuterFrameNodeLike[]) => boolean
@@ -234,7 +205,7 @@ export type MindmapOuterFrameController = {
   toggleActiveOuterFrameDashed: () => void
   /** 为当前选中外框应用配色预设。 */
   applyActiveOuterFrameColor: (preset: MindmapOuterFrameColorPreset) => void
-  /** 删除当前选中外框。 */
+  /** 删除当前选中外框（多框交叠时仅删当前选中的这一道外框）。 */
   removeActiveOuterFrame: () => void
   /** 当前是否正处于外框标题行内编辑中。 */
   isTextEditing: () => boolean
@@ -242,47 +213,42 @@ export type MindmapOuterFrameController = {
   detach: () => void
 }
 
-function readOuterFrameData(node: MindmapOuterFrameNodeLike | null | undefined): MindmapOuterFrameData | null {
-  if (!node || typeof node.getData !== 'function') return null
-  const raw = node.getData('outerFrame')
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
-  return raw as MindmapOuterFrameData
-}
-
-/** 判断节点当前是否属于某个外框。 */
-export function nodeHasOuterFrame(node: MindmapOuterFrameNodeLike | null | undefined): boolean {
-  return readOuterFrameData(node) !== null
-}
-
-/** 收集节点所属外框对应的全部同组节点（按 groupId 聚合，并兼容无 groupId 的单节点旧数据）。 */
-export function collectOuterFrameGroupNodes(node: MindmapOuterFrameNodeLike | null | undefined): MindmapOuterFrameNodeLike[] {
-  const data = readOuterFrameData(node)
-  if (!node || !data) return []
-  const groupId = typeof data.groupId === 'string' && data.groupId ? data.groupId : ''
-  const siblings = node.parent?.children
-  if (!groupId || !Array.isArray(siblings) || siblings.length === 0) return [node]
-  const matched = siblings.filter(sibling => {
-    const siblingData = readOuterFrameData(sibling)
-    return siblingData?.groupId === groupId
-  })
-  return matched.length > 0 ? matched : [node]
-}
-
-/** 判断外框边框样式是否为虚线。 */
-export function isOuterFrameDashed(style: Pick<MindmapOuterFrameData, 'strokeDasharray'> | null | undefined): boolean {
-  const dash = String(style?.strokeDasharray ?? '').trim()
-  return Boolean(dash) && dash !== SOLID_STROKE
-}
-
 /** 判断导图当前是否正处于外框标题行内编辑态。 */
 export function isOuterFrameTextEditing(mind: Pick<MindmapOuterFrameHost, 'outerFrame'> | null | undefined): boolean {
   return Boolean(mind?.outerFrame?.showTextEdit)
 }
 
-function commitOuterFrameMutation(
+function isGroupAnchorNode(node: unknown): node is GroupAnchorNode {
+  return Boolean(node) && typeof node === 'object' && typeof (node as GroupAnchorNode).__hcOuterFrameGroupId === 'string'
+}
+
+function readGroupStyleFromNodes(groupId: string, nodes: readonly MindmapOuterFrameNodeLike[]): MindmapOuterFrameData {
+  for (const member of nodes) {
+    const found = readNodeOuterFrames(member).find(f => f.groupId === groupId)
+    if (found) return mergeOuterFrameStyle(found)
+  }
+  if (nodes.length > 0) {
+    const fallback = readNodeOuterFrames(nodes[0])[0]
+    if (fallback) return mergeOuterFrameStyle(fallback)
+  }
+  return { ...DEFAULT_OUTER_FRAME_STYLE, groupId }
+}
+
+function createGroupAnchor(group: TreeOuterFrameGroup): GroupAnchorNode {
+  return {
+    __hcOuterFrameGroupId: group.groupId,
+    __hcOuterFrameNodes: group.nodes,
+    getData(key: string) {
+      if (key === 'outerFrame') return readGroupStyleFromNodes(group.groupId, group.nodes)
+      return group.nodes[0]?.getData(key)
+    },
+  }
+}
+
+function commitNodePatchesAtomically(
   mind: MindmapOuterFrameHost,
-  nodes: MindmapOuterFrameNodeLike[],
-  buildNextData: (node: MindmapOuterFrameNodeLike) => Record<string, unknown> | null,
+  nodes: readonly MindmapOuterFrameNodeLike[],
+  buildPatch: (node: MindmapOuterFrameNodeLike) => Record<string, unknown>,
   options: { suppressReRender?: boolean } = {},
 ): boolean {
   if (nodes.length === 0) return false
@@ -298,7 +264,7 @@ function commitOuterFrameMutation(
   if (hasBatchHistory) mind.command!.pause!()
   try {
     for (const child of nodes) {
-      mind.execCommand('SET_NODE_DATA', child, { outerFrame: buildNextData(child) })
+      mind.execCommand('SET_NODE_DATA', child, buildPatch(child))
     }
   } finally {
     if (hasBatchHistory) {
@@ -312,16 +278,25 @@ function commitOuterFrameMutation(
   return true
 }
 
-type RenderedFrameEntry = ActiveOuterFrameRecord & {
+function normalizeNodeArray(input: unknown): MindmapOuterFrameNodeLike[] {
+  if (!input) return []
+  return Array.isArray(input) ? (input as MindmapOuterFrameNodeLike[]) : [input as MindmapOuterFrameNodeLike]
+}
+
+type RenderedFrameEntry = {
+  el: SvgElementLike
   hitRect: SvgElementLike | null
+  textNode: SvgElementLike
+  anchor: GroupAnchorNode
+  group: TreeOuterFrameGroup
 }
 
 /**
- * 挂载思维导图外框增强控制器：
- * - 为每个外框追加非缩放透明宽命中环、悬停/选中高亮与双击标题直编，彻底解决细边框难选中问题；
- * - 为外框边框、宽命中环与标题徽章统一接入右键菜单（屏蔽右键拖画布误触）；
- * - 严格阻断只读态下的外框激活、编辑与删除；
- * - 修复 simple-mind-map 原生插件的 3 处缺陷：清空标题不擦除 SVG、多节点外框更新拆散历史并延迟失活、暗色模式编辑框白字白底及 Esc 无响应。
+ * 挂载思维导图自由外框增强控制器：
+ * - 接管 ADD_OUTER_FRAME 与渲染管线，支持同级套框、部分交叠与跨分支自由成框；
+ * - 为每个外框生成世界坐标恒定边距、非缩放宽命中环、悬停/选中高亮与右键专属菜单；
+ * - 独立编辑/删除任一道外框均只影响当前外框，不误伤同一节点上共存的其他外框；
+ * - 严格阻断只读态交互，并修复原生插件清空标题残留、菜单关闭失焦与 Esc 无响应问题。
  */
 export function attachMindmapOuterFrame(
   mind: MindmapOuterFrameHost,
@@ -350,7 +325,7 @@ export function attachMindmapOuterFrame(
   })
 
   const origRenderOuterFrames = outerFrame.renderOuterFrames
-  const origCreateText = outerFrame.createText
+  const origAddOuterFrame = outerFrame.addOuterFrame
   const origSetActive = outerFrame.setActiveOuterFrame
   const origClearActive = outerFrame.clearActiveOuterFrame
   const origRenderText = outerFrame.renderText
@@ -358,6 +333,10 @@ export function attachMindmapOuterFrame(
   const origUpdateStyle = outerFrame.updateOuterFrameStyle
   const origRemoveActive = outerFrame.removeActiveOuterFrame
   const origShowEditTextBox = outerFrame.showEditTextBox
+  const origGetNodeRangeFirstNode = outerFrame.getNodeRangeFirstNode
+  const origGetRangeNodeList = outerFrame.getRangeNodeList
+  const origGetStyle = outerFrame.getStyle
+  const origGetText = outerFrame.getText
 
   const renderedFrames: RenderedFrameEntry[] = []
   let mousedownPos: Point2D | null = null
@@ -378,18 +357,49 @@ export function attachMindmapOuterFrame(
     }
   }
 
-  const readFirstNodeStyle = (node: MindmapOuterFrameNodeLike, range: [number, number]): MindmapOuterFrameData => {
-    const first = outerFrame.getNodeRangeFirstNode?.(node, range)
-    if (!first || typeof outerFrame.getStyle !== 'function') {
-      return { strokeDasharray: DEFAULT_DASHED_STROKE, strokeColor: MINDMAP_OUTER_FRAME_PRESETS[0].strokeColor }
-    }
-    return outerFrame.getStyle(first)
+  const resolveActiveGroupNodes = (node: MindmapOuterFrameNodeLike, range: [number, number]): MindmapOuterFrameNodeLike[] => {
+    if (isGroupAnchorNode(node)) return node.__hcOuterFrameNodes
+    return origGetRangeNodeList?.call(outerFrame, node, range) ?? []
   }
 
-  const readFirstNodeText = (node: MindmapOuterFrameNodeLike, range: [number, number]): string => {
-    const first = outerFrame.getNodeRangeFirstNode?.(node, range)
-    if (!first || typeof outerFrame.getText !== 'function') return ''
-    return outerFrame.getText(first)
+  const resolveActiveGroupId = (node: MindmapOuterFrameNodeLike): string => {
+    if (isGroupAnchorNode(node)) return node.__hcOuterFrameGroupId
+    return ''
+  }
+
+  const readAnchorStyle = (node: MindmapOuterFrameNodeLike, range: [number, number]): MindmapOuterFrameData => {
+    if (isGroupAnchorNode(node)) {
+      return readGroupStyleFromNodes(node.__hcOuterFrameGroupId, node.__hcOuterFrameNodes)
+    }
+    const first = origGetNodeRangeFirstNode?.call(outerFrame, node, range)
+    return mergeOuterFrameStyle(first ? readNodeOuterFrames(first)[0] : null)
+  }
+
+  const readAnchorText = (node: MindmapOuterFrameNodeLike, range: [number, number]): string => {
+    const style = readAnchorStyle(node, range)
+    return typeof style.text === 'string' ? style.text : ''
+  }
+
+  outerFrame.getNodeRangeFirstNode = (node, range) => {
+    if (isGroupAnchorNode(node)) return node
+    return origGetNodeRangeFirstNode?.call(outerFrame, node, range)
+  }
+
+  outerFrame.getRangeNodeList = (node, range) => resolveActiveGroupNodes(node, range)
+
+  outerFrame.getStyle = node => {
+    if (isGroupAnchorNode(node)) {
+      return readGroupStyleFromNodes(node.__hcOuterFrameGroupId, node.__hcOuterFrameNodes)
+    }
+    return origGetStyle ? origGetStyle.call(outerFrame, node) : mergeOuterFrameStyle(readNodeOuterFrames(node)[0])
+  }
+
+  outerFrame.getText = node => {
+    if (isGroupAnchorNode(node)) {
+      const style = readGroupStyleFromNodes(node.__hcOuterFrameGroupId, node.__hcOuterFrameNodes)
+      return typeof style.text === 'string' ? style.text : ''
+    }
+    return origGetText ? origGetText.call(outerFrame, node) : String(readNodeOuterFrames(node)[0]?.text ?? '')
   }
 
   const handleTextEditKeydown = (event: KeyboardEvent) => {
@@ -427,7 +437,7 @@ export function attachMindmapOuterFrame(
   ) => {
     if (options.isReadonly()) return
     origSetActive?.call(outerFrame, el, node, range, textNode)
-    const style = readFirstNodeStyle(node, range)
+    const style = readAnchorStyle(node, range)
     el.stroke?.({ dasharray: style.strokeDasharray || DEFAULT_DASHED_STROKE })
     el.addClass?.('hc-outer-frame-active')
     if (!outerFrame.showTextEdit) {
@@ -438,8 +448,7 @@ export function attachMindmapOuterFrame(
   const openFrameContextMenu = (
     event: MouseEvent,
     el: SvgElementLike,
-    cur: MindmapOuterFrameNodeLike,
-    range: [number, number],
+    anchor: GroupAnchorNode,
     textNode: SvgElementLike,
   ) => {
     event.stopPropagation?.()
@@ -447,9 +456,9 @@ export function attachMindmapOuterFrame(
     if (options.isReadonly() || options.isVisible?.() === false) return
     const upPos = { x: event.clientX, y: event.clientY }
     if (!isShortRightClick(options.getRightDownPos(), upPos)) return
-    activateOuterFrame(el, cur, range, textNode)
-    const style = readFirstNodeStyle(cur, range)
-    const text = readFirstNodeText(cur, range)
+    activateOuterFrame(el, anchor, [0, 0], textNode)
+    const style = readAnchorStyle(anchor, [0, 0])
+    const text = readAnchorText(anchor, [0, 0])
     options.onContextMenu({
       x: event.clientX,
       y: event.clientY,
@@ -463,7 +472,7 @@ export function attachMindmapOuterFrame(
     if (options.isReadonly()) return
     const active = outerFrame.activeOuterFrame
     if (!active) return
-    const currentText = readFirstNodeText(active.node, active.range)
+    const currentText = readAnchorText(active.node, active.range)
     const hasRenderedChildren = Boolean(active.textNode.children && active.textNode.children().length > 0)
     if (!currentText && !hasRenderedChildren) {
       const placeholder = mind.opt?.defaultOuterFrameText || '外框'
@@ -472,7 +481,6 @@ export function attachMindmapOuterFrame(
     outerFrame.showEditTextBox?.(active.textNode)
   }
 
-  // 修复 outerFrameText.js:140 空串提前 return 未清空旧 SVG 文本徽章的问题。
   outerFrame.renderText = (str, rect, textNode, node, range) => {
     if (!str) {
       textNode?.clear?.()
@@ -481,8 +489,6 @@ export function attachMindmapOuterFrame(
     origRenderText?.call(outerFrame, str, rect, textNode, node, range)
   }
 
-  // 选中态改由高亮边框与外发光呈现，保留外框自身真实虚实线，使切换虚实线所见即所得；
-  // 拖动画布过程中松手在原外框上触发的 click 严格忽略，防止平移画布误选中外框。
   outerFrame.setActiveOuterFrame = (el, node, range, textNode) => {
     if (options.isReadonly() || exceededDragThreshold) return
     activateOuterFrame(el, node, range, textNode)
@@ -515,13 +521,12 @@ export function attachMindmapOuterFrame(
   outerFrame.showEditTextBox = g => {
     if (options.isReadonly()) return
     const active = outerFrame.activeOuterFrame
-    preEditText = active ? readFirstNodeText(active.node, active.range) : ''
+    preEditText = active ? readAnchorText(active.node, active.range) : ''
     const defaultText = mind.opt?.defaultOuterFrameText || '外框'
     const shouldSelectAll = !preEditText || preEditText === defaultText
     origShowEditTextBox?.call(outerFrame, g)
     ensureTextEditEscapeBinding()
     focusOuterFrameTextEditor(shouldSelectAll)
-    // 从右键菜单触发编辑时，菜单在点击回调返回后才卸载焦点陷阱，需在微任务补聚焦一次确保立即可键入。
     void Promise.resolve().then(() => {
       if (outerFrame.showTextEdit) focusOuterFrameTextEditor(shouldSelectAll)
     })
@@ -530,16 +535,14 @@ export function attachMindmapOuterFrame(
   outerFrame.updateOuterFrameStyle = () => {
     const active = outerFrame.activeOuterFrame
     if (!active) return
-    const firstNode = outerFrame.getNodeRangeFirstNode?.(active.node, active.range)
-    if (!firstNode) return
-    const styleConfig = readFirstNodeStyle(active.node, active.range)
+    const styleConfig = readAnchorStyle(active.node, active.range)
     outerFrame.styleOuterFrame?.(active.el, styleConfig)
     active.el.addClass?.('hc-outer-frame-active')
     const entry = renderedFrames.find(item => item.el === active.el)
     if (entry?.hitRect && typeof styleConfig.radius === 'number') {
       entry.hitRect.radius?.(styleConfig.radius)
     }
-    const text = readFirstNodeText(active.node, active.range)
+    const text = readAnchorText(active.node, active.range)
     outerFrame.renderText?.(text, active.el, active.textNode, active.node, active.range)
   }
 
@@ -547,19 +550,28 @@ export function attachMindmapOuterFrame(
     if (options.isReadonly()) return
     const active = outerFrame.activeOuterFrame
     if (!active) return
-    const nodes = outerFrame.getRangeNodeList?.(active.node, active.range) ?? []
+    const groupId = resolveActiveGroupId(active.node)
+    const nodes = resolveActiveGroupNodes(active.node, active.range)
     if (nodes.length === 0) return
-    const prevText = readFirstNodeText(active.node, active.range)
+
+    const prevText = readAnchorText(active.node, active.range)
     const nextText = typeof config.text === 'string' ? config.text : prevText
     const needsRelayout = typeof config.text === 'string' && didOuterFrameTitleHeightChange(prevText, nextText)
     let nextDash = DEFAULT_DASHED_STROKE
-    commitOuterFrameMutation(
+
+    commitNodePatchesAtomically(
       mind,
       nodes,
       child => {
-        const merged = { ...(readOuterFrameData(child) ?? {}), ...config }
-        nextDash = String(merged.strokeDasharray ?? DEFAULT_DASHED_STROKE)
-        return merged
+        const currentList = readNodeOuterFrames(child)
+        const updatedList = currentList.map(frame => {
+          const matches = groupId ? frame.groupId === groupId || !frame.groupId : true
+          if (!matches) return frame
+          const merged = { ...frame, ...config }
+          nextDash = String(merged.strokeDasharray ?? DEFAULT_DASHED_STROKE)
+          return merged
+        })
+        return encodeNodeOuterFramesPatch(updatedList)
       },
       { suppressReRender: !needsRelayout },
     )
@@ -576,117 +588,186 @@ export function attachMindmapOuterFrame(
     if (options.isReadonly()) return
     const active = outerFrame.activeOuterFrame
     if (!active) return
-    const nodes = outerFrame.getRangeNodeList?.(active.node, active.range) ?? []
+    const groupId = resolveActiveGroupId(active.node)
+    const nodes = resolveActiveGroupNodes(active.node, active.range)
     if (nodes.length === 0) return
-    commitOuterFrameMutation(mind, nodes, () => null, { suppressReRender: false })
+
+    commitNodePatchesAtomically(
+      mind,
+      nodes,
+      child => {
+        const remaining = groupId
+          ? readNodeOuterFrames(child).filter(frame => frame.groupId !== groupId && Boolean(frame.groupId))
+          : []
+        return encodeNodeOuterFramesPatch(remaining)
+      },
+      { suppressReRender: false },
+    )
     mind.emit?.('outer_frame_delete')
     mind.render?.()
   }
   outerFrame.removeActiveOuterFrame = removeActiveOuterFrame
 
-  outerFrame.createText = (el, cur, range) => {
-    const textNode = origCreateText!.call(outerFrame, el, cur, range)
-    el.addClass?.('hc-outer-frame-rect')
-    textNode.addClass?.('hc-outer-frame-text')
+  const freeAddOuterFrame = (appointNodes?: unknown, config: Record<string, unknown> = {}) => {
+    if (options.isReadonly()) return
+    const explicit = normalizeNodeArray(appointNodes)
+    const rawList = explicit.length > 0 ? explicit : mind.renderer?.activeNodeList ?? []
+    const targets = resolveNewOuterFrameTargets(rawList)
+    if (targets.length === 0) return
 
-    const style = readFirstNodeStyle(cur, range)
-    let hitRect: SvgElementLike | null = null
-    if (typeof outerFrame.draw?.rect === 'function') {
-      const x = Number(el.x?.() ?? 0)
-      const y = Number(el.y?.() ?? 0)
-      const w = Number(el.width?.() ?? 0)
-      const h = Number(el.height?.() ?? 0)
-      hitRect = outerFrame.draw
-        .rect()
-        .size?.(w, h)
-        .x?.(x)
-        .y?.(y)
-        .radius?.(Number(style.radius ?? 5))
-        .fill?.({ color: 'none' })
-        .stroke?.({ color: 'transparent', width: OUTER_FRAME_HIT_STROKE_PX })
-        .addClass?.('hc-outer-frame-hit') ?? null
-      hitRect?.insertAfter?.(el)
+    // 若本次框选目标已隶属于其他外框，自动选用不同色系预设，让交叠/套框一眼可辨。
+    const existingStrokeColors: string[] = []
+    for (const target of targets) {
+      for (const existing of readNodeOuterFrames(target)) {
+        existingStrokeColors.push(String(existing.strokeColor || DEFAULT_OUTER_FRAME_STYLE.strokeColor))
+      }
+    }
+    const autoColorPatch =
+      existingStrokeColors.length > 0 && !config.strokeColor
+        ? (() => {
+            const preset = pickNextOuterFramePreset(existingStrokeColors)
+            return { strokeColor: preset.strokeColor, fill: preset.fill, textFill: preset.textFill }
+          })()
+        : {}
+
+    const groupId = createOuterFrameGroupId()
+    const newFrame: MindmapOuterFrameData = {
+      ...autoColorPatch,
+      ...config,
+      groupId,
     }
 
-    const bindHover = (target: SvgElementLike | null) => {
-      target?.on?.('mouseenter', () => {
-        if (!options.isReadonly()) el.addClass?.('hc-outer-frame-hover')
-      })
-      target?.on?.('mouseleave', () => {
-        el.removeClass?.('hc-outer-frame-hover')
-      })
-    }
-    bindHover(el)
-    bindHover(hitRect)
-    bindHover(textNode)
-
-    hitRect?.on?.('click', (event: MouseEvent) => {
-      event.stopPropagation?.()
-      if (options.isReadonly()) return
-      if (exceededDragThreshold || isBeyondClickThreshold(event)) return
-      activateOuterFrame(el, cur, range, textNode)
-    })
-
-    const handleFrameDblclick = (event: MouseEvent) => {
-      event.stopPropagation?.()
-      if (options.isReadonly()) return
-      activateOuterFrame(el, cur, range, textNode)
-      editActiveOuterFrameText()
-    }
-    el.on?.('dblclick', handleFrameDblclick)
-    hitRect?.on?.('dblclick', handleFrameDblclick)
-
-    const handleContextMenu = (event: MouseEvent) => openFrameContextMenu(event, el, cur, range, textNode)
-    el.on?.('contextmenu', handleContextMenu)
-    hitRect?.on?.('contextmenu', handleContextMenu)
-    textNode.on?.('contextmenu', handleContextMenu)
-
-    renderedFrames.push({ el, node: cur, range, textNode, hitRect })
-    return textNode
+    commitNodePatchesAtomically(
+      mind,
+      targets,
+      child => {
+        // 给旧版无 groupId 的单框补齐稳定 groupId，防止与新增外框混并。
+        const existingList = readNodeOuterFrames(child).map(frame =>
+          frame.groupId ? frame : { ...frame, groupId: createOuterFrameGroupId() },
+        )
+        return encodeNodeOuterFramesPatch([...existingList, newFrame])
+      },
+      { suppressReRender: false },
+    )
+    mind.render?.()
   }
+  outerFrame.addOuterFrame = freeAddOuterFrame
 
-  const wrappedRenderOuterFrames = () => {
+  const renderAllOuterFrames = () => {
     if (outerFrame.isNotRenderOuterFrames) {
-      origRenderOuterFrames?.call(outerFrame)
+      outerFrame.isNotRenderOuterFrames = false
       return
     }
+    wrappedClearActive()
     clearHitRects()
     if (Array.isArray(outerFrame.textNodeList) && outerFrame.textNodeList.length > 0) {
       outerFrame.clearTextNodes?.()
       outerFrame.textNodeList = []
     }
-    const container = options.containerEl
-    if (container && container.clientWidth > 0 && container.clientHeight > 0) {
-      try {
-        mind.getElRectInfo?.()
-      } catch {
-        /* 容器尺寸读取异常时维持上次位置 */
-      }
+    if (typeof outerFrame.clearOuterFrameElList === 'function') {
+      outerFrame.clearOuterFrameElList()
+    } else if (Array.isArray(outerFrame.outerFrameElList)) {
+      outerFrame.outerFrameElList.forEach(item => item.remove?.())
+      outerFrame.outerFrameElList = []
     }
-    // simple-mind-map 原生 OuterFrame.js 用 (top - outerFramePaddingY - ...) / scaleY 计算边距，
-    // 缩小画布时会把内边距成倍放大导致压盖周围节点；这里按当前缩放乘回，使外框内边距在世界坐标系恒定。
-    const opt = mind.opt
-    const transform = mind.draw?.transform?.()
-    const scaleX = typeof transform?.scaleX === 'number' && transform.scaleX > 0 ? transform.scaleX : 1
-    const scaleY = typeof transform?.scaleY === 'number' && transform.scaleY > 0 ? transform.scaleY : 1
-    const prevPadX = opt?.outerFramePaddingX
-    const prevPadY = opt?.outerFramePaddingY
-    if (opt) {
-      opt.outerFramePaddingX = WORLD_OUTER_FRAME_PADDING_X * scaleX
-      opt.outerFramePaddingY = WORLD_OUTER_FRAME_PADDING_Y * scaleY
-    }
-    try {
-      origRenderOuterFrames?.call(outerFrame)
-    } finally {
-      if (opt) {
-        if (prevPadX === undefined) delete opt.outerFramePaddingX
-        else opt.outerFramePaddingX = prevPadX
-        if (prevPadY === undefined) delete opt.outerFramePaddingY
-        else opt.outerFramePaddingY = prevPadY
+
+    const root = mind.renderer?.root
+    if (!root) return
+
+    const groups = collectTreeOuterFrames(root)
+    if (groups.length === 0) return
+
+    const computedRects = computeOuterFrameWorldRects(groups, {
+      paddingX: WORLD_OUTER_FRAME_PADDING_X,
+      paddingY: WORLD_OUTER_FRAME_PADDING_Y,
+    })
+
+    for (const item of computedRects) {
+      const { group, x, y, width, height } = item
+      const style = group.style
+      const anchor = createGroupAnchor(group)
+
+      let el: SvgElementLike | null = null
+      if (typeof outerFrame.createOuterFrameEl === 'function') {
+        el = outerFrame.createOuterFrameEl(x, y, width, height, style)
+      } else if (typeof outerFrame.draw?.rect === 'function') {
+        el = outerFrame.draw.rect().size?.(width, height).x?.(x).y?.(y) ?? null
+        if (el) {
+          outerFrame.styleOuterFrame?.(el, style)
+          el.cacheStyle = { dasharray: String(style.strokeDasharray ?? DEFAULT_DASHED_STROKE) }
+          outerFrame.outerFrameElList?.push(el)
+        }
       }
+      if (!el) continue
+      el.addClass?.('hc-outer-frame-rect')
+
+      let hitRect: SvgElementLike | null = null
+      if (typeof outerFrame.draw?.rect === 'function') {
+        hitRect =
+          outerFrame.draw
+            .rect()
+            .size?.(width, height)
+            .x?.(x)
+            .y?.(y)
+            .radius?.(Number(style.radius ?? DEFAULT_OUTER_FRAME_STYLE.radius))
+            .fill?.({ color: 'none' })
+            .stroke?.({ color: 'transparent', width: OUTER_FRAME_HIT_STROKE_PX })
+            .addClass?.('hc-outer-frame-hit') ?? null
+        hitRect?.insertAfter?.(el)
+      }
+
+      const textNode = outerFrame.draw?.group?.()
+      if (!textNode) continue
+      textNode.addClass?.('hc-outer-frame-text')
+      outerFrame.textNodeList?.push(textNode)
+
+      const text = typeof style.text === 'string' ? style.text : ''
+      if (text) {
+        outerFrame.renderText?.(text, el, textNode, anchor, [0, 0])
+      }
+
+      const bindHover = (target: SvgElementLike | null) => {
+        target?.on?.('mouseenter', () => {
+          if (!options.isReadonly()) el?.addClass?.('hc-outer-frame-hover')
+        })
+        target?.on?.('mouseleave', () => {
+          el?.removeClass?.('hc-outer-frame-hover')
+        })
+      }
+      bindHover(el)
+      bindHover(hitRect)
+      bindHover(textNode)
+
+      const handleClick = (event: MouseEvent) => {
+        event.stopPropagation?.()
+        if (options.isReadonly()) return
+        if (exceededDragThreshold || isBeyondClickThreshold(event)) return
+        activateOuterFrame(el!, anchor, [0, 0], textNode)
+      }
+      el.on?.('click', handleClick)
+      hitRect?.on?.('click', handleClick)
+      if (typeof textNode.click === 'function') textNode.click(handleClick)
+      else textNode.on?.('click', handleClick)
+
+      const handleDblclick = (event: MouseEvent) => {
+        event.stopPropagation?.()
+        if (options.isReadonly()) return
+        activateOuterFrame(el!, anchor, [0, 0], textNode)
+        editActiveOuterFrameText()
+      }
+      el.on?.('dblclick', handleDblclick)
+      hitRect?.on?.('dblclick', handleDblclick)
+      textNode.on?.('dblclick', handleDblclick)
+
+      const handleContextMenu = (event: MouseEvent) => openFrameContextMenu(event, el!, anchor, textNode)
+      el.on?.('contextmenu', handleContextMenu)
+      hitRect?.on?.('contextmenu', handleContextMenu)
+      textNode.on?.('contextmenu', handleContextMenu)
+
+      renderedFrames.push({ el, hitRect, textNode, anchor, group })
     }
   }
-  outerFrame.renderOuterFrames = wrappedRenderOuterFrames
+  outerFrame.renderOuterFrames = renderAllOuterFrames
 
   const handleMousedown = (event?: { clientX?: number; clientY?: number }) => {
     exceededDragThreshold = false
@@ -710,7 +791,6 @@ export function attachMindmapOuterFrame(
     wrappedClearActive()
   }
 
-  // 重绑导图事件与删除快捷键，使插件全部路径统一经由增强包装器。
   if (origRenderOuterFrames) {
     mind.off('node_tree_render_end', origRenderOuterFrames)
     mind.off('data_change', origRenderOuterFrames)
@@ -722,36 +802,61 @@ export function attachMindmapOuterFrame(
   if (origRemoveActive) {
     mind.keyCommand?.removeShortcut?.('Del|Backspace', origRemoveActive)
   }
-
-  const handleAfterExecCommand = (name: string) => {
-    if (name === 'ADD_OUTER_FRAME') {
-      mind.render?.()
-    }
+  if (origAddOuterFrame) {
+    // simple-mind-map Command.js:95 对 remove(name, fn) 误用 .find 代替 .findIndex，传无参 remove(name) 彻底规避。
+    mind.command?.remove?.('ADD_OUTER_FRAME')
+    mind.command?.add?.('ADD_OUTER_FRAME', freeAddOuterFrame)
   }
 
-  mind.on('node_tree_render_end', wrappedRenderOuterFrames)
-  mind.on('data_change', wrappedRenderOuterFrames)
-  mind.on('afterExecCommand', handleAfterExecCommand)
+  mind.on('node_tree_render_end', renderAllOuterFrames)
+  mind.on('data_change', renderAllOuterFrames)
   mind.on('mousedown', handleMousedown)
   mind.on('drag', handleDrag)
   mind.on('draw_click', handleDrawClick)
   mind.on('node_click', wrappedClearActive)
   mind.keyCommand?.addShortcut?.('Del|Backspace', removeActiveOuterFrame)
 
-  // 若导图构造期同步完成了首轮渲染，立刻重跑一次外框渲染，为已存在的历史外框挂载宽命中环与右键菜单。
   if (Array.isArray(outerFrame.outerFrameElList) && outerFrame.outerFrameElList.length > 0) {
-    wrappedRenderOuterFrames()
+    renderAllOuterFrames()
   }
 
   const removeNodesOuterFrames = (targets: readonly MindmapOuterFrameNodeLike[]): boolean => {
     if (options.isReadonly() || !Array.isArray(targets) || targets.length === 0) return false
-    const uniqueNodes = new Set<MindmapOuterFrameNodeLike>()
-    for (const node of targets) {
-      for (const member of collectOuterFrameGroupNodes(node)) uniqueNodes.add(member)
+    const groupIdsToRemove = new Set<string>()
+    const legacyNodes = new Set<MindmapOuterFrameNodeLike>()
+    for (const target of targets) {
+      const frames = readNodeOuterFrames(target)
+      for (const frame of frames) {
+        if (typeof frame.groupId === 'string' && frame.groupId) groupIdsToRemove.add(frame.groupId)
+        else legacyNodes.add(target)
+      }
     }
-    const allNodes = Array.from(uniqueNodes)
+    if (groupIdsToRemove.size === 0 && legacyNodes.size === 0) return false
+
+    const affectedNodes = new Set<MindmapOuterFrameNodeLike>(legacyNodes)
+    const treeRoot = mind.renderer?.root ?? null
+    for (const target of targets) {
+      for (const member of collectOuterFrameGroupNodes(target, treeRoot)) {
+        affectedNodes.add(member)
+      }
+    }
+    const allNodes = Array.from(affectedNodes)
     if (allNodes.length === 0) return false
-    commitOuterFrameMutation(mind, allNodes, () => null, { suppressReRender: false })
+
+    commitNodePatchesAtomically(
+      mind,
+      allNodes,
+      child => {
+        const remaining = readNodeOuterFrames(child).filter(frame => {
+          if (typeof frame.groupId === 'string' && frame.groupId) {
+            return !groupIdsToRemove.has(frame.groupId)
+          }
+          return !legacyNodes.has(child)
+        })
+        return encodeNodeOuterFramesPatch(remaining)
+      },
+      { suppressReRender: false },
+    )
     mind.emit?.('outer_frame_delete')
     mind.render?.()
     return true
@@ -760,13 +865,15 @@ export function attachMindmapOuterFrame(
   return {
     selectNodeOuterFrame(target) {
       if (options.isReadonly() || !target || !nodeHasOuterFrame(target)) return false
-      const matched = renderedFrames.find(entry => {
-        const rangeNodes = outerFrame.getRangeNodeList?.(entry.node, entry.range) ?? []
-        return rangeNodes.includes(target)
-      })
-      if (!matched) return false
-      activateOuterFrame(matched.el, matched.node, matched.range, matched.textNode)
-      return true
+      // 倒序查找：优先命中面积最小（最内层/顶层）的所属外框。
+      for (let i = renderedFrames.length - 1; i >= 0; i--) {
+        const entry = renderedFrames[i]
+        if (entry.group.nodes.includes(target)) {
+          activateOuterFrame(entry.el, entry.anchor, [0, 0], entry.textNode)
+          return true
+        }
+      }
+      return false
     },
 
     removeNodeOuterFrame(target) {
@@ -784,7 +891,7 @@ export function attachMindmapOuterFrame(
     toggleActiveOuterFrameDashed() {
       const active = outerFrame.activeOuterFrame
       if (!active || options.isReadonly()) return
-      const currentStyle = readFirstNodeStyle(active.node, active.range)
+      const currentStyle = readAnchorStyle(active.node, active.range)
       const nextDash = isOuterFrameDashed(currentStyle) ? SOLID_STROKE : DEFAULT_DASHED_STROKE
       atomicUpdateActiveOuterFrame({ strokeDasharray: nextDash })
     },
@@ -808,17 +915,21 @@ export function attachMindmapOuterFrame(
       clearHitRects()
       boundTextEditEl?.removeEventListener('keydown', handleTextEditKeydown, true)
       boundTextEditEl = null
-      mind.off('node_tree_render_end', wrappedRenderOuterFrames)
-      mind.off('data_change', wrappedRenderOuterFrames)
-      mind.off('afterExecCommand', handleAfterExecCommand)
+      mind.off('node_tree_render_end', renderAllOuterFrames)
+      mind.off('data_change', renderAllOuterFrames)
       mind.off('mousedown', handleMousedown)
       mind.off('drag', handleDrag)
       mind.off('draw_click', handleDrawClick)
       mind.off('node_click', wrappedClearActive)
       mind.keyCommand?.removeShortcut?.('Del|Backspace', removeActiveOuterFrame)
 
+      if (origAddOuterFrame) {
+        mind.command?.remove?.('ADD_OUTER_FRAME')
+        mind.command?.add?.('ADD_OUTER_FRAME', origAddOuterFrame)
+      }
+
       outerFrame.renderOuterFrames = origRenderOuterFrames
-      outerFrame.createText = origCreateText
+      outerFrame.addOuterFrame = origAddOuterFrame
       outerFrame.setActiveOuterFrame = origSetActive
       outerFrame.clearActiveOuterFrame = origClearActive
       outerFrame.renderText = origRenderText
@@ -826,6 +937,10 @@ export function attachMindmapOuterFrame(
       outerFrame.updateOuterFrameStyle = origUpdateStyle
       outerFrame.removeActiveOuterFrame = origRemoveActive
       outerFrame.showEditTextBox = origShowEditTextBox
+      outerFrame.getNodeRangeFirstNode = origGetNodeRangeFirstNode
+      outerFrame.getRangeNodeList = origGetRangeNodeList
+      outerFrame.getStyle = origGetStyle
+      outerFrame.getText = origGetText
 
       if (origRenderOuterFrames) {
         mind.on('node_tree_render_end', origRenderOuterFrames)
