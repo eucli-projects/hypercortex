@@ -29,7 +29,7 @@ beforeAll(() => {
 
 let activeRoot: Root | null = null
 let host: HTMLDivElement | null = null
-let leftSlot: HTMLDivElement | null = null
+let rightLeadingSlot: HTMLDivElement | null = null
 let rightSlot: HTMLDivElement | null = null
 
 afterEach(() => {
@@ -38,18 +38,18 @@ afterEach(() => {
     activeRoot = null
   }
   host?.remove()
-  leftSlot?.remove()
+  rightLeadingSlot?.remove()
   rightSlot?.remove()
   host = null
-  leftSlot = null
+  rightLeadingSlot = null
   rightSlot = null
 })
 
 function renderToolbar(options?: { page?: PageId; shortcutHintsEnabled?: boolean }) {
   host = document.createElement('div')
-  leftSlot = document.createElement('div')
+  rightLeadingSlot = document.createElement('div')
   rightSlot = document.createElement('div')
-  document.body.appendChild(leftSlot)
+  document.body.appendChild(rightLeadingSlot)
   document.body.appendChild(rightSlot)
   document.body.appendChild(host)
 
@@ -62,7 +62,7 @@ function renderToolbar(options?: { page?: PageId; shortcutHintsEnabled?: boolean
   act(() => {
     root.render(
       React.createElement(RepoWorkspaceToolbar, {
-        slots: { left: leftSlot, center: null, right: rightSlot },
+        slots: { center: null, rightLeading: rightLeadingSlot, right: rightSlot },
         navigation: {
           backCount: 1,
           forwardCount: 1,
@@ -96,7 +96,7 @@ function renderToolbar(options?: { page?: PageId; shortcutHintsEnabled?: boolean
   })
 
   return {
-    leftSlot: leftSlot!,
+    rightLeadingSlot: rightLeadingSlot!,
     rightSlot: rightSlot!,
     onBack,
     onForward,
@@ -109,10 +109,10 @@ function getButtonLabels(container: HTMLElement): string[] {
 }
 
 describe('RepoWorkspaceToolbar 顶部栏按钮布局与图标呈现', () => {
-  it('收藏夹与全局关系图只保留图标无文字，并移至右侧与右侧图标靠拢', () => {
-    const { leftSlot: left, rightSlot: right } = renderToolbar()
+  it('后退与前进挂载至右侧前导槽位，收藏夹与全局关系图只保留图标与右侧图标靠拢', () => {
+    const { rightLeadingSlot: rightLeading, rightSlot: right } = renderToolbar()
 
-    expect(getButtonLabels(left)).toEqual(['后退', '前进'])
+    expect(getButtonLabels(rightLeading)).toEqual(['后退', '前进'])
     expect(getButtonLabels(right)).toEqual([
       '收藏夹',
       '全局关系图',

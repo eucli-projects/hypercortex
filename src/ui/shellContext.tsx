@@ -6,8 +6,8 @@ import type { DataDirStatus, HyperCortexGateway, HyperCortexRepo, LegacyDataImpo
 // 全局只有一份；仓库现场通过该上下文消费全局能力，全局部分不复制进现场。
 
 export type HyperCortexToolbarSlots = {
-  left: HTMLElement | null
   center: HTMLElement | null
+  rightLeading: HTMLElement | null
   right: HTMLElement | null
 }
 

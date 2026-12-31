@@ -77,6 +77,7 @@ const mocks = vi.hoisted(() => {
     setThemeConfig = vi.fn()
     render = vi.fn()
     reRender = vi.fn()
+    resize = vi.fn()
     appendCss = vi.fn()
     execCommand = vi.fn()
     export = vi.fn(async (format: string) => `data:application/octet-stream;base64,${format}`)
@@ -288,6 +289,42 @@ describe('MindmapCanvas 尺寸语义', () => {
     mockSize(800, 600)
     renderCanvas()
     expect(mocks.instances).toHaveLength(1)
+  })
+
+  it('侧边栏收起/展开或窗口缩放导致画布尺寸变化时，持续同步调用 mind.resize() 避免 SVG 裁剪', () => {
+    mockSize(800, 600)
+    renderCanvas()
+    expect(mocks.instances).toHaveLength(1)
+    const instance = mocks.instances[0]
+    expect(mocks.observers.length).toBeGreaterThan(0)
+    expect(instance.resize).not.toHaveBeenCalled()
+
+    // 侧边栏收起，画布变宽：必须通知导图库扩容 SVG
+    mockSize(1080, 600)
+    act(() => {
+      for (const observer of mocks.observers) observer.trigger()
+    })
+    expect(instance.resize).toHaveBeenCalledTimes(1)
+
+    // 相同尺寸的重复回调不冗余触发 resize
+    act(() => {
+      for (const observer of mocks.observers) observer.trigger()
+    })
+    expect(instance.resize).toHaveBeenCalledTimes(1)
+
+    // 切换页签隐藏（尺寸归零）时不得调用 resize，避免导图库抛宽高为 0 异常
+    mockSize(0, 0)
+    act(() => {
+      for (const observer of mocks.observers) observer.trigger()
+    })
+    expect(instance.resize).toHaveBeenCalledTimes(1)
+
+    // 再次展开侧边栏（画布缩回 860×600）：继续准确同步
+    mockSize(860, 600)
+    act(() => {
+      for (const observer of mocks.observers) observer.trigger()
+    })
+    expect(instance.resize).toHaveBeenCalledTimes(2)
   })
 
   it('卸载时销毁导图实例并清理未执行的内部渲染定时器，防止快速切阅读/编辑态时残留回调空指针', async () => {

@@ -86,7 +86,7 @@ function renderToolbar(facePluginShortcuts?: Record<string, Record<string, strin
   activeRoot = root
   const renderWithOpen = (open: boolean) =>
     React.createElement(RepoWorkspaceToolbar, {
-      slots: { left: leftSlot, center: null, right: rightSlot },
+      slots: { center: null, rightLeading: leftSlot, right: rightSlot },
       navigation: {
         backCount: 0,
         forwardCount: 0,

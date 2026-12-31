@@ -103,6 +103,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
   const smoothPanRef = React.useRef<MindmapSmoothPanController | null>(null)
   const smoothZoomRef = React.useRef<MindmapSmoothZoomController | null>(null)
   const clipboardControllerRef = React.useRef<MindmapClipboardController | null>(null)
+  const syncCanvasSizeRef = React.useRef<(() => boolean) | null>(null)
   const instanceIdRef = React.useRef(0)
   if (instanceIdRef.current === 0) instanceIdRef.current = nextCanvasInstanceId++
   const lastCommittedViewportRef = React.useRef<MindmapViewportSnapshot | null>(props.viewport ?? null)
@@ -153,7 +154,34 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     let disposed = false
     let didDragCanvas = false
     let hadInitialViewport = false
+    let lastSyncedWidth = 0
+    let lastSyncedHeight = 0
     const instanceId = instanceIdRef.current
+
+    const readContainerSize = (): { width: number; height: number } => {
+      const rect = el.getBoundingClientRect()
+      const width = rect.width > 0 ? rect.width : el.clientWidth
+      const height = rect.height > 0 ? rect.height : el.clientHeight
+      return { width, height }
+    }
+
+    const syncCanvasSize = (): boolean => {
+      if (!mind || disposed) return false
+      const { width, height } = readContainerSize()
+      if (width <= 0 || height <= 0) return false
+      if (Math.abs(width - lastSyncedWidth) < 0.5 && Math.abs(height - lastSyncedHeight) < 0.5) {
+        return false
+      }
+      lastSyncedWidth = width
+      lastSyncedHeight = height
+      try {
+        mind.resize?.()
+      } catch {
+        /* 容器尺寸同步失败忽略 */
+      }
+      return true
+    }
+    syncCanvasSizeRef.current = syncCanvasSize
 
     const commitViewport = () => {
       if (!mind) return
@@ -452,18 +480,21 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         setViewScale(initial.scale)
       }
 
-      observer?.disconnect()
-      observer = null
+      const initialSize = readContainerSize()
+      lastSyncedWidth = initialSize.width
+      lastSyncedHeight = initialSize.height
     }
 
     init()
-    if (!mind) {
-      observer = new ResizeObserver(() => init())
-      observer.observe(el)
-    }
+    observer = new ResizeObserver(() => {
+      if (!mind) init()
+      else syncCanvasSize()
+    })
+    observer.observe(el)
 
     return () => {
       disposed = true
+      syncCanvasSizeRef.current = null
       observer?.disconnect()
       smoothPanRef.current?.cancel()
       smoothZoomRef.current?.cancel()
@@ -585,6 +616,8 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     const mind = mindRef.current
     if (!mind) return
     const frame = window.requestAnimationFrame(() => {
+      const resized = syncCanvasSizeRef.current?.() ?? false
+      if (resized) return
       try {
         mind.render?.()
       } catch {
