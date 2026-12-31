@@ -16,6 +16,7 @@ import type { AssetsService, ClipboardGateway, HostGateway } from '../../../gate
 import { ensureEngineCss } from './styles'
 import { sanitizeHtml, sanitizeSvg } from './sanitize'
 import { preprocessHtmlIndentation, preprocessContent } from './preprocess'
+import { highlightCodeElement } from '../live/codeHighlight'
 
 export type MarkdownRenderEngine = {
   ensureRenderer: () => Promise<void>
@@ -196,7 +197,11 @@ export function createMarkdownRenderEngine(init?: { clipboard?: ClipboardGateway
       const isMermaid = cls.includes('language-mermaid') || cls.includes('lang-mermaid') || cls.includes('mermaid')
       if (isMermaid) continue
 
+      const langMatch = /\b(?:language|lang)-([A-Za-z0-9_+#.-]+)/i.exec(cls)
+      const lang = String(langMatch?.[1] || '').trim().toLowerCase()
+
       pre.setAttribute('data-fw-code', '1')
+      pre.setAttribute('data-lang', lang || 'text')
       pre.classList.add('fw-code-block')
 
       const btn = document.createElement('button')
@@ -205,6 +210,10 @@ export function createMarkdownRenderEngine(init?: { clipboard?: ClipboardGateway
       btn.setAttribute('data-act', 'copy-code')
       setCopyBtnState(btn, 'copy')
       pre.appendChild(btn)
+
+      if (lang) {
+        void highlightCodeElement(code, lang)
+      }
     }
   }
 

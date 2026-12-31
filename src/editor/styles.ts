@@ -1,3 +1,5 @@
+import { ensureSharedMarkdownTypographyCss } from '../facePlugins/markdown/render/typography'
+
 /** 编辑器样式（自注入，不依赖外部 CSS 文件） */
 
 /* ================================================================== */
@@ -6,7 +8,7 @@
 
 const CM6_STYLE_ID = 'hc-cm6-editor-css'
 
-const CM6_CSS = `
+export const HYPER_CM6_EDITOR_CSS = `
 /* 容器 */
 .hc-cm6-editor-container{
   position:relative;
@@ -15,7 +17,7 @@ const CM6_CSS = `
 }
 .hc-cm6-editor-container > div{min-height:inherit;}
 
-/* CodeMirror 本体（尽量与正文观感保持一致） */
+/* CodeMirror 本体（与阅读态共享同一套排版令牌） */
 .hc-cm6-editor-container .cm-editor{
   background:transparent;
   outline:none;
@@ -23,78 +25,90 @@ const CM6_CSS = `
   border-radius:12px;
 }
 .hc-cm6-editor-container .cm-scroller{
-  font-family:'PingFang SC','Microsoft YaHei',system-ui,sans-serif;
-  font-size:16px;
-  line-height:1.8;
+  font-family:var(--hc-md-font-family);
+  font-size:var(--hc-md-font-size);
+  line-height:var(--hc-md-line-height);
   color:var(--hc-text);
   caret-color:var(--hc-primary);
-  padding:8px 10px;
+  padding:4px 0;
 }
 .hc-cm6-editor-container .cm-content{
   padding:0;
+  position:relative;
+  z-index:1;
 }
-/* 换行模式（lineWrapping）下允许内容收缩回编辑器宽度：
-   .cm-content 是 flex 子项，默认 min-width:auto 会被大图/宽块级预览的固有宽度
-   撑到编辑器之外（图片随之溢出、右上角预览按钮被推出窗口，只能横向滚动）。
-   放开最小宽度后，.hc-render img 等的 max-width:100% 才能按编辑器宽度正确缩放。 */
+/* 换行模式下允许内容收缩回编辑器宽度，保证宽图片与块级预览按容器宽度正确缩放。 */
 .hc-cm6-editor-container .cm-content.cm-lineWrapping{
   min-width:0;
 }
 .hc-cm6-editor-container .cm-line{
-  padding:0;
+  padding:1px 0;
 }
 .hc-cm6-editor-container .cm-gutters{
   background:transparent;
   border-right:none;
   color:var(--hc-text-subtle);
 }
-.hc-cm6-editor-container .cm-activeLine,
-.hc-cm6-editor-container .cm-activeLineGutter{
-  background:var(--hc-surface-soft);
+
+/* 选区层与光标层置于内容背景之上，杜绝深色代码块或引用块遮盖选区与光标导致隐身。 */
+.hc-cm6-editor-container .cm-selectionLayer{
+  z-index:2 !important;
+  pointer-events:none;
 }
-.hc-cm6-editor-container .cm-selectionBackground,
+.hc-cm6-editor-container .cm-cursorLayer{
+  z-index:3 !important;
+  pointer-events:none;
+}
+.hc-cm6-editor-container .cm-selectionBackground{
+  background:color-mix(in srgb, var(--hc-primary) 26%, transparent) !important;
+  border-radius:3px;
+}
 .hc-cm6-editor-container .cm-content ::selection{
-  background:var(--hc-primary-soft);
+  background:color-mix(in srgb, var(--hc-primary) 26%, transparent);
 }
-.hc-cm6-editor-container .cm-cursor{
-  border-left:0;
-  width:2px;
-  background:var(--hc-primary);
+.hc-cm6-editor-container .cm-cursor,
+.hc-cm6-editor-container .cm-cursor-primary{
+  border-left:2px solid var(--hc-primary) !important;
+  margin-left:-1px;
+}
+.hc-cm6-editor-container .cm-dropCursor{
+  border-left:2px solid var(--hc-primary);
 }
 
-/* 代码编辑（HTML / 纯源码）：更“像编辑器”一点 */
+/* 纯代码编辑器（HTML 面等） */
 .hc-cm6-editor-container.hc-cm6-code .cm-scroller{
-  font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family:var(--hc-md-code-font);
   font-size:13px;
   line-height:1.6;
   color:var(--hc-text);
+  padding:8px 10px;
+}
+.hc-cm6-editor-container.hc-cm6-code .cm-activeLine,
+.hc-cm6-editor-container.hc-cm6-code .cm-activeLineGutter{
+  background:var(--hc-surface-soft);
 }
 
-/* Live Preview 小组件（自然融入正文） */
+/* Live Preview 块级组件（自然融入正文，不用 margin 避免 CM6 高度映射漂移） */
 .hc-cm6-preview{
   position:relative;
-  /* 说明：不要用 margin 来制造上下间距（CM6 的高度测量不会把 margin 计入 heightMap）
-     否则在折叠/预览块之后，gutter 行号可能开始与内容“错位漂移”。 */
   display:flow-root;
   background:transparent;
   border:none;
   box-shadow:none;
   margin:0;
-  padding:4px 0;
+  padding:6px 0;
 }
-
-/* Live Preview 右上角动作按钮（仅用于“弹预览”，避免与点击回源码冲突） */
 .hc-cm6-preview-actions{
   position:absolute;
-  top:6px;
-  right:6px;
-  z-index:2;
+  top:10px;
+  right:8px;
+  z-index:4;
   display:flex;
   gap:6px;
 }
 .hc-cm6-preview-action-btn{
-  height:22px;
-  padding:0 8px;
+  height:24px;
+  padding:0 10px;
   border-radius:999px;
   border:0;
   background:var(--hc-surface-soft);
@@ -119,7 +133,7 @@ const CM6_CSS = `
 .hc-cm6-preview .hc-render > *:first-child{margin-top:0;}
 .hc-cm6-preview .hc-render > *:last-child{margin-bottom:0;}
 
-/* 行内附件预览：以“小贴纸”形式嵌入，不撑爆行高 */
+/* 行内附件预览胶囊 */
 .hc-cm6-inline-preview{
   display:inline-flex;
   align-items:center;
@@ -131,132 +145,247 @@ const CM6_CSS = `
   align-items:center;
 }
 
-/* Mark Decoration：语法装饰（标题、强调、行内代码、变淡标记符） */
-.cm-hc-h1, .cm-hc-h2, .cm-hc-h3, .cm-hc-h4{
-  font-weight:bold;
+/* 标题行（整行排版稳定，展开/收起 # 标记时不发生字号跳变） */
+.hc-cm6-markdown .cm-hc-heading-line{
+  font-weight:700;
   color:var(--hc-text);
+  line-height:1.35;
 }
-.cm-hc-h1{
-  font-size:1.6em;
+.hc-cm6-markdown .cm-hc-h1-line{
+  font-size:var(--hc-md-h1-size);
+  padding-top:12px;
+  padding-bottom:6px;
+}
+.hc-cm6-markdown .cm-hc-h2-line{
+  font-size:var(--hc-md-h2-size);
+  padding-top:10px;
   padding-bottom:4px;
 }
-.cm-hc-h2{font-size:1.4em;}
-.cm-hc-h3{font-size:1.2em;}
-.cm-hc-h4{font-size:1em;font-weight:600;}
-.cm-hc-bold{
-  font-weight:bold;
+.hc-cm6-markdown .cm-hc-h3-line{
+  font-size:var(--hc-md-h3-size);
+  padding-top:8px;
+  padding-bottom:3px;
+}
+.hc-cm6-markdown .cm-hc-h4-line{
+  font-size:var(--hc-md-h4-size);
+  font-weight:600;
+  padding-top:6px;
+  padding-bottom:2px;
+}
+
+/* 行内格式与语法符号（全部取自主题变量，亮暗预设一致清晰） */
+.hc-cm6-markdown .cm-hc-syntax-mark{
+  color:var(--hc-text-subtle);
+  font-weight:400;
+  opacity:0.72;
+}
+.hc-cm6-markdown .cm-hc-bold{
+  font-weight:700;
   color:var(--hc-text);
 }
-.cm-hc-italic{font-style:italic;}
-.cm-hc-inline-code{
-  font-family:ui-monospace, monospace;
+.hc-cm6-markdown .cm-hc-italic{
+  font-style:italic;
+}
+.hc-cm6-markdown .cm-hc-strikethrough{
+  text-decoration:line-through;
+  color:var(--hc-text-subtle);
+}
+.hc-cm6-markdown .cm-hc-inline-code{
+  font-family:var(--hc-md-code-font);
+  font-size:0.88em;
   background:var(--hc-primary-soft);
   color:var(--hc-primary);
-  padding:1px 4px;
-  border-radius:4px;
+  padding:1px 5px;
+  border-radius:var(--hc-md-inline-code-radius);
 }
-.cm-hc-inline-math{
+.hc-cm6-markdown .cm-hc-inline-math{
   display:inline-block;
   vertical-align:baseline;
   white-space:nowrap;
 }
-.cm-hc-dim{color:rgba(0,0,0,0.3);}
-.cm-hc-hide{font-size:0;line-height:0;overflow:hidden;}
-
-/* 删除线 */
-.cm-hc-strikethrough{text-decoration:line-through;color:rgba(0,0,0,0.45);}
-
-/* 链接 */
-.cm-hc-link-text{color:var(--hc-primary);text-decoration:underline;text-underline-offset:2px;}
-.cm-hc-link-url{color:rgba(0,0,0,0.3);font-size:0.9em;}
-.cm-hc-link-url-hide{font-size:0;line-height:0;overflow:hidden;}
-
-/* 图片标记 */
-.cm-hc-image-marker{color:rgba(0,0,0,0.3);font-size:0.9em;}
-
-/* 引用块 */
-.cm-hc-blockquote{padding-left:12px;background:var(--hc-primary-soft);border-radius:10px;}
-.cm-hc-blockquote-marker{color:var(--hc-primary);font-weight:bold;}
-
-/* HTML 高亮（轻量版） */
-/* 彩虹调色盘：更“亮”、更有区分度 */
-.cm-hc-html-bracket{color:rgba(17,24,39,0.55);}
-.cm-hc-html-tag{color:var(--hc-syntax-red);font-weight:800;}        /* red */
-.cm-hc-html-attr{color:var(--hc-syntax-amber);font-weight:700;}       /* amber */
-.cm-hc-html-operator{color:rgba(17,24,39,0.55);}
-.cm-hc-html-value{color:var(--hc-syntax-green);}                      /* green */
-.cm-hc-html-string{color:var(--hc-syntax-purple);}                     /* purple */
-.cm-hc-html-entity{color:var(--hc-syntax-sky);}                     /* cyan */
-.cm-hc-html-doctype{color:var(--hc-syntax-amber);font-weight:800;}    /* yellow */
-.cm-hc-html-comment{color:rgba(17,24,39,0.35);font-style:italic;}
-
-/* script/style 内的轻量 JS/CSS 高亮 */
-.cm-hc-js-keyword{color:var(--hc-syntax-pink);font-weight:800;}     /* pink */
-.cm-hc-js-fn{color:var(--hc-syntax-sky);font-weight:800;}          /* blue */
-.cm-hc-js-builtin{color:var(--hc-syntax-teal);font-weight:800;}     /* teal */
-.cm-hc-js-number{color:var(--hc-syntax-orange);}                      /* orange */
-.cm-hc-js-string{color:var(--hc-syntax-purple);}                      /* purple */
-.cm-hc-js-comment{color:rgba(17,24,39,0.35);font-style:italic;}
-
-.cm-hc-css-atrule{color:var(--hc-syntax-purple);font-weight:800;}     /* violet */
-.cm-hc-css-prop{color:var(--hc-syntax-sky);font-weight:800;}       /* blue */
-.cm-hc-css-value{color:var(--hc-syntax-orange);}                      /* orange */
-.cm-hc-css-string{color:var(--hc-syntax-green);}                     /* green */
-.cm-hc-css-comment{color:rgba(17,24,39,0.35);font-style:italic;}
-
-/* 列表标记 */
-.cm-hc-list-marker{color:var(--hc-primary);font-weight:bold;}
-.cm-hc-bullet{color:var(--hc-primary);}
-
-/* 水平线 */
-.cm-hc-hr-line{
-  position:relative;
+.hc-cm6-markdown .cm-hc-link-text{
+  color:var(--hc-primary);
+  text-decoration:underline;
+  text-underline-offset:3px;
 }
-.cm-hc-hr-line::after{
-  content:'';
-  position:absolute;
-  left:0;
-  right:0;
-  top:50%;
-  background:var(--hc-surface-muted);
+.hc-cm6-markdown .cm-hc-link-url{
+  color:var(--hc-text-subtle);
+  font-size:0.9em;
+}
+.hc-cm6-markdown .cm-hc-image-alt{
+  color:var(--hc-text-muted);
+  background:var(--hc-surface-soft);
+  padding:1px 6px;
+  border-radius:6px;
+  font-size:0.92em;
+}
+
+/* 引用块行（多行连续整块卡片 + 左侧强调指示条，与阅读态同源） */
+.hc-cm6-markdown .cm-hc-blockquote-line{
+  padding:2px 14px;
+  background:var(--hc-primary-soft);
+  border-left:3px solid var(--hc-primary);
+  border-radius:0;
+  color:var(--hc-text-muted);
+}
+.hc-cm6-markdown .cm-hc-blockquote-first{
+  padding-top:8px;
+  border-top-right-radius:var(--hc-md-blockquote-radius);
+}
+.hc-cm6-markdown .cm-hc-blockquote-last{
+  padding-bottom:8px;
+  border-bottom-right-radius:var(--hc-md-blockquote-radius);
+}
+.hc-cm6-markdown .cm-hc-blockquote-marker{
+  color:var(--hc-primary);
+  font-weight:700;
+}
+
+/* 列表与交互任务清单 */
+.hc-cm6-markdown .cm-hc-list-marker{
+  color:var(--hc-primary);
+  font-weight:700;
+}
+.hc-cm6-markdown .cm-hc-bullet{
+  color:var(--hc-primary);
+  font-weight:700;
+  user-select:none;
+}
+.hc-cm6-markdown .cm-hc-task-wrap{
+  display:inline-flex;
+  align-items:center;
+  vertical-align:middle;
+  margin-right:6px;
+}
+.hc-cm6-markdown .cm-hc-task-checkbox{
+  width:15px;
+  height:15px;
+  margin:0;
+  accent-color:var(--hc-primary);
+  cursor:pointer;
+}
+.hc-cm6-markdown .cm-hc-task-done{
+  text-decoration:line-through;
+  color:var(--hc-text-subtle);
+}
+
+/* 水平分割线组件 */
+.hc-cm6-markdown .cm-hc-hr-widget{
+  display:inline-block;
+  width:100%;
   height:2px;
-  transform:translateY(-50%);
-  pointer-events:none;
-}
-.cm-hc-hr-text-hidden{
-  color:transparent;
+  vertical-align:middle;
+  border-radius:999px;
+  background:var(--hc-surface-muted);
 }
 
-/* 代码块围栏行 */
-.cm-hc-fence-open,.cm-hc-fence-close,.cm-hc-fence-body{
+/* 代码块原地编辑卡片（顶部语言复制栏 + 高亮正文行 + 底部圆角收口，零跳变） */
+.hc-cm6-markdown .cm-hc-code-header{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:7px 12px 5px 14px;
+  margin-top:6px;
+  background:var(--hc-code-bg);
+  border-radius:var(--hc-md-code-radius) var(--hc-md-code-radius) 0 0;
+  user-select:none;
+  -webkit-user-select:none;
+}
+.hc-cm6-markdown .cm-hc-code-lang{
+  font-family:var(--hc-md-code-font);
+  font-size:11.5px;
+  font-weight:700;
+  letter-spacing:0.04em;
+  text-transform:uppercase;
+  color:var(--hc-code-muted);
+}
+.hc-cm6-markdown .cm-hc-code-copy-btn{
+  border:0;
+  border-radius:999px;
+  padding:3px 10px;
+  background:var(--hc-code-control-bg);
+  color:var(--hc-code-text);
+  font-family:var(--hc-md-font-family);
+  font-size:11.5px;
+  font-weight:600;
+  line-height:1.3;
+  cursor:pointer;
+  transition:background-color 140ms ease,color 140ms ease;
+}
+.hc-cm6-markdown .cm-hc-code-copy-btn:hover{
+  background:color-mix(in srgb, var(--hc-code-text) 16%, transparent);
+}
+.hc-cm6-markdown .cm-hc-code-copy-btn[data-state="ok"]{
+  color:var(--hc-success);
+}
+.hc-cm6-markdown .cm-hc-code-copy-btn[data-state="fail"]{
+  color:var(--hc-danger);
+}
+.hc-cm6-markdown .cm-hc-code-line{
   box-sizing:border-box;
-  font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
-  font-size:13px;
+  font-family:var(--hc-md-code-font);
+  font-size:var(--hc-md-code-font-size);
+  line-height:var(--hc-md-code-line-height);
   background:var(--hc-code-bg);
-  padding:0 10px;
+  color:var(--hc-code-text);
+  padding:1px 14px;
 }
-.cm-hc-fence-open{color:var(--hc-code-muted);border-radius:10px 10px 0 0;padding-top:6px;}
-.cm-hc-fence-close{color:var(--hc-code-muted);border-radius:0 0 10px 10px;padding-bottom:6px;}
-.cm-hc-fence-body{color:var(--hc-code-text);line-height:1.6;}
-
-/* 当光标落在代码块内时，CM6 默认的 activeLine 浅色高亮会“切断”深色代码块，导致形状破碎。
-   这里用更高 specificity 覆盖，使代码块在聚焦/非聚焦（预览态）外观保持一致。 */
-.hc-cm6-editor-container .cm-activeLine.cm-hc-fence-open,
-.hc-cm6-editor-container .cm-activeLine.cm-hc-fence-close,
-.hc-cm6-editor-container .cm-activeLine.cm-hc-fence-body{
+.hc-cm6-markdown .cm-hc-code-fence-line{
+  color:var(--hc-code-muted);
+}
+.hc-cm6-markdown .cm-hc-code-fence-close,
+.hc-cm6-markdown .cm-hc-code-line-last{
+  border-radius:0 0 var(--hc-md-code-radius) var(--hc-md-code-radius);
+  padding-bottom:10px;
+  margin-bottom:6px;
+}
+.hc-cm6-markdown .cm-hc-code-footer{
+  height:10px;
   background:var(--hc-code-bg);
+  border-radius:0 0 var(--hc-md-code-radius) var(--hc-md-code-radius);
+  margin-bottom:6px;
 }
 
-/* 占位符（CM6 placeholder 扩展会用到这个 class） */
+/* HTML 面轻量高亮（供 HTML 代码编辑器保留复用） */
+.cm-hc-html-bracket{color:var(--hc-text-subtle);}
+.cm-hc-html-tag{color:var(--hc-syntax-red);font-weight:800;}
+.cm-hc-html-attr{color:var(--hc-syntax-amber);font-weight:700;}
+.cm-hc-html-operator{color:var(--hc-text-subtle);}
+.cm-hc-html-value{color:var(--hc-syntax-green);}
+.cm-hc-html-string{color:var(--hc-syntax-purple);}
+.cm-hc-html-entity{color:var(--hc-syntax-sky);}
+.cm-hc-html-doctype{color:var(--hc-syntax-amber);font-weight:800;}
+.cm-hc-html-comment{color:var(--hc-text-subtle);font-style:italic;}
+
+.cm-hc-js-keyword{color:var(--hc-syntax-pink);font-weight:800;}
+.cm-hc-js-fn{color:var(--hc-syntax-sky);font-weight:800;}
+.cm-hc-js-builtin{color:var(--hc-syntax-teal);font-weight:800;}
+.cm-hc-js-number{color:var(--hc-syntax-orange);}
+.cm-hc-js-string{color:var(--hc-syntax-purple);}
+.cm-hc-js-comment{color:var(--hc-text-subtle);font-style:italic;}
+
+.cm-hc-css-atrule{color:var(--hc-syntax-purple);font-weight:800;}
+.cm-hc-css-prop{color:var(--hc-syntax-sky);font-weight:800;}
+.cm-hc-css-value{color:var(--hc-syntax-orange);}
+.cm-hc-css-string{color:var(--hc-syntax-green);}
+.cm-hc-css-comment{color:var(--hc-text-subtle);font-style:italic;}
+
+/* 占位符 */
 .hc-cm6-editor-container .cm-placeholder{
   color:var(--hc-text-subtle);
 }
 `
 
 export function ensureHyperCodeMirrorEditorStyles() {
-  if (document.getElementById(CM6_STYLE_ID)) return
+  ensureSharedMarkdownTypographyCss()
+  if (typeof document === 'undefined') return
+  const existing = document.getElementById(CM6_STYLE_ID)
+  if (existing) {
+    if (existing.textContent !== HYPER_CM6_EDITOR_CSS) existing.textContent = HYPER_CM6_EDITOR_CSS
+    return
+  }
   const el = document.createElement('style')
   el.id = CM6_STYLE_ID
-  el.textContent = CM6_CSS
+  el.textContent = HYPER_CM6_EDITOR_CSS
   document.head.appendChild(el)
 }
