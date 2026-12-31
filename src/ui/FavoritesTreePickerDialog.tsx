@@ -8,6 +8,7 @@ import type { FavoriteItemRef, HyperCortexFavoritesDocV1 } from '../favorites'
 import { getFolderById, getFolderRefs, getRefsByFolderId } from '../favorites'
 import { getFolderRefIssue } from '../favoritesGraph'
 import { EntityIcon } from './entity-icon/EntityIcon'
+import { isFolderBlockedForAllBatchItems, type BatchRefItem } from './favoritesBatchActions'
 import { buildFolderTree, collectTreeKeys, collectUniqueFolderIds, filterFolderTree, type FolderTreeNode } from './favoritesTree'
 import { useWorkspaceVisible } from './workspaceVisibility'
 
@@ -51,7 +52,22 @@ type AddFolderModeProps = {
   containerFolderId: string
 }
 
-export type FavoritesTreePickerDialogProps = BaseProps & (FavoriteModeProps | MoveModeProps | AddFolderModeProps)
+type BatchFavoriteModeProps = {
+  mode: 'batch-favorite'
+  /** 批量收藏的待操作条目列表（纯增量复制到目标收藏夹）。 */
+  items: readonly BatchRefItem[]
+}
+
+type BatchMoveModeProps = {
+  mode: 'batch-move'
+  /** 批量移动的待操作条目列表。 */
+  items: readonly BatchRefItem[]
+  /** 批量移动模式下引用当前所在的收藏夹：该页不可作为目标。 */
+  sourceFolderId: string
+}
+
+export type FavoritesTreePickerDialogProps = BaseProps &
+  (FavoriteModeProps | MoveModeProps | AddFolderModeProps | BatchFavoriteModeProps | BatchMoveModeProps)
 
 /** 会形成循环引用的收藏夹条目在行尾的统一标注。 */
 const CYCLE_REASON = '会形成循环引用，不能添加'
@@ -59,21 +75,25 @@ const CYCLE_REASON = '会形成循环引用，不能添加'
 export function FavoritesTreePickerDialog(props: FavoritesTreePickerDialogProps): React.ReactNode {
   const { open, doc, onClose, onSave } = props
   const workspaceVisible = useWorkspaceVisible()
-  const isMove = props.mode === 'move'
+  const isMove = props.mode === 'move' || props.mode === 'batch-move'
   const isAddFolder = props.mode === 'add-folder'
-  // 添加已有收藏夹模式下操作对象恒为收藏夹；其余模式由调用方给出条目类型。
-  const itemKind: FavoriteItemRef['kind'] = props.mode === 'add-folder' ? 'folder' : props.kind
-  const targetId = props.mode === 'add-folder' ? '' : props.targetId
-  const sourceFolderId = props.mode === 'move' ? props.sourceFolderId : ''
+  const isBatch = props.mode === 'batch-favorite' || props.mode === 'batch-move'
+  const batchItems = props.mode === 'batch-favorite' || props.mode === 'batch-move' ? props.items : null
+  // 添加已有收藏夹模式下操作对象恒为收藏夹；其余单条模式由调用方给出条目类型。
+  const itemKind: FavoriteItemRef['kind'] =
+    props.mode === 'add-folder' ? 'folder' : props.mode === 'batch-favorite' || props.mode === 'batch-move' ? 'note' : props.kind
+  const targetId = props.mode === 'add-folder' || props.mode === 'batch-favorite' || props.mode === 'batch-move' ? '' : props.targetId
+  const sourceFolderId = props.mode === 'move' || props.mode === 'batch-move' ? props.sourceFolderId : ''
   const containerFolderId = props.mode === 'add-folder' ? props.containerFolderId : ''
 
   const nodes = React.useMemo(() => buildFolderTree(doc), [doc])
   const allTreeKeys = React.useMemo(() => collectTreeKeys(nodes), [nodes])
   const allFolderIds = React.useMemo(() => collectUniqueFolderIds(nodes), [nodes])
 
-  // 预勾选集合：收藏模式为已含该条目的收藏夹；添加模式为当前页已引用的收藏夹；移动模式不预勾选。
+  // 预勾选集合：单条收藏为已含该条目的收藏夹；添加模式为当前页已引用的收藏夹；移动与批量模式不预勾选。
   const savedFolderIds = React.useMemo(() => {
     const set = new Set<string>()
+    if (isMove || isBatch) return set
     if (isAddFolder) {
       for (const ref of getFolderRefs(doc, containerFolderId)) set.add(ref.targetId)
       return set
@@ -83,11 +103,18 @@ export function FavoritesTreePickerDialog(props: FavoritesTreePickerDialogProps)
       if (refs.some(ref => ref.kind === itemKind && ref.targetId === targetId)) set.add(id)
     }
     return set
-  }, [allFolderIds, containerFolderId, doc, isAddFolder, itemKind, targetId])
+  }, [allFolderIds, containerFolderId, doc, isAddFolder, isBatch, isMove, itemKind, targetId])
 
-  // 会形成循环引用的收藏夹条目：一律灰掉、不可勾选；笔记、附件不涉及循环，不做判定。
+  // 会形成循环引用的收藏夹条目：一律灰掉、不可勾选；批量模式下仅当全部条目均受循环阻断时灰化。
   const disabledReasonById = React.useMemo(() => {
     const out = new Map<string, string>()
+    if (batchItems) {
+      for (const id of allFolderIds) {
+        if (isMove && id === sourceFolderId) continue
+        if (isFolderBlockedForAllBatchItems(doc, id, batchItems)) out.set(id, CYCLE_REASON)
+      }
+      return out
+    }
     if (itemKind !== 'folder') return out
     for (const id of allFolderIds) {
       if (isMove && id === sourceFolderId) continue
@@ -95,7 +122,7 @@ export function FavoritesTreePickerDialog(props: FavoritesTreePickerDialogProps)
       if (issue === 'cycle' || issue === 'self-reference') out.set(id, CYCLE_REASON)
     }
     return out
-  }, [allFolderIds, containerFolderId, doc, isAddFolder, isMove, itemKind, sourceFolderId, targetId])
+  }, [allFolderIds, batchItems, containerFolderId, doc, isAddFolder, isMove, itemKind, sourceFolderId, targetId])
 
   const [expandedKeys, setExpandedKeys] = React.useState<Set<string>>(new Set())
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set())
@@ -104,9 +131,9 @@ export function FavoritesTreePickerDialog(props: FavoritesTreePickerDialogProps)
   React.useEffect(() => {
     if (!open) return
     setExpandedKeys(new Set(allTreeKeys))
-    setSelectedIds(isMove ? new Set() : new Set(savedFolderIds))
+    setSelectedIds(isMove || isBatch ? new Set() : new Set(savedFolderIds))
     setQuery('')
-  }, [allTreeKeys, isMove, open, savedFolderIds])
+  }, [allTreeKeys, isBatch, isMove, open, savedFolderIds])
 
   // 搜索只改变呈现：过滤后保留命中项与其祖先，并自动展开到命中处；清空后回到原有展开状态。
   const isSearching = query.trim().length > 0
@@ -140,8 +167,20 @@ export function FavoritesTreePickerDialog(props: FavoritesTreePickerDialogProps)
   )
 
   const confirmSave = React.useCallback(() => {
-    onSave({ selectedFolderIds: [...selectedIds], alreadySavedFolderIds: isMove ? [] : [...savedFolderIds] })
-  }, [isMove, onSave, savedFolderIds, selectedIds])
+    onSave({ selectedFolderIds: [...selectedIds], alreadySavedFolderIds: isMove || isBatch ? [] : [...savedFolderIds] })
+  }, [isBatch, isMove, onSave, savedFolderIds, selectedIds])
+
+  const dialogTitle =
+    props.mode === 'batch-move'
+      ? `移动 ${props.items.length} 项到收藏夹`
+      : props.mode === 'batch-favorite'
+        ? `收藏 ${props.items.length} 项到收藏夹`
+        : isMove
+          ? '移动到收藏夹'
+          : isAddFolder
+            ? '添加已有收藏夹'
+            : '收藏到收藏夹'
+  const confirmLabel = isMove ? '移动' : props.mode === 'batch-favorite' ? '收藏' : '保存'
 
   const renderNode = (node: FolderTreeNode, depth: number): React.ReactNode => {
     const hasChildren = node.children.length > 0
@@ -216,7 +255,7 @@ export function FavoritesTreePickerDialog(props: FavoritesTreePickerDialogProps)
 
   return (
     <Dialog open={workspaceVisible && open} onClose={onClose} maxWidth="sm" fullWidth>
-      <DialogTitle>{isMove ? '移动到收藏夹' : isAddFolder ? '添加已有收藏夹' : '收藏到收藏夹'}</DialogTitle>
+      <DialogTitle>{dialogTitle}</DialogTitle>
       <DialogContent>
         <TextField
           autoFocus
@@ -257,7 +296,7 @@ export function FavoritesTreePickerDialog(props: FavoritesTreePickerDialogProps)
       <DialogActions>
         <Button onClick={onClose}>取消</Button>
         <Button variant="contained" disabled={selectedIds.size === 0} onClick={confirmSave}>
-          {isMove ? '移动' : '保存'}
+          {confirmLabel}
         </Button>
       </DialogActions>
     </Dialog>

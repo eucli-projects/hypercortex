@@ -219,7 +219,7 @@ export function useAssetPoolSessions(params: Params) {
   }, [])
 
   const handleDeleteAssetEntity = React.useCallback(
-    async (asset: AssetEntry, opts?: { refs?: FavoriteItemRef[]; mode?: 'trash' | 'permanent' }): Promise<boolean> => {
+    async (asset: AssetEntry, opts?: { refs?: FavoriteItemRef[]; mode?: 'trash' | 'permanent'; silent?: boolean }): Promise<boolean> => {
       const assetId = String(asset?.assetId || '').trim()
       if (!assetId) return false
       const mode: 'trash' | 'permanent' = opts?.mode === 'permanent' ? 'permanent' : 'trash'
@@ -234,10 +234,10 @@ export function useAssetPoolSessions(params: Params) {
           delete assets[asset.ext ? `${assetId}.${asset.ext}` : assetId]
           return { ...(prev as any), assets }
         })
-        void gateway.host.toast(mode === 'trash' ? '附件已移入回收站' : '附件已永久删除')
+        if (!opts?.silent) void gateway.host.toast(mode === 'trash' ? '附件已移入回收站' : '附件已永久删除')
         return true
       } catch (e: any) {
-        void gateway.host.toast(String(e?.message || e || '删除附件失败'))
+        if (!opts?.silent) void gateway.host.toast(String(e?.message || e || '删除附件失败'))
         return false
       }
     },
@@ -322,6 +322,7 @@ export function useAssetPoolSessions(params: Params) {
     handleUpdateAssetIcon,
     handleOpenAssetTab,
     handleAssetTabUpdated,
+    handleDeleteAssetEntity,
     requestDeleteAssetEntity,
     handleTrashAssetRestored,
     assetEntityDeleteDialog,

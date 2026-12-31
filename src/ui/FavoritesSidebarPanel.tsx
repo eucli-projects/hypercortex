@@ -1,8 +1,9 @@
 import * as React from 'react'
-import { Box, Button, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, Tooltip, Typography } from '@mui/material'
+import { Box, Button, Checkbox, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, Tooltip, Typography } from '@mui/material'
 import AddRoundedIcon from '@mui/icons-material/AddRounded'
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded'
 import ArrowForwardRoundedIcon from '@mui/icons-material/ArrowForwardRounded'
+import ChecklistRoundedIcon from '@mui/icons-material/ChecklistRounded'
 import ChevronLeftRoundedIcon from '@mui/icons-material/ChevronLeftRounded'
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
@@ -34,6 +35,17 @@ import { DragOverlay } from '@dnd-kit/core'
 import { folderTitle } from './index-page/helpers'
 import type { AddKind } from './index-page/types'
 import { EntityInfoDialog } from './EntityInfoDialog'
+import { FavoritesBatchActionBar } from './FavoritesBatchActionBar'
+import {
+  clearMultiSelectSelection,
+  createMultiSelectState,
+  enterMultiSelect,
+  exitMultiSelect,
+  resolveMultiSelectContextMenu,
+  resolveSelectedRefs,
+  toggleMultiSelectRef,
+  toggleSelectAllRefs,
+} from './favoritesBatchActions'
 import { useFavoritesSidebarDnd, type FavoritesForeignDrop } from './useFavoritesSidebarDnd'
 import { assetRowTitle, useFavoritesSidebarOverlay } from './FavoritesSidebarOverlay'
 import { isSideEngaged, useWorkspaceDnd, useWorkspaceDndModifier, useWorkspaceDndParticipant, type WorkspaceTransferItem } from './workspaceDnd'
@@ -89,6 +101,16 @@ export type FavoritesSidebarPanelProps = {
   onCrossColumnCommit?: (item: WorkspaceTransferItem, target: FavoritesForeignDrop) => void
   /** 「添加已有」挑选入口：把选中对象作为引用加入当前浏览的收藏夹（复用索引页同源流程）。 */
   onAddExisting?: (kind: AddKind) => void
+  /** 多选模式右键菜单：作用于全部已勾选条目，操作提交后通过 onCommitted 清理勾选。 */
+  onBatchContextMenu?: (event: React.MouseEvent, refs: FavoriteItemRef[], onCommitted?: () => void) => void
+  /** 多选操作栏「收藏到」入口。 */
+  onBatchFavorite?: (refs: FavoriteItemRef[], onCommitted?: () => void) => void
+  /** 多选操作栏「移动」入口。 */
+  onBatchMove?: (refs: FavoriteItemRef[], onCommitted?: () => void) => void
+  /** 多选操作栏「删除引用」入口。 */
+  onBatchRemoveRefs?: (refs: FavoriteItemRef[], onCommitted?: () => void) => void
+  /** 多选操作栏「删除引用与本体」入口。 */
+  onBatchDeleteEntities?: (refs: FavoriteItemRef[], onCommitted?: () => void) => void
 }
 
 /** 打开意图修饰键：按住 Ctrl（或 Mac 的 Cmd）点击表示“在左侧标签栏打开”。 */
@@ -127,6 +149,11 @@ export function FavoritesSidebarPanel(props: FavoritesSidebarPanelProps): React.
     onMoveRef,
     onCrossColumnCommit,
     onAddExisting,
+    onBatchContextMenu,
+    onBatchFavorite,
+    onBatchMove,
+    onBatchRemoveRefs,
+    onBatchDeleteEntities,
   } = props
 
   const showTitle = panelWidth > 52
@@ -139,8 +166,10 @@ export function FavoritesSidebarPanel(props: FavoritesSidebarPanelProps): React.
   const [pathMenuWidth, setPathMenuWidth] = React.useState<number | null>(null)
   const [overflowMenuAnchorEl, setOverflowMenuAnchorEl] = React.useState<HTMLElement | null>(null)
   const [createFolderOpen, setCreateFolderOpen] = React.useState(false)
+  const [multiSelect, setMultiSelect] = React.useState(createMultiSelectState)
   const pathMenuOpen = Boolean(pathMenuAnchorEl)
   const overflowMenuOpen = Boolean(overflowMenuAnchorEl)
+  const multiSelectActive = multiSelect.active
 
   // 「添加已有」二级菜单：与右键菜单共用同一套统一机制（定位/左右翻转/无动画/视口夹取）。
   const submenu = useMenuSubmenu(overflowMenuOpen)
@@ -175,6 +204,54 @@ export function FavoritesSidebarPanel(props: FavoritesSidebarPanelProps): React.
         return false
       }),
     [refs, doc, noteIndex, assetLookup],
+  )
+
+  // 多选派生集：按当前目录与可见条目自动调和，切目录或条目被删时自动收敛，无需 useEffect。
+  const selectedRefs = React.useMemo(
+    () => resolveSelectedRefs(multiSelect, currentFolderId, visibleRefs),
+    [multiSelect, currentFolderId, visibleRefs],
+  )
+  const selectedRefIdSet = React.useMemo(() => new Set(selectedRefs.map(ref => ref.id)), [selectedRefs])
+
+  const clearMultiSelect = React.useCallback(() => {
+    setMultiSelect(prev => clearMultiSelectSelection(prev, currentFolderId))
+  }, [currentFolderId])
+
+  const toggleMultiSelectMode = React.useCallback(() => {
+    if (multiSelectActive) {
+      setMultiSelect(exitMultiSelect())
+      return
+    }
+    setMultiSelect(enterMultiSelect(currentFolderId))
+    if (collapsed) onToggleCollapsed()
+  }, [collapsed, currentFolderId, multiSelectActive, onToggleCollapsed])
+
+  const exitMultiSelectMode = React.useCallback(() => {
+    setMultiSelect(exitMultiSelect())
+  }, [])
+
+  const handleToggleRowSelection = React.useCallback(
+    (refId: string, shiftKey = false) => {
+      setMultiSelect(prev => toggleMultiSelectRef(prev, currentFolderId, visibleRefs, refId, { shiftKey }))
+    },
+    [currentFolderId, visibleRefs],
+  )
+
+  const handleToggleSelectAll = React.useCallback(() => {
+    setMultiSelect(prev => toggleSelectAllRefs(prev, currentFolderId, visibleRefs))
+  }, [currentFolderId, visibleRefs])
+
+  const handleRowContextMenu = React.useCallback(
+    (event: React.MouseEvent, ref: FavoriteItemRef) => {
+      if (!multiSelectActive) {
+        onEntryContextMenu?.(event, ref)
+        return
+      }
+      const { nextState, targetRefs } = resolveMultiSelectContextMenu(multiSelect, currentFolderId, visibleRefs, ref.id)
+      if (nextState !== multiSelect) setMultiSelect(nextState)
+      if (targetRefs.length) onBatchContextMenu?.(event, targetRefs, clearMultiSelect)
+    },
+    [clearMultiSelect, currentFolderId, multiSelect, multiSelectActive, onBatchContextMenu, onEntryContextMenu, visibleRefs],
   )
 
   // 选中态归属右侧栏时，把当前激活目标（标签键）映射回当前页的条目引用。
@@ -237,7 +314,9 @@ export function FavoritesSidebarPanel(props: FavoritesSidebarPanelProps): React.
   const modifierHeld = useWorkspaceDndModifier()
   const rightActiveId = sharedDnd.activeSide === 'right' ? sharedDnd.activeId : ''
   const foreignItem = sharedDnd.activeItem
-  const sideEnabled = isSideEngaged({ dragging: sharedDnd.dragging, pointerSide: sharedDnd.pointerSide, originSide: sharedDnd.originSide, side: 'right' })
+  const sideEnabled =
+    !multiSelectActive &&
+    isSideEngaged({ dragging: sharedDnd.dragging, pointerSide: sharedDnd.pointerSide, originSide: sharedDnd.originSide, side: 'right' })
 
   const {
     activeId: dragActiveId,
@@ -263,24 +342,84 @@ export function FavoritesSidebarPanel(props: FavoritesSidebarPanelProps): React.
 
   const dragOverlay = useFavoritesSidebarOverlay({ activeId: dragActiveId, refs, doc, noteIndex, assetLookup })
 
-  // 与左侧共用一个拖拽上下文：注册右侧参与者。左侧条目进入右侧后以同一身份成为本栏一员，由本栏原生机制接管。
+  // 与左侧共用一个拖拽上下文：注册右侧参与者。多选模式下禁用本栏条目拖拽避免与勾选冲突。
   useWorkspaceDndParticipant('right', {
-    ownsItem: id => visibleRefs.some(ref => ref.id === id),
+    ownsItem: id => !multiSelectActive && visibleRefs.some(ref => ref.id === id),
     onDragStart: () => handleDragStart(),
     onDragOver: (activeId, overId) => handleDragOver(activeId, overId),
     onDragEnd: (activeId, overId) => handleDragEnd(activeId, overId),
     onDragCancel: () => handleDragCancel(),
   })
 
+  const renderSelectCheckbox = (refId: string, title: string, checked: boolean): React.ReactNode =>
+    multiSelectActive && showTitle ? (
+      <Checkbox
+        size="small"
+        checked={checked}
+        tabIndex={-1}
+        inputProps={{ 'aria-label': `选择 ${title}` }}
+        onPointerDown={e => e.stopPropagation()}
+        onClick={e => {
+          e.stopPropagation()
+          handleToggleRowSelection(refId, e.shiftKey)
+        }}
+        onChange={() => {}}
+        sx={{ p: 0.25, ml: -0.35, mr: -0.25, flexShrink: 0 }}
+      />
+    ) : null
+
   const renderFolderRow = (ref: FavoriteItemRef, sortable?: SortableItemRenderArgs): React.ReactNode => {
     const folder = doc ? getFolderById(doc, ref.targetId) : undefined
     if (!folder) return renderMissingRow(ref, sortable)
     const title = folder.title || '未命名收藏夹'
+    const selected = multiSelectActive && selectedRefIdSet.has(ref.id)
     return (
-      <RowShell showTitle={showTitle} title={title} tooltipDisabled={disableTooltips} dropTarget={dropTargetRefId === ref.id} previewEntry={`folder:${folder.id}`} onClick={() => onNavigate(folder.id)} onContextMenu={e => onEntryContextMenu?.(e, ref)} sortable={sortable} shouldSuppressClick={() => dragSuppressClickRef.current}>
+      <RowShell
+        showTitle={showTitle}
+        title={title}
+        tooltipDisabled={disableTooltips}
+        selected={selected}
+        dropTarget={dropTargetRefId === ref.id}
+        previewEntry={multiSelectActive ? undefined : `folder:${folder.id}`}
+        onClick={event => {
+          if (multiSelectActive) {
+            handleToggleRowSelection(ref.id, Boolean(event?.shiftKey))
+            return
+          }
+          onNavigate(folder.id)
+        }}
+        onContextMenu={e => handleRowContextMenu(e, ref)}
+        sortable={multiSelectActive ? undefined : sortable}
+        shouldSuppressClick={() => dragSuppressClickRef.current}
+      >
+        {renderSelectCheckbox(ref.id, title, selected)}
         <EntityIcon icon={folder.icon} fallback={<FolderRoundedIcon fontSize="small" sx={{ color: 'var(--hc-primary)' }} />} targetKind="folder" targetRef={folder.id} size={18} />
-        {showTitle ? <RowLabel title={title} /> : null}
-        {showTitle ? <ChevronRightRoundedIcon fontSize="small" sx={{ color: 'rgba(0,0,0,.32)', flexShrink: 0 }} /> : null}
+        {showTitle ? <RowLabel title={title} active={selected} /> : null}
+        {showTitle ? (
+          multiSelectActive ? (
+            <Tooltip title={`进入 ${title}`} placement="left">
+              <IconButton
+                size="small"
+                aria-label={`进入收藏夹 ${title}`}
+                onPointerDown={e => e.stopPropagation()}
+                onClick={e => {
+                  e.stopPropagation()
+                  onNavigate(folder.id)
+                }}
+                sx={{
+                  p: 0.25,
+                  color: 'rgba(0,0,0,.42)',
+                  flexShrink: 0,
+                  '&:hover': { bgcolor: 'var(--hc-surface-soft)', color: 'var(--hc-text)' },
+                }}
+              >
+                <ChevronRightRoundedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          ) : (
+            <ChevronRightRoundedIcon fontSize="small" sx={{ color: 'rgba(0,0,0,.32)', flexShrink: 0 }} />
+          )
+        ) : null}
       </RowShell>
     )
   }
@@ -290,18 +429,39 @@ export function FavoritesSidebarPanel(props: FavoritesSidebarPanelProps): React.
     if (!note) return renderMissingRow(ref, sortable)
     const title = note.title || '未命名'
     const active = isRefActive(ref)
+    const selected = multiSelectActive && selectedRefIdSet.has(ref.id)
     const isDraft = isDraftNoteId(note.id)
     return (
-      <RowShell showTitle={showTitle} title={title} tooltipDisabled={disableTooltips} active={active} flash={flashActive && active} activeRef={active ? activeRowRef : undefined} previewEntry={`note:${note.id}`} onClick={event => onOpenNote(note, isOpenInTabsModifier(event))} onContextMenu={e => onEntryContextMenu?.(e, ref)} sortable={sortable} shouldSuppressClick={() => dragSuppressClickRef.current}>
+      <RowShell
+        showTitle={showTitle}
+        title={title}
+        tooltipDisabled={disableTooltips}
+        active={!multiSelectActive && active}
+        selected={selected}
+        flash={!multiSelectActive && flashActive && active}
+        activeRef={active ? activeRowRef : undefined}
+        previewEntry={multiSelectActive ? undefined : `note:${note.id}`}
+        onClick={event => {
+          if (multiSelectActive) {
+            handleToggleRowSelection(ref.id, Boolean(event?.shiftKey))
+            return
+          }
+          onOpenNote(note, isOpenInTabsModifier(event))
+        }}
+        onContextMenu={e => handleRowContextMenu(e, ref)}
+        sortable={multiSelectActive ? undefined : sortable}
+        shouldSuppressClick={() => dragSuppressClickRef.current}
+      >
+        {renderSelectCheckbox(ref.id, title, selected)}
         <EntityIcon
           icon={note.icon}
-          fallback={<NotesRoundedIcon fontSize="small" sx={{ color: active ? 'var(--hc-primary)' : 'var(--hc-text-subtle)' }} />}
+          fallback={<NotesRoundedIcon fontSize="small" sx={{ color: active || selected ? 'var(--hc-primary)' : 'var(--hc-text-subtle)' }} />}
           targetKind="note"
           targetRef={note.dir}
           size={18}
         />
-        {showTitle ? <RowLabel title={title} active={active} /> : null}
-        {showTitle && isDraft ? (
+        {showTitle ? <RowLabel title={title} active={active || selected} /> : null}
+        {showTitle && isDraft && !multiSelectActive ? (
           <Tooltip title="关闭" placement="left">
             <IconButton
               size="small"
@@ -331,30 +491,65 @@ export function FavoritesSidebarPanel(props: FavoritesSidebarPanelProps): React.
     const preview = getAssetPreviewDescriptor(asset)
     const PreviewIcon = preview.icon
     const active = isRefActive(ref)
+    const selected = multiSelectActive && selectedRefIdSet.has(ref.id)
     return (
-      <RowShell showTitle={showTitle} title={title} tooltipDisabled={disableTooltips} active={active} flash={flashActive && active} activeRef={active ? activeRowRef : undefined} previewEntry={`asset:${assetRefKey(asset)}`} onClick={event => onOpenAsset(asset, isOpenInTabsModifier(event))} onContextMenu={e => onEntryContextMenu?.(e, ref)} sortable={sortable} shouldSuppressClick={() => dragSuppressClickRef.current}>
+      <RowShell
+        showTitle={showTitle}
+        title={title}
+        tooltipDisabled={disableTooltips}
+        active={!multiSelectActive && active}
+        selected={selected}
+        flash={!multiSelectActive && flashActive && active}
+        activeRef={active ? activeRowRef : undefined}
+        previewEntry={multiSelectActive ? undefined : `asset:${assetRefKey(asset)}`}
+        onClick={event => {
+          if (multiSelectActive) {
+            handleToggleRowSelection(ref.id, Boolean(event?.shiftKey))
+            return
+          }
+          onOpenAsset(asset, isOpenInTabsModifier(event))
+        }}
+        onContextMenu={e => handleRowContextMenu(e, ref)}
+        sortable={multiSelectActive ? undefined : sortable}
+        shouldSuppressClick={() => dragSuppressClickRef.current}
+      >
+        {renderSelectCheckbox(ref.id, title, selected)}
         <EntityIcon
           icon={asset.icon}
           fallback={
             preview.kind !== 'unsupported' ? (
-              <PreviewIcon fontSize="small" sx={{ color: active ? 'var(--hc-primary)' : preview.color }} />
+              <PreviewIcon fontSize="small" sx={{ color: active || selected ? 'var(--hc-primary)' : preview.color }} />
             ) : (
-              <InsertDriveFileRoundedIcon fontSize="small" sx={{ color: active ? 'var(--hc-primary)' : 'var(--hc-asset-file)' }} />
+              <InsertDriveFileRoundedIcon fontSize="small" sx={{ color: active || selected ? 'var(--hc-primary)' : 'var(--hc-asset-file)' }} />
             )
           }
           targetKind="asset"
           targetRef={asset.assetId}
           size={18}
         />
-        {showTitle ? <RowLabel title={title} active={active} /> : null}
+        {showTitle ? <RowLabel title={title} active={active || selected} /> : null}
       </RowShell>
     )
   }
 
   const renderMissingRow = (ref: FavoriteItemRef, sortable?: SortableItemRenderArgs): React.ReactNode => {
     const title = '已丢失的条目'
+    const selected = multiSelectActive && selectedRefIdSet.has(ref.id)
     return (
-      <RowShell showTitle={showTitle} title={title} tooltipDisabled={disableTooltips} muted onClick={() => {}} onContextMenu={e => onEntryContextMenu?.(e, ref)} sortable={sortable} shouldSuppressClick={() => dragSuppressClickRef.current}>
+      <RowShell
+        showTitle={showTitle}
+        title={title}
+        tooltipDisabled={disableTooltips}
+        muted
+        selected={selected}
+        onClick={event => {
+          if (multiSelectActive) handleToggleRowSelection(ref.id, Boolean(event?.shiftKey))
+        }}
+        onContextMenu={e => handleRowContextMenu(e, ref)}
+        sortable={multiSelectActive ? undefined : sortable}
+        shouldSuppressClick={() => dragSuppressClickRef.current}
+      >
+        {renderSelectCheckbox(ref.id, title, selected)}
         <InsertDriveFileRoundedIcon fontSize="small" sx={{ color: 'var(--hc-text-subtle)' }} />
         {showTitle ? <RowLabel title={title} /> : null}
       </RowShell>
@@ -450,6 +645,20 @@ export function FavoritesSidebarPanel(props: FavoritesSidebarPanelProps): React.
         )}
       </Box>
 
+      {multiSelectActive && showTitle ? (
+        <FavoritesBatchActionBar
+          selectedCount={selectedRefs.length}
+          totalCount={visibleRefs.length}
+          canDeleteEntities={selectedRefs.length > 0}
+          onToggleSelectAll={handleToggleSelectAll}
+          onExit={exitMultiSelectMode}
+          onFavorite={() => onBatchFavorite?.(selectedRefs, clearMultiSelect)}
+          onMove={() => onBatchMove?.(selectedRefs, clearMultiSelect)}
+          onRemoveRefs={() => onBatchRemoveRefs?.(selectedRefs, clearMultiSelect)}
+          onDeleteEntities={() => onBatchDeleteEntities?.(selectedRefs, clearMultiSelect)}
+        />
+      ) : null}
+
       <Menu
         anchorEl={overflowMenuAnchorEl}
         open={overflowMenuOpen}
@@ -459,6 +668,22 @@ export function FavoritesSidebarPanel(props: FavoritesSidebarPanelProps): React.
         transitionDuration={0}
         slotProps={submenu.rootPaperSlotProps}
       >
+        <MenuItem
+          onMouseEnter={() => submenu.closeSubmenu()}
+          onClick={() => {
+            closeOverflowMenu()
+            toggleMultiSelectMode()
+          }}
+          sx={{ fontSize: 12, gap: 0.75 }}
+        >
+          <ListItemIcon sx={{ minWidth: 0, mr: 1 }}>
+            <ChecklistRoundedIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText
+            primary={multiSelectActive ? '退出多选' : '多选'}
+            primaryTypographyProps={{ fontSize: 12, fontWeight: 600 }}
+          />
+        </MenuItem>
         <MenuItem
           onMouseEnter={() => submenu.closeSubmenu()}
           onClick={() => {
@@ -581,7 +806,7 @@ export function FavoritesSidebarPanel(props: FavoritesSidebarPanelProps): React.
         <SortableSideScope enabled={sideEnabled}>
           <SortableSection items={effectiveRefs.map(ref => ref.id)}>
             {effectiveRefs.map(ref => (
-              <SortableItem key={ref.id} id={ref.id} disableTransform={dragActiveId === ref.id || dragMoveMode}>
+              <SortableItem key={ref.id} id={ref.id} disabled={multiSelectActive} disableTransform={dragActiveId === ref.id || dragMoveMode}>
                 {sortable => renderRef(ref, sortable)}
               </SortableItem>
             ))}
@@ -614,6 +839,8 @@ function RowShell(props: {
   tooltipDisabled: boolean
   muted?: boolean
   active?: boolean
+  /** 多选模式已勾选态。 */
+  selected?: boolean
   /** 从笔记详情跳转后短暂闪烁数次，指明目标条目。 */
   flash?: boolean
   /** 拖拽移动模式下，本行是当前悬停的可放入收藏夹目标：高亮示意。 */
@@ -627,7 +854,8 @@ function RowShell(props: {
   shouldSuppressClick?: () => boolean
   children: React.ReactNode
 }): React.ReactNode {
-  const { showTitle, title, tooltipDisabled, muted, active = false, flash = false, dropTarget = false, activeRef, previewEntry, onClick, onContextMenu, sortable, shouldSuppressClick, children } = props
+  const { showTitle, title, tooltipDisabled, muted, active = false, selected = false, flash = false, dropTarget = false, activeRef, previewEntry, onClick, onContextMenu, sortable, shouldSuppressClick, children } = props
+  const highlighted = dropTarget || active || selected
   return (
     <Tooltip
       title={!showTitle && !tooltipDisabled ? title : ''}
@@ -672,10 +900,10 @@ function RowShell(props: {
           opacity: sortable?.isDragging ? 0.72 : muted ? 0.86 : 1,
           zIndex: sortable?.isDragging ? 2 : undefined,
           position: sortable?.isDragging ? 'relative' : undefined,
-          bgcolor: flash ? 'var(--hc-primary-hover)' : dropTarget || active ? 'var(--hc-primary-soft)' : 'transparent',
+          bgcolor: flash ? 'var(--hc-primary-hover)' : highlighted ? 'var(--hc-primary-soft)' : 'transparent',
           outline: dropTarget || flash ? '2px solid var(--hc-primary)' : 'none',
           outlineOffset: dropTarget || flash ? '-2px' : undefined,
-          '&:hover': { bgcolor: dropTarget || active ? 'var(--hc-primary-hover)' : 'var(--hc-surface-soft)' },
+          '&:hover': { bgcolor: highlighted ? 'var(--hc-primary-hover)' : 'var(--hc-surface-soft)' },
           '&:focus-visible': { boxShadow: '0 10px 24px var(--hc-shadow)' },
         }}
       >

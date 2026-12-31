@@ -188,11 +188,16 @@ export function RepoWorkspace(props: RepoWorkspaceProps) {
                   onCreateNote={() => o.handleCreateDraftNoteInFolder(currentFavoritesFolderId(o.favoritesNav))}
                   onCreateFolder={o.handleCreateFolderInFavorites}
                   onCloseDraftNote={o.handleCloseTab}
-                onEntryContextMenu={o.handleFavoritesSidebarContextMenu}
-                onReorderRefs={o.handleFavoritesSidebarReorder}
-                onMoveRef={o.handleFavoritesSidebarMoveRef}
-                onCrossColumnCommit={o.handleCrossColumnDrop}
-                onAddExisting={o.handleAddExisting}
+                  onEntryContextMenu={o.handleFavoritesSidebarContextMenu}
+                  onBatchContextMenu={o.handleFavoritesSidebarBatchContextMenu}
+                  onBatchFavorite={o.handleFavoritesSidebarBatchFavorite}
+                  onBatchMove={o.handleFavoritesSidebarBatchMove}
+                  onBatchRemoveRefs={o.handleFavoritesSidebarBatchRemoveRefs}
+                  onBatchDeleteEntities={o.handleFavoritesSidebarBatchDeleteEntities}
+                  onReorderRefs={o.handleFavoritesSidebarReorder}
+                  onMoveRef={o.handleFavoritesSidebarMoveRef}
+                  onCrossColumnCommit={o.handleCrossColumnDrop}
+                  onAddExisting={o.handleAddExisting}
                 />
               </SidebarRail>
             </Box>
@@ -205,6 +210,8 @@ export function RepoWorkspace(props: RepoWorkspaceProps) {
           ) : null}
 
           {o.favoritesEntityNode}
+
+          {o.favoritesBatchNode}
 
           {o.favoritesAddExistingNode}
 
