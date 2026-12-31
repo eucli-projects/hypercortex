@@ -1,4 +1,7 @@
 import AddCircleOutlineRoundedIcon from '@mui/icons-material/AddCircleOutlineRounded'
+import BorderStyleRoundedIcon from '@mui/icons-material/BorderStyleRounded'
+import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
+import ClearRoundedIcon from '@mui/icons-material/ClearRounded'
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded'
 import ContentCutRoundedIcon from '@mui/icons-material/ContentCutRounded'
 import ContentPasteRoundedIcon from '@mui/icons-material/ContentPasteRounded'
@@ -6,12 +9,15 @@ import CropFreeRoundedIcon from '@mui/icons-material/CropFreeRounded'
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded'
 import EditRoundedIcon from '@mui/icons-material/EditRounded'
 import FormatListBulletedRoundedIcon from '@mui/icons-material/FormatListBulletedRounded'
+import LayersClearRoundedIcon from '@mui/icons-material/LayersClearRounded'
+import PaletteRoundedIcon from '@mui/icons-material/PaletteRounded'
 import PlaylistAddRoundedIcon from '@mui/icons-material/PlaylistAddRounded'
 import RemoveCircleOutlineRoundedIcon from '@mui/icons-material/RemoveCircleOutlineRounded'
 import TimelineRoundedIcon from '@mui/icons-material/TimelineRounded'
 import UnfoldLessRoundedIcon from '@mui/icons-material/UnfoldLessRounded'
 import UnfoldMoreRoundedIcon from '@mui/icons-material/UnfoldMoreRounded'
 import type { ContextMenuItem } from '../../ui/ContextMenu'
+import { MINDMAP_OUTER_FRAME_PRESETS, type MindmapOuterFrameColorPreset } from './mindmapOuterFrame'
 
 /** 右键按下与抬起的位移阈值：超过视为右键拖动画布，不弹节点菜单。 */
 export const RIGHT_CLICK_DRAG_THRESHOLD_PX = 5
@@ -28,6 +34,7 @@ export type MindmapNodeMenuActionHandlers = {
   isRoot: boolean
   hasChildren: boolean
   expanded: boolean
+  hasOuterFrame?: boolean
   onEditNode: () => void
   onInsertChild: () => void
   onInsertSibling: () => void
@@ -38,16 +45,34 @@ export type MindmapNodeMenuActionHandlers = {
   onAddGeneralization: () => void
   onAddAssociativeLine: () => void
   onAddOuterFrame: () => void
+  onSelectOuterFrame?: () => void
+  onRemoveOuterFrame?: () => void
   onRemoveNode: () => void
   onRemoveCurrentNode: () => void
 }
 
-/** 构造导图节点右键菜单项：根节点禁止添同级、剪切、概要、外框与删除，叶节点禁用展开/收起。 */
+export type MindmapOuterFrameMenuActionHandlers = {
+  hasText: boolean
+  dashed: boolean
+  strokeColor: string
+  onEditTitle: () => void
+  onClearTitle: () => void
+  onToggleDashed: () => void
+  onSelectColor: (preset: MindmapOuterFrameColorPreset) => void
+  onRemoveOuterFrame: () => void
+}
+
+function normalizeColorToken(color: string): string {
+  return String(color || '').trim().toLowerCase()
+}
+
+/** 构造导图节点右键菜单项：根节点禁止添同级、剪切、概要、外框与删除，已有外框的节点提供选中/移除外框入口。 */
 export function buildMindmapNodeContextMenuItems(opts: MindmapNodeMenuActionHandlers): ContextMenuItem[] {
   const {
     isRoot,
     hasChildren,
     expanded,
+    hasOuterFrame,
     onEditNode,
     onInsertChild,
     onInsertSibling,
@@ -58,9 +83,38 @@ export function buildMindmapNodeContextMenuItems(opts: MindmapNodeMenuActionHand
     onAddGeneralization,
     onAddAssociativeLine,
     onAddOuterFrame,
+    onSelectOuterFrame,
+    onRemoveOuterFrame,
     onRemoveNode,
     onRemoveCurrentNode,
   } = opts
+
+  const outerFrameItems: ContextMenuItem[] =
+    !isRoot && hasOuterFrame
+      ? [
+          {
+            id: 'select-outer-frame',
+            label: '选中外框',
+            icon: <CropFreeRoundedIcon fontSize="small" />,
+            onSelect: onSelectOuterFrame,
+          },
+          {
+            id: 'remove-outer-frame',
+            label: '移除外框',
+            icon: <LayersClearRoundedIcon fontSize="small" />,
+            danger: true,
+            onSelect: onRemoveOuterFrame,
+          },
+        ]
+      : [
+          {
+            id: 'add-outer-frame',
+            label: '添加外框',
+            icon: <CropFreeRoundedIcon fontSize="small" />,
+            disabled: isRoot,
+            onSelect: onAddOuterFrame,
+          },
+        ]
 
   return [
     {
@@ -121,13 +175,7 @@ export function buildMindmapNodeContextMenuItems(opts: MindmapNodeMenuActionHand
       icon: <TimelineRoundedIcon fontSize="small" />,
       onSelect: onAddAssociativeLine,
     },
-    {
-      id: 'add-outer-frame',
-      label: '添加外框',
-      icon: <CropFreeRoundedIcon fontSize="small" />,
-      disabled: isRoot,
-      onSelect: onAddOuterFrame,
-    },
+    ...outerFrameItems,
     {
       id: 'remove-node',
       label: '删除节点（含子节点）',
@@ -143,6 +191,77 @@ export function buildMindmapNodeContextMenuItems(opts: MindmapNodeMenuActionHand
       danger: true,
       disabled: isRoot,
       onSelect: onRemoveCurrentNode,
+    },
+  ]
+}
+
+/** 构造导图外框右键菜单项：支持编辑/清除标题、切换虚实线边框、切换配色预设与删除外框。 */
+export function buildMindmapOuterFrameContextMenuItems(opts: MindmapOuterFrameMenuActionHandlers): ContextMenuItem[] {
+  const {
+    hasText,
+    dashed,
+    strokeColor,
+    onEditTitle,
+    onClearTitle,
+    onToggleDashed,
+    onSelectColor,
+    onRemoveOuterFrame,
+  } = opts
+  const normalizedStroke = normalizeColorToken(strokeColor)
+
+  return [
+    {
+      id: 'outer-frame-edit-title',
+      label: '编辑外框标题',
+      icon: <EditRoundedIcon fontSize="small" />,
+      onSelect: onEditTitle,
+    },
+    {
+      id: 'outer-frame-clear-title',
+      label: '清除外框标题',
+      icon: <ClearRoundedIcon fontSize="small" />,
+      disabled: !hasText,
+      onSelect: onClearTitle,
+    },
+    {
+      id: 'outer-frame-toggle-dashed',
+      label: dashed ? '改为实线边框' : '改为虚线边框',
+      icon: <BorderStyleRoundedIcon fontSize="small" />,
+      onSelect: onToggleDashed,
+    },
+    {
+      id: 'outer-frame-color',
+      label: '外框配色',
+      icon: <PaletteRoundedIcon fontSize="small" />,
+      children: MINDMAP_OUTER_FRAME_PRESETS.map(preset => {
+        const selected = normalizeColorToken(preset.strokeColor) === normalizedStroke
+        return {
+          id: `outer-frame-color-${preset.id}`,
+          label: preset.label,
+          icon: selected ? (
+            <CheckRoundedIcon fontSize="small" sx={{ color: preset.strokeColor }} />
+          ) : (
+            <span
+              aria-hidden="true"
+              style={{
+                display: 'inline-block',
+                width: 12,
+                height: 12,
+                borderRadius: '50%',
+                backgroundColor: preset.strokeColor,
+              }}
+            />
+          ),
+          onSelect: () => onSelectColor(preset),
+        }
+      }),
+    },
+    {
+      id: 'outer-frame-remove',
+      label: '删除外框',
+      icon: <DeleteOutlineRoundedIcon fontSize="small" />,
+      danger: true,
+      onSelect: onRemoveOuterFrame,
     },
   ]
 }
