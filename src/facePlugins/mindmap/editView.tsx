@@ -1,6 +1,7 @@
 import * as React from 'react'
 
 import type { FaceEditViewProps } from '../protocol'
+import { triggerUrlDownload } from '../../downloads'
 import { MindmapCanvas } from './MindmapCanvas'
 import { MindmapFaceShell } from './MindmapFaceShell'
 import { readMindmapSettings } from './mindmapSettings'
@@ -36,6 +37,12 @@ export function MindmapEditView({ content, visible, onChange, viewState, onViewS
     [context],
   )
   const toast = React.useCallback((message: string) => context.gateway.host.toast(message), [context.gateway])
+  const handleDownloadFile = React.useCallback(
+    (url: string, fileName: string) => {
+      triggerUrlDownload({ url, fileName, downloads: context.gateway.downloads })
+    },
+    [context.gateway],
+  )
   return (
     <MindmapFaceShell note={note} theme={settings.theme}>
       <MindmapCanvas
@@ -59,6 +66,7 @@ export function MindmapEditView({ content, visible, onChange, viewState, onViewS
         onResourcesAdded={context.onResourcesAdded}
         onPlayingChange={context.onPlayingChange}
         onToast={toast}
+        onDownloadFile={handleDownloadFile}
         onSelectLayout={onSelectLayout}
         onSelectTheme={onSelectTheme}
         onToggleRainbowLines={onToggleRainbowLines}

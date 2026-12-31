@@ -11,10 +11,22 @@ import { createReposService } from '../services/reposService'
 import { createSearchService } from '../services/searchService'
 import { createTrashService } from '../services/trashService'
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import {
+  APP_DOWNLOADS_UPDATED_EVENT,
+  APP_DOWNLOAD_SETTINGS_UPDATED_EVENT,
+  createBrowserDownloadsAdapter,
+  createDownloadsStore,
+  type AppDownloadSettings,
+  type AppDownloadsPayload,
+  type DownloadsBackendAdapter,
+  type DownloadsService,
+} from '../downloads'
 import { createBackgroundClient } from './backgroundClient'
 import { createClipboardGateway } from './clipboardGateway'
 import { createHostGateway } from './hostGateway'
+import { createToast } from './toast'
 import { bindRepoScope } from './repoScope'
 import { HyperCortexRpc } from '../shared/rpcMethods'
 import type { BackgroundClient } from './backgroundClient'
@@ -68,14 +80,81 @@ export async function readHyperCortexDevDataDirStatus(): Promise<DataDirStatus> 
 let gatewayCache: HyperCortexGateway | null = null
 let gatewayPromise: Promise<HyperCortexGateway> | null = null
 
-// 共享传输：后台连接全局一份，仓库作用域通过按仓库绑定的客户端表达。
-type GatewayTransport = { baseApi: any; background: BackgroundClient }
+// 共享传输：后台连接与全局下载服务各一份，仓库作用域通过按仓库绑定的客户端表达。
+type GatewayTransport = { baseApi: any; background: BackgroundClient; downloads: DownloadsService }
 let sharedTransport: GatewayTransport | null = null
+
+function createDesktopDownloadsAdapter(): DownloadsBackendAdapter {
+  return {
+    desktopSupported: true,
+    list: () => invoke<AppDownloadsPayload>('app_downloads_list'),
+    getSettings: () => invoke<AppDownloadSettings>('app_downloads_get_settings'),
+    openFile: id => invoke<void>('app_downloads_open_file', { id }),
+    revealFile: id => invoke<void>('app_downloads_reveal_file', { id }),
+    openDir: () => invoke<void>('app_downloads_open_dir'),
+    remove: id => invoke<AppDownloadsPayload>('app_downloads_remove', { id }),
+    clear: () => invoke<AppDownloadsPayload>('app_downloads_clear'),
+    pause: id => invoke<void>('app_downloads_pause', { id }),
+    resume: id => invoke<void>('app_downloads_resume', { id }),
+    cancel: id => invoke<void>('app_downloads_cancel', { id }),
+    pickDir: () => invoke<AppDownloadSettings | null>('app_downloads_pick_dir'),
+    resetDir: () => invoke<AppDownloadSettings>('app_downloads_reset_dir'),
+    subscribeEvents: handlers => {
+      let disposed = false
+      let unlistenDownloads: (() => void) | null = null
+      let unlistenSettings: (() => void) | null = null
+
+      void listen<AppDownloadsPayload>(APP_DOWNLOADS_UPDATED_EVENT, event => {
+        if (!disposed) handlers.onDownloadsUpdated(event.payload)
+      }).then(
+        unlisten => {
+          if (disposed) unlisten()
+          else unlistenDownloads = unlisten
+        },
+        () => {},
+      )
+
+      void listen<AppDownloadSettings>(APP_DOWNLOAD_SETTINGS_UPDATED_EVENT, event => {
+        if (!disposed) handlers.onSettingsUpdated(event.payload)
+      }).then(
+        unlisten => {
+          if (disposed) unlisten()
+          else unlistenSettings = unlisten
+        },
+        () => {},
+      )
+
+      return () => {
+        disposed = true
+        unlistenDownloads?.()
+        unlistenSettings?.()
+      }
+    },
+  }
+}
+
+function createSharedDownloadsService(): DownloadsService {
+  const toast = createToast()
+  if (isTauriRuntime()) {
+    return createDownloadsStore({
+      adapter: createDesktopDownloadsAdapter(),
+      onToast: toast,
+    })
+  }
+  const browserAdapter = createBrowserDownloadsAdapter()
+  return createDownloadsStore({
+    adapter: browserAdapter,
+    onToast: toast,
+    onBrowserAppend: browserAdapter.appendCompleted,
+  })
+}
 
 export async function createHyperCortexGateway(): Promise<HyperCortexGateway> {
   const baseApi = createHyperCortexAppHostApi()
   const background = await createBackgroundClient(baseApi)
-  sharedTransport = { baseApi, background }
+  const downloads = createSharedDownloadsService()
+  sharedTransport?.downloads.dispose()
+  sharedTransport = { baseApi, background, downloads }
   return assembleHyperCortexGateway(sharedTransport, '')
 }
 
@@ -98,6 +177,7 @@ function assembleHyperCortexGateway(transport: GatewayTransport, repoId: string)
   return {
     host,
     clipboard,
+    downloads: transport.downloads,
     repos: createReposService(scopedBackground),
     access: createAccessService(scopedBackground),
     refs: createRefsService(scopedBackground),
@@ -175,8 +255,28 @@ export async function getHyperCortexGateway(): Promise<HyperCortexGateway> {
 }
 
 export function resetHyperCortexGateway() {
+  sharedTransport?.downloads.dispose()
+  sharedTransport = null
   gatewayCache = null
   gatewayPromise = null
 }
 
-export type { AccessService, DataDirStatus, HyperCortexAccessKey, HyperCortexAccessKeyInput, HyperCortexAccessState, HyperCortexDeletedRepo, HyperCortexGateway, HyperCortexRepo, HyperCortexTrashItem, LegacyDataImportResult } from './types'
+export type {
+  AccessService,
+  AppDownloadItem,
+  AppDownloadSettings,
+  AppDownloadsPayload,
+  BrowserDownloadRecordInput,
+  DataDirStatus,
+  DownloadsService,
+  DownloadsStoreSnapshot,
+  DownloadStatus,
+  HyperCortexAccessKey,
+  HyperCortexAccessKeyInput,
+  HyperCortexAccessState,
+  HyperCortexDeletedRepo,
+  HyperCortexGateway,
+  HyperCortexRepo,
+  HyperCortexTrashItem,
+  LegacyDataImportResult,
+} from './types'

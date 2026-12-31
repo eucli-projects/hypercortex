@@ -3,6 +3,7 @@ import { Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typogra
 import { type VaultScope } from '../core'
 import { pickAssetDisplayName } from '../assetDisplayName'
 import { buildAssetMarker } from '../assetMarker'
+import { downloadAsset } from '../services/assetDownload'
 import { assetRefKey, type AssetEntry } from '../assetTypes'
 import { loadAssetThumbnail } from '../assetThumbnailProvider'
 import { applyAssetThumbnailResults, mergeAssetThumbnailState, updateAssetThumbnailState } from '../assetThumbnailState'
@@ -62,6 +63,7 @@ export function AssetPoolPanel({ gateway, scope, activeRepoId, onOpenAsset, filt
   const [startingUpload, setStartingUpload] = React.useState(false)
   const [startingPastedUpload, setStartingPastedUpload] = React.useState(false)
   const [rebuildingThumbnails, setRebuildingThumbnails] = React.useState(false)
+  const [downloadingAssetKeys, setDownloadingAssetKeys] = React.useState<Set<string>>(() => new Set())
   const [category, setCategory] = React.useState<AssetCategory>('image')
   const [assetListRevision, setAssetListRevision] = React.useState(0)
   const [uploadPanelOpen, setUploadPanelOpen] = React.useState(false)
@@ -331,6 +333,31 @@ export function AssetPoolPanel({ gateway, scope, activeRepoId, onOpenAsset, filt
     )
   }, [gateway, selectedAssets])
 
+  const handleDownloadAsset = React.useCallback(
+    async (asset: AssetEntry) => {
+      const key = assetRefKey(asset)
+      setDownloadingAssetKeys(prev => {
+        if (prev.has(key)) return prev
+        const next = new Set(prev)
+        next.add(key)
+        return next
+      })
+      try {
+        await downloadAsset({ gateway, scope, asset })
+      } catch (err: any) {
+        void gateway.host.toast(`下载附件失败：${String(err?.message || err || '未知错误')}`)
+      } finally {
+        setDownloadingAssetKeys(prev => {
+          if (!prev.has(key)) return prev
+          const next = new Set(prev)
+          next.delete(key)
+          return next
+        })
+      }
+    },
+    [gateway, scope],
+  )
+
   const handleRebuildThumbnail = React.useCallback(async (asset: AssetEntry) => {
     if (!canHaveThumbnail(asset)) return
     try {
@@ -531,8 +558,10 @@ export function AssetPoolPanel({ gateway, scope, activeRepoId, onOpenAsset, filt
                 selectionMode={selectionMode}
                 selected={selectedAssetKeys.has(assetRefKey(asset))}
                 picked={picker ? picker.alreadyKeys.has(assetRefKey(asset)) : false}
+                downloading={downloadingAssetKeys.has(assetRefKey(asset))}
                 onPick={picker?.onPick}
                 onDelete={requestDelete}
+                onDownload={a => void handleDownloadAsset(a)}
                 onToggleSelected={handleToggleSelected}
                 onRebuildThumbnail={a => void handleRebuildThumbnail(a)}
                 onThumbnailLoadError={handleThumbnailLoadError}

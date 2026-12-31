@@ -9,6 +9,25 @@ import type { HyperCortexNoteVersionSnapshot, HyperCortexNoteVersionSummary } fr
 import type { HyperCortexIndexV1, HyperCortexAppSettingsV1, HyperCortexRepoStateV1, NoteMeta } from '../core'
 import type { AssetEntry } from '../assetTypes'
 import type { FaceDeclaration } from '../shared/faceDeclarations'
+import type {
+  AppDownloadItem,
+  AppDownloadSettings,
+  AppDownloadsPayload,
+  BrowserDownloadRecordInput,
+  DownloadsService,
+  DownloadsStoreSnapshot,
+  DownloadStatus,
+} from '../downloads'
+
+export type {
+  AppDownloadItem,
+  AppDownloadSettings,
+  AppDownloadsPayload,
+  BrowserDownloadRecordInput,
+  DownloadsService,
+  DownloadsStoreSnapshot,
+  DownloadStatus,
+}
 
 export type HyperCortexTrashItem = {
   kind: 'note' | 'asset' | 'face' | 'folder'
@@ -448,6 +467,7 @@ export type IconsService = {
 export type HyperCortexGateway = {
   host: HostGateway
   clipboard: ClipboardGateway
+  downloads: DownloadsService
   repos: ReposService
   access: AccessService
   notes: NotesService

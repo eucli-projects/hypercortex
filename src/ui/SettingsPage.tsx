@@ -1,10 +1,11 @@
 import * as React from 'react'
 import { Box, Switch, Tab, Tabs, Typography } from '@mui/material'
 import type { HyperCortexColorPresetIdV1, HyperCortexSidebarSortModeV1 } from '../core'
-import type { AccessService, DataDirStatus, HyperCortexRepo, LegacyDataImportResult } from '../gateway'
+import type { AccessService, DataDirStatus, DownloadsService, HyperCortexRepo, LegacyDataImportResult } from '../gateway'
 import type { HyperCortexShortcutBindingsV1 } from '../shortcuts'
 import { useFaceDeclarations } from '../facePlugins'
 import { DataDirSettingsPanel } from './DataDirSettingsPanel'
+import { DownloadSettingsPanel } from './DownloadSettingsPanel'
 import { ExternalAccessSettingsPanel } from './ExternalAccessSettingsPanel'
 import { FacePluginSettingsPanel } from './face-settings/FacePluginSettingsPanel'
 import { FaceSettingsPanel } from './FaceSettingsPanel'
@@ -66,6 +67,8 @@ export type SettingsPageProps = {
   onOpenRepoTrash: () => void
   access: AccessService
   onCopyAccessKey: (text: string) => void
+  downloads?: DownloadsService
+  onToast?: (message: string) => void
 }
 
 export function SettingsPage(props: SettingsPageProps) {
@@ -121,6 +124,12 @@ export function SettingsPage(props: SettingsPageProps) {
               onPick={props.onPickDataDir}
               onImportLegacy={props.onImportLegacyData}
             />
+            {props.downloads ? (
+              <DownloadSettingsPanel
+                downloads={props.downloads}
+                onToast={props.onToast}
+              />
+            ) : null}
             <TrashSettingsPanel
               enabled={props.trashEnabled}
               autoDeleteDays={props.trashAutoDeleteDays}

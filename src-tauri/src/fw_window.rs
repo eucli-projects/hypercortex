@@ -81,7 +81,13 @@ pub(crate) fn create_main_window(
         builder = builder.additional_browser_args(&format!("--remote-debugging-port={port}"));
     }
     #[cfg(not(windows))]
-    let _ = cdp_port;
+    {
+        let _ = cdp_port;
+        let app_for_download = app.clone();
+        builder = builder.on_download(move |_webview, event| {
+            crate::app_downloads::handle_download_event(&app_for_download, event)
+        });
+    }
     builder
         .build()
         .map_err(|e| format!("创建主窗口失败: {e}"))

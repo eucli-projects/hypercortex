@@ -21,6 +21,7 @@ vi.hoisted(() => {
 })
 
 import { DEFAULT_SHORTCUT_BINDINGS } from '../shortcuts'
+import { createBrowserDownloadsAdapter, createDownloadsStore } from '../downloads'
 import type { FaceDeclaration } from '../shared/faceDeclarations'
 import { useHyperCortexShell } from './shellContext'
 import { RepoWorkspaceToolbar } from './RepoWorkspaceToolbar'
@@ -209,6 +210,7 @@ describe('HyperCortexApp 顶部栏挂载跨面入口后窗口拖拽回归保护'
       clipboard: {
         writeText: vi.fn(async () => {}),
       },
+      downloads: createDownloadsStore({ adapter: createBrowserDownloadsAdapter() }),
       access: {},
     }
 
@@ -239,8 +241,12 @@ describe('HyperCortexApp 顶部栏挂载跨面入口后窗口拖拽回归保护'
     // 3. 点击跨面切换按钮、新增面按钮、右侧图标按钮：严禁触发拖拽
     firePointerDown(header.querySelector('[data-face-tab="mindmap"]')!, 0)
     firePointerDown(header.querySelector('button[aria-label="新增面"]')!, 0)
-    firePointerDown(header.querySelector('button[aria-label="收藏夹"]')!, 0)
+    const downloadsBtn = header.querySelector('button[aria-label="下载记录"]')!
+    const favoritesBtn = header.querySelector('button[aria-label="收藏夹"]')!
+    expect(downloadsBtn.compareDocumentPosition(favoritesBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    firePointerDown(favoritesBtn, 0)
     firePointerDown(header.querySelector('button[aria-label="设置"]')!, 0)
+    firePointerDown(downloadsBtn, 0)
     expect(startDragging).toHaveBeenCalledTimes(2)
 
     // 4. 点开新增面下拉菜单，在 document.body 浮层菜单项上按下：严禁触发拖拽

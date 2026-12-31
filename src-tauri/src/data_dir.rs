@@ -17,9 +17,11 @@ pub(crate) struct DataDirStatus {
 }
 
 #[derive(Default, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 struct HyperCortexSettings {
     data_dir: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    download_dir: Option<String>,
 }
 
 pub(crate) fn default_data_dir() -> Result<PathBuf, String> {
@@ -79,17 +81,39 @@ pub(crate) fn data_dir_status(
 
 pub(crate) fn save_data_dir(app: &tauri::AppHandle, data_dir: &Path) -> Result<(), String> {
     ensure_writable_dir(data_dir)?;
-    let settings = HyperCortexSettings {
-        data_dir: Some(data_dir.display().to_string()),
-    };
+    let mut settings = load_settings(app).unwrap_or_default();
+    settings.data_dir = Some(data_dir.display().to_string());
+    write_settings(app, &settings)
+}
+
+pub(crate) fn load_download_dir_override(app: &tauri::AppHandle) -> Option<PathBuf> {
+    load_settings(app)
+        .ok()
+        .and_then(|settings| settings.download_dir)
+        .map(|raw| raw.trim().to_string())
+        .filter(|raw| !raw.is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+}
+
+pub(crate) fn save_download_dir_override(
+    app: &tauri::AppHandle,
+    download_dir: Option<String>,
+) -> Result<(), String> {
+    let mut settings = load_settings(app).unwrap_or_default();
+    settings.download_dir = download_dir;
+    write_settings(app, &settings)
+}
+
+fn write_settings(app: &tauri::AppHandle, settings: &HyperCortexSettings) -> Result<(), String> {
     let config_path = settings_path(app)?;
     if let Some(parent) = config_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
     }
     let payload =
-        serde_json::to_string_pretty(&settings).map_err(|e| format!("序列化配置失败: {e}"))?;
+        serde_json::to_string_pretty(settings).map_err(|e| format!("序列化配置失败: {e}"))?;
     std::fs::write(config_path, format!("{payload}\n"))
-        .map_err(|e| format!("保存数据目录配置失败: {e}"))
+        .map_err(|e| format!("保存应用目录配置失败: {e}"))
 }
 
 pub(crate) fn ensure_writable_dir(path: &Path) -> Result<(), String> {

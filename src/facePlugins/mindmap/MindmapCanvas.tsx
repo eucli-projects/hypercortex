@@ -1,6 +1,7 @@
 import * as React from 'react'
 
 import type { VaultScope } from '../../core'
+import { triggerUrlDownload } from '../../downloads'
 import type { AssetsService, ClipboardGateway } from '../../gateway/types'
 import type { HyperCortexNoteResourceRef } from '../../noteSchema'
 import { ContextMenu } from '../../ui/ContextMenu'
@@ -60,6 +61,7 @@ export type MindmapCanvasProps = {
   onResourcesAdded?: (resources: HyperCortexNoteResourceRef[]) => void
   onPlayingChange?: (playing: boolean) => void
   onToast?: (message: string) => Promise<void> | void
+  onDownloadFile?: (url: string, fileName: string) => void
   onSelectLayout?: (layout: string) => void
   onSelectTheme?: (theme: string) => void
   onToggleRainbowLines?: (next: boolean) => void
@@ -640,9 +642,21 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     if (!current?.export) return
     const rootText = String(current.renderer?.root?.getData?.('text') ?? '').trim()
     const fileName = (rootText || '思维导图').replace(/[\\/:*?"<>|\r\n]+/g, ' ').trim().slice(0, 60) || '思维导图'
-    void current.export(format, true, fileName).catch(err => {
-      void propsRef.current.onToast?.(`导图导出失败：${String(err?.message || err || '未知错误')}`)
-    })
+    void current
+      .export(format, false, fileName)
+      .then(result => {
+        const exportedUrl = typeof result === 'string' ? result : ''
+        if (!exportedUrl) throw new Error('未生成导出内容')
+        const fullFileName = `${fileName}.${format}`
+        if (propsRef.current.onDownloadFile) {
+          propsRef.current.onDownloadFile(exportedUrl, fullFileName)
+        } else {
+          triggerUrlDownload({ url: exportedUrl, fileName: fullFileName })
+        }
+      })
+      .catch(err => {
+        void propsRef.current.onToast?.(`导图导出失败：${String(err?.message || err || '未知错误')}`)
+      })
   }, [])
 
   const nodeMenuItems = React.useMemo(() => {

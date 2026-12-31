@@ -79,7 +79,7 @@ const mocks = vi.hoisted(() => {
     reRender = vi.fn()
     appendCss = vi.fn()
     execCommand = vi.fn()
-    export = vi.fn(async () => '')
+    export = vi.fn(async (format: string) => `data:application/octet-stream;base64,${format}`)
     associativeLine = {
       createLine: vi.fn(),
     }
@@ -230,6 +230,7 @@ function renderCanvas(
     clipboard?: { writeText: (text: string) => Promise<void>; readText?: () => Promise<string> }
     onContentChange?: (next: string) => void
     onToggleRainbowLines?: (next: boolean) => void
+    onDownloadFile?: (url: string, fileName: string) => void
     onUploadFiles?: (files: File[]) => Promise<any[]>
     onResourcesAdded?: (resources: any[]) => void
     onPlayingChange?: (playing: boolean) => void
@@ -253,6 +254,7 @@ function renderCanvas(
         clipboard: extra?.clipboard,
         onContentChange: extra?.onContentChange,
         onToggleRainbowLines: extra?.onToggleRainbowLines,
+        onDownloadFile: extra?.onDownloadFile,
         onUploadFiles: extra?.onUploadFiles,
         onResourcesAdded: extra?.onResourcesAdded,
         onPlayingChange: extra?.onPlayingChange,
@@ -927,7 +929,14 @@ describe('MindmapCanvas 悬浮工具条增强、暗色适配与导出', () => {
   it('编辑态提供撤销/重做（跟随 back_forward 状态），通用提供适配全图、回到中心、彩虹线条与导出 PNG/SVG/XMind', async () => {
     mockSize(800, 600)
     const onToggleRainbowLines = vi.fn()
-    const rootEl = renderCanvas(false, { visible: true, theme: 'dark', rainbowLines: true, onToggleRainbowLines })
+    const onDownloadFile = vi.fn()
+    const rootEl = renderCanvas(false, {
+      visible: true,
+      theme: 'dark',
+      rainbowLines: true,
+      onToggleRainbowLines,
+      onDownloadFile,
+    })
     const instance = mocks.instances[0]
 
     expect(instance.options.rainbowLinesConfig).toEqual({ open: true })
@@ -961,18 +970,25 @@ describe('MindmapCanvas 悬浮工具条增强、暗色适配与导出', () => {
     act(() => rootEl.querySelector<HTMLButtonElement>('button[aria-label="彩虹线条"]')!.click())
     expect(onToggleRainbowLines).toHaveBeenCalledWith(false)
 
-    // 导出菜单
+    // 导出菜单：生成数据后交由统一下载管线处理
     act(() => rootEl.querySelector<HTMLButtonElement>('button[aria-label="导出"]')!.click())
     act(() => findMenuItem('导出 PNG 图片')!.click())
-    expect(instance.export).toHaveBeenCalledWith('png', true, expect.any(String))
+    expect(instance.export).toHaveBeenCalledWith('png', false, expect.any(String))
 
     act(() => rootEl.querySelector<HTMLButtonElement>('button[aria-label="导出"]')!.click())
     act(() => findMenuItem('导出 SVG 矢量图')!.click())
-    expect(instance.export).toHaveBeenCalledWith('svg', true, expect.any(String))
+    expect(instance.export).toHaveBeenCalledWith('svg', false, expect.any(String))
 
     act(() => rootEl.querySelector<HTMLButtonElement>('button[aria-label="导出"]')!.click())
     act(() => findMenuItem('导出 XMind')!.click())
-    expect(instance.export).toHaveBeenCalledWith('xmind', true, expect.any(String))
+    expect(instance.export).toHaveBeenCalledWith('xmind', false, expect.any(String))
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(onDownloadFile).toHaveBeenNthCalledWith(1, 'data:application/octet-stream;base64,png', '根.png')
+    expect(onDownloadFile).toHaveBeenNthCalledWith(2, 'data:application/octet-stream;base64,svg', '根.svg')
+    expect(onDownloadFile).toHaveBeenNthCalledWith(3, 'data:application/octet-stream;base64,xmind', '根.xmind')
   })
 })
 

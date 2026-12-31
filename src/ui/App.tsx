@@ -7,6 +7,7 @@ import { normalizeRepoCacheLimit } from '../repoCacheLimit'
 import { colorPresetCssVars, createHyperCortexTheme, getColorPreset, normalizeColorPresetId } from './colorPresets'
 import { ColorPresetProvider } from './colorPresetContext'
 import { RepoCreateDialog, RepoSwitcher, pickNextRepoTitle } from './RepoSwitcher'
+import { DownloadsMenuButton } from './DownloadsMenuButton'
 import { StandaloneWindowControls, type WindowControlActions } from './StandaloneWindowControls'
 import { RepoWorkspace } from './RepoWorkspace'
 import { HyperCortexShellProvider, type HyperCortexShellValue, type HyperCortexToolbarSlots } from './shellContext'
@@ -420,6 +421,7 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
               />
 
               <Box sx={{ display: 'flex', alignItems: 'center', pr: 1, gap: 0.25, flex: '0 0 auto' }}>
+                {gateway.downloads ? <DownloadsMenuButton downloads={gateway.downloads} /> : null}
                 <Box ref={setToolbarRightSlot} sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }} />
                 {standaloneWindowControls}
               </Box>
