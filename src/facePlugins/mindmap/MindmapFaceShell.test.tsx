@@ -75,7 +75,7 @@ function makeChrome(overrides?: Partial<FaceNoteChrome>): FaceNoteChrome {
 }
 
 describe('MindmapFaceShell 思维导图全幅内部顶栏壳', () => {
-  it('阅读态无标签时收拢为紧凑单排顶栏，包含笔记动作与标题，不占多余标签行且不含跨面按钮', () => {
+  it('阅读态无标签时收拢为单排顶栏，既不渲染第二排标签栏，也不渲染悬浮标签层', () => {
     host = document.createElement('div')
     document.body.appendChild(host)
     const chrome = makeChrome({ editing: false, tags: [] })
@@ -96,13 +96,46 @@ describe('MindmapFaceShell 思维导图全幅内部顶栏壳', () => {
     expect(header).not.toBeNull()
     expect(header?.textContent).toContain('任务结构图')
     expect(host.querySelector('[data-mindmap-tags-row="1"]')).toBeNull()
+    expect(host.querySelector('[data-mindmap-floating-tags="1"]')).toBeNull()
     expect(host.querySelector('button[aria-label="切换到编辑模式"]')).not.toBeNull()
     expect(host.querySelector('button[aria-label="更多操作"]')).not.toBeNull()
     expect(host.querySelector('button[aria-label="新增面"]')).toBeNull()
     expect(host.querySelector('[data-testid="canvas-slot"]')).not.toBeNull()
   })
 
-  it('编辑态或有标签时展示第二排紧凑标签栏，支持编辑标题、增删标签与触发笔记操作', () => {
+  it('阅读态有标签时顶部栏保持单排，标签改以悬浮胶囊浮于画布上方且不拦截画布拖拽', () => {
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    const chrome = makeChrome({ editing: false, tags: ['展示', '多面'] })
+    const root = createRoot(host)
+    activeRoot = root
+
+    act(() => {
+      root.render(
+        React.createElement(
+          MindmapFaceShell,
+          { note: chrome, theme: 'default' },
+          React.createElement('div', { 'data-testid': 'canvas-slot' }, '导图画布'),
+        ),
+      )
+    })
+
+    const header = host.querySelector('[data-mindmap-note-header="1"]')!
+    expect(header).not.toBeNull()
+    expect(header.querySelector('[data-mindmap-tags-row="1"]')).toBeNull()
+    expect(host.querySelector('[data-mindmap-tags-row="1"]')).toBeNull()
+
+    const floatingTags = host.querySelector<HTMLElement>('[data-mindmap-floating-tags="1"]')
+    expect(floatingTags).not.toBeNull()
+    expect(header.contains(floatingTags)).toBe(false)
+    expect(floatingTags?.textContent).toContain('展示')
+    expect(floatingTags?.textContent).toContain('多面')
+    expect(floatingTags?.querySelector('button[aria-label^="删除标签"]')).toBeNull()
+    expect(floatingTags?.querySelector('input[aria-label="输入标签"]')).toBeNull()
+    expect(getComputedStyle(floatingTags!).pointerEvents).toBe('none')
+  })
+
+  it('仅编辑态展开双行顶部栏展示标签编辑行，同时不重复渲染画布悬浮标签层', () => {
     host = document.createElement('div')
     document.body.appendChild(host)
     const chrome = makeChrome({
@@ -124,9 +157,10 @@ describe('MindmapFaceShell 思维导图全幅内部顶栏壳', () => {
       )
     })
 
-    const header = host.querySelector('[data-mindmap-note-header="1"]')
-    expect(header?.getAttribute('data-theme')).toBe('dark')
-    expect(host.querySelector('[data-mindmap-tags-row="1"]')).not.toBeNull()
+    const header = host.querySelector('[data-mindmap-note-header="1"]')!
+    expect(header.getAttribute('data-theme')).toBe('dark')
+    expect(header.querySelector('[data-mindmap-tags-row="1"]')).not.toBeNull()
+    expect(host.querySelector('[data-mindmap-floating-tags="1"]')).toBeNull()
 
     const titleInput = host.querySelector<HTMLInputElement>('input[aria-label="编辑笔记标题"]')
     expect(titleInput).not.toBeNull()
@@ -228,5 +262,8 @@ describe('MindmapFaceShell 思维导图全幅内部顶栏壳', () => {
     const headerTokyoDark = host.querySelector<HTMLElement>('[data-mindmap-note-header="1"]')!
     expect(headerTokyoDark.getAttribute('data-color-preset')).toBe('tokyo-day')
     expect(headerTokyoDark.getAttribute('data-theme')).toBe('dark')
+    const floatingTokyoDark = host.querySelector<HTMLElement>('[data-mindmap-floating-tags="1"]')!
+    expect(floatingTokyoDark.getAttribute('data-color-preset')).toBe('tokyo-day')
+    expect(floatingTokyoDark.getAttribute('data-theme')).toBe('dark')
   })
 })
