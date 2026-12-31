@@ -1,7 +1,8 @@
 import * as React from 'react'
-import { Box, Checkbox, IconButton, Tooltip, Typography } from '@mui/material'
+import { Box, Checkbox, CircularProgress, IconButton, Tooltip, Typography } from '@mui/material'
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded'
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded'
+import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded'
 import ImageSearchRoundedIcon from '@mui/icons-material/ImageSearchRounded'
 import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded'
 import { type AssetEntry } from '../assetTypes'
@@ -37,8 +38,10 @@ export function AssetCard({
   selectionMode,
   selected,
   picked,
+  downloading,
   onPick,
   onDelete,
+  onDownload,
   onToggleSelected,
   onRebuildThumbnail,
   onThumbnailLoadError,
@@ -49,8 +52,10 @@ export function AssetCard({
   selectionMode: boolean
   selected: boolean
   picked: boolean
+  downloading?: boolean
   onPick?: (asset: AssetEntry) => void
   onDelete: (asset: AssetEntry) => void
+  onDownload?: (asset: AssetEntry) => void
   onToggleSelected: (asset: AssetEntry) => void
   onRebuildThumbnail: (asset: AssetEntry) => void
   onThumbnailLoadError: (asset: AssetEntry, message: string) => void
@@ -329,20 +334,50 @@ export function AssetCard({
         </Typography>
       </Box>
 
-      <Typography
-        sx={{
-          mt: 0.25,
-          fontSize: 11,
-          color: 'var(--hc-text-subtle)',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
-          fontFamily: 'monospace',
-        }}
-        title={asset.assetId}
-      >
-        {asset.assetId.slice(0, 12)}…
-      </Typography>
+      <Box sx={{ mt: 0.25, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 0.75, minHeight: 26 }}>
+        <Typography
+          sx={{
+            fontSize: 11,
+            color: 'var(--hc-text-subtle)',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            fontFamily: 'monospace',
+            minWidth: 0,
+          }}
+          title={asset.assetId}
+        >
+          {asset.assetId.slice(0, 12)}…
+        </Typography>
+
+        {!selectionMode && !onPick && onDownload ? (
+          <Tooltip title={downloading ? '正在准备下载…' : '下载附件'} placement="bottom">
+            <span>
+              <IconButton
+                size="small"
+                aria-label="下载附件"
+                disabled={Boolean(downloading)}
+                onClick={e => {
+                  e.stopPropagation()
+                  onDownload(asset)
+                }}
+                sx={{
+                  width: 26,
+                  height: 26,
+                  borderRadius: 1.75,
+                  flexShrink: 0,
+                  bgcolor: 'var(--hc-surface-soft)',
+                  color: 'var(--hc-text-muted)',
+                  '&:hover': { bgcolor: 'var(--hc-primary-soft)', color: 'var(--hc-primary)' },
+                  '&.Mui-disabled': { opacity: 0.65, bgcolor: 'var(--hc-surface-soft)' },
+                }}
+              >
+                {downloading ? <CircularProgress size={13} color="inherit" /> : <DownloadRoundedIcon sx={{ fontSize: 16 }} />}
+              </IconButton>
+            </span>
+          </Tooltip>
+        ) : null}
+      </Box>
       {asset.remark ? (
         <Typography
           sx={{

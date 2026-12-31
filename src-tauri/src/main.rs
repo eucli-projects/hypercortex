@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod app_downloads;
 mod app_layout;
 mod backend_lifecycle;
 mod backend_sidecar;
@@ -156,6 +157,85 @@ fn hide_to_tray(
 }
 
 #[tauri::command]
+fn app_downloads_list(
+    app: tauri::AppHandle,
+) -> Result<app_downloads::AppDownloadsPayload, String> {
+    app_downloads::list_downloads(&app)
+}
+
+#[tauri::command]
+fn app_downloads_open_file(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    app_downloads::open_download_file(&app, &id)
+}
+
+#[tauri::command]
+fn app_downloads_reveal_file(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    app_downloads::reveal_download_file(&app, &id)
+}
+
+#[tauri::command]
+fn app_downloads_open_dir(app: tauri::AppHandle) -> Result<(), String> {
+    app_downloads::open_download_dir(&app)
+}
+
+#[tauri::command]
+fn app_downloads_remove(
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<app_downloads::AppDownloadsPayload, String> {
+    app_downloads::remove_download_record(&app, &id)
+}
+
+#[tauri::command]
+fn app_downloads_clear(
+    app: tauri::AppHandle,
+) -> Result<app_downloads::AppDownloadsPayload, String> {
+    app_downloads::clear_download_records(&app)
+}
+
+#[tauri::command]
+fn app_downloads_pause(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    app_downloads::pause_download(&app, &id)
+}
+
+#[tauri::command]
+fn app_downloads_resume(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    app_downloads::resume_download(&app, &id)
+}
+
+#[tauri::command]
+fn app_downloads_cancel(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    app_downloads::cancel_download(&app, &id)
+}
+
+#[tauri::command]
+fn app_downloads_get_settings(
+    app: tauri::AppHandle,
+) -> Result<app_downloads::AppDownloadSettings, String> {
+    app_downloads::load_settings(&app)
+}
+
+#[tauri::command]
+fn app_downloads_pick_dir(
+    app: tauri::AppHandle,
+) -> Result<Option<app_downloads::AppDownloadSettings>, String> {
+    let Some(path) = native_dialog::run_file_dialog(&app, |dialog| {
+        dialog.set_title("选择 HyperCortex 下载目录").pick_folder()
+    })?
+    else {
+        return Ok(None);
+    };
+    app_downloads::set_custom_download_dir(&app, &path).map(Some)
+}
+
+#[tauri::command]
+fn app_downloads_reset_dir(
+    app: tauri::AppHandle,
+) -> Result<app_downloads::AppDownloadSettings, String> {
+    app_downloads::reset_download_dir(&app)
+}
+
+#[tauri::command]
 fn write_clipboard_text(text: String) -> Result<(), String> {
     let mut clipboard = arboard::Clipboard::new().map_err(|e| format!("打开剪贴板失败: {e}"))?;
     clipboard
@@ -226,6 +306,7 @@ fn main() {
         .plugin(external_link_guard::plugin())
         .manage(backend_state)
         .manage(window_state)
+        .manage(app_downloads::AppDownloadsState::default())
         .invoke_handler(tauri::generate_handler![
             backend_endpoint,
             data_dir_status,
@@ -239,6 +320,18 @@ fn main() {
             write_clipboard_text,
             read_clipboard_text,
             external_link_guard::open_external_url,
+            app_downloads_list,
+            app_downloads_open_file,
+            app_downloads_reveal_file,
+            app_downloads_open_dir,
+            app_downloads_remove,
+            app_downloads_clear,
+            app_downloads_pause,
+            app_downloads_resume,
+            app_downloads_cancel,
+            app_downloads_get_settings,
+            app_downloads_pick_dir,
+            app_downloads_reset_dir,
             app_ready,
             fw_initial_command,
             fw_launch_info
@@ -252,6 +345,7 @@ fn main() {
             let window = app
                 .get_webview_window("main")
                 .expect("main window not found");
+            app_downloads::attach_window_download_handler(app.handle(), &window);
             let shutdown_for_tray = shutdown_state_setup.clone();
             standalone_tray::install_standalone_tray(
                 app,

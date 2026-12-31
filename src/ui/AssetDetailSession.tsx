@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { Box, Button, CircularProgress, IconButton, Tooltip, Typography } from '@mui/material'
+import DownloadRoundedIcon from '@mui/icons-material/DownloadRounded'
 import InfoRoundedIcon from '@mui/icons-material/InfoRounded'
 import type { VaultScope } from '../core'
 import { pickAssetDisplayName } from '../assetDisplayName'
@@ -7,6 +8,7 @@ import type { AssetEntry } from '../assetTypes'
 import { buildAssetEntry } from '../assetEntryModel'
 import type { HyperCortexGateway } from '../gateway'
 import { revokeAssetBlobUrl } from '../assetBlobUrl'
+import { downloadAsset } from '../services/assetDownload'
 import { AssetPreviewSurface } from './assetPreview/AssetPreviewSurface'
 import { getAssetPreviewDescriptor } from './assetPreview/registry'
 import { ImageDialog } from './preview/ImageDialog'
@@ -34,6 +36,7 @@ export function AssetDetailSession({
 
   const [blobUrl, setBlobUrl] = React.useState('')
   const [loading, setLoading] = React.useState(false)
+  const [downloading, setDownloading] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [infoSidebarVisible, setInfoSidebarVisible] = React.useState(false)
   const [savingMetadata, setSavingMetadata] = React.useState(false)
@@ -99,6 +102,23 @@ export function AssetDetailSession({
     }
   }, [asset.assetId, asset.ext, editDisplayName, editRemark, editTags, gateway, onAssetUpdated, savingMetadata, scope])
 
+  const handleDownload = React.useCallback(async () => {
+    if (downloading) return
+    setDownloading(true)
+    try {
+      await downloadAsset({
+        gateway,
+        scope,
+        asset,
+        blobUrl: blobUrl || undefined,
+      })
+    } catch (e: any) {
+      void gateway.host.toast(`下载附件失败：${String(e?.message || e || '未知错误')}`)
+    } finally {
+      setDownloading(false)
+    }
+  }, [asset, blobUrl, downloading, gateway, scope])
+
   const Icon = preview.icon
 
   return (
@@ -129,6 +149,16 @@ export function AssetDetailSession({
               <Box ref={previewToolbarHostRef} sx={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', minWidth: 0, flex: '1 1 440px' }} />
             ) : null}
             <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, flexShrink: 0 }}>
+              <Button
+                variant="text"
+                size="small"
+                startIcon={downloading ? <CircularProgress size={13} color="inherit" /> : <DownloadRoundedIcon sx={{ fontSize: '16px !important' }} />}
+                onClick={() => void handleDownload()}
+                disabled={downloading}
+                sx={{ ...softButtonSx, borderRadius: 2 }}
+              >
+                下载
+              </Button>
               <Button variant="text" size="small" onClick={() => void load()} disabled={loading} sx={{ ...softButtonSx, borderRadius: 2 }}>
                 刷新
               </Button>

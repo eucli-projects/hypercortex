@@ -362,6 +362,8 @@ function RepoWorkspaceSettingsPage(props: { orchestration: RepoWorkspaceOrchestr
       onDeleteRepo={o.shell.onDeleteRepo}
       onOpenRepoTrash={o.handleOpenRepoTrashPage}
       access={o.shell.reposGateway.access}
+      downloads={o.shell.reposGateway.downloads}
+      onToast={message => void o.gateway.host.toast(message)}
       onCopyAccessKey={text => {
         void o.gateway.clipboard.writeText(text)
         void o.gateway.host.toast('已复制访问密钥')
