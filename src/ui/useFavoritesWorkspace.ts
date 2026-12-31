@@ -18,6 +18,7 @@ import { buildFavoriteFolderView, type FavoriteFolderView } from './favoritesSid
 import { useAddExistingRefs } from './index-page/useAddExistingRefs'
 import type { AddKind } from './index-page/types'
 import { ASSET_UPLOAD_WAIT_INTERVAL_MS, assetKeyFromResource, sleep } from './useAssetPoolSessions'
+import { useFavoritesBatchActions } from './useFavoritesBatchActions'
 import { useFavoritesEntityActions, type FavoritesEntityTarget } from './useFavoritesEntityActions'
 import { resolveSidebarLayout } from './sidebarLayout'
 import type { FavoritesForeignDrop } from './useFavoritesSidebarDnd'
@@ -225,6 +226,10 @@ export function useFavoritesWorkspaceActions(opts: {
   handleUpdateNoteIcon?: (note: NoteMeta, payload: { icon?: import('../entityIcon').EntityIcon; manifest?: import('../noteSchema').HyperCortexNoteManifestV1 }) => void
   handleUpdateAssetIcon?: (asset: AssetEntry, icon: import('../entityIcon').EntityIcon | undefined) => void
   handleDeleteNote: (payload: { note: NoteMeta; mode: 'trash' | 'permanent'; refs?: FavoriteItemRef[] }) => Promise<void>
+  handleDeleteAssetEntity: (
+    asset: AssetEntry,
+    opts?: { refs?: FavoriteItemRef[]; mode?: 'trash' | 'permanent'; silent?: boolean },
+  ) => Promise<boolean>
   requestDeleteAssetEntity: (asset: AssetEntry, opts?: { refs?: FavoriteItemRef[]; mode?: 'trash' | 'permanent' }) => Promise<boolean>
 }): {
   handleNavigateFolder: (folderId: string) => void
@@ -235,6 +240,11 @@ export function useFavoritesWorkspaceActions(opts: {
   handleFavoritesSidebarBack: () => void
   handleFavoritesSidebarForward: () => void
   handleFavoritesSidebarContextMenu: (event: React.MouseEvent, ref: FavoriteItemRef) => void
+  handleFavoritesSidebarBatchContextMenu: (event: React.MouseEvent, refs: FavoriteItemRef[], onCommitted?: () => void) => void
+  handleFavoritesSidebarBatchFavorite: (refs: FavoriteItemRef[], onCommitted?: () => void) => void
+  handleFavoritesSidebarBatchMove: (refs: FavoriteItemRef[], onCommitted?: () => void) => void
+  handleFavoritesSidebarBatchRemoveRefs: (refs: FavoriteItemRef[], onCommitted?: () => void) => void
+  handleFavoritesSidebarBatchDeleteEntities: (refs: FavoriteItemRef[], onCommitted?: () => void) => void
   handleFavoritesSidebarReorder: (folderId: string, orderedRefIds: string[]) => void
   handleFavoritesSidebarMoveRef: (refId: string, targetFolderId: string) => void
   /** 左侧工作区侧栏条目的同源实体菜单：笔记/附件条目右键，仅保留打开、收藏到…、编辑信息。 */
@@ -246,6 +256,7 @@ export function useFavoritesWorkspaceActions(opts: {
   handleAddExisting: (kind: AddKind) => void
   favoritesAddExistingNode: React.ReactNode
   favoritesEntityNode: React.ReactNode
+  favoritesBatchNode: React.ReactNode
   workspaceTabEntityNode: React.ReactNode
 } {
   const {
@@ -276,6 +287,7 @@ export function useFavoritesWorkspaceActions(opts: {
     handleUpdateNoteIcon,
     handleUpdateAssetIcon,
     handleDeleteNote,
+    handleDeleteAssetEntity,
     requestDeleteAssetEntity,
   } = opts
 
@@ -327,46 +339,53 @@ export function useFavoritesWorkspaceActions(opts: {
     [persistRepoStatePatch],
   )
 
-  // 删除收藏夹实体：回收站启用时先把完整快照（收藏夹信息 + 页面条目清单 + 别处指向它的引用）移入回收站，
-  // 再移除文档中的收藏夹本体、页面条目与别处指向它的引用；恢复时本体与引用一起原样放回。
-  // 引用移除与实体移除在这里合并为一次文档更新，避免连续两次提交丢更新。
-  const handleDeleteFolderEntity = React.useCallback(
-    (folderId: string) => {
+  // 删除收藏夹实体（异步单源实现）：回收站启用时先把完整快照（收藏夹信息 + 页面条目清单 + 别处指向它的引用）
+  // 移入回收站，再原子移除本体、页面条目与全部入边引用；供单条删除与批量删除共同复用。
+  const deleteFolderEntityAsync = React.useCallback(
+    async (folderId: string, deleteOpts?: { silent?: boolean }): Promise<boolean> => {
       const id = String(folderId || '').trim()
-      if (!id || id === 'root') return
+      if (!id || id === 'root') return false
       const base = favoritesDocRef.current
       const folder = base?.folders[id]
-      if (!base || !folder) return
+      if (!base || !folder) return false
 
       const refs = getRefsByFolderId(base, id)
-      // 别处指向本收藏夹的引用：随本体一并移除并打包，恢复时原样放回。
       const inboundRefs = collectRefsForTarget(base, 'folder', id)
 
-      const finish = () => {
+      const finish = (): boolean => {
         // 以提交时刻的最新文档为准：等待回收站写入期间的外部改动不被误当作本地删除而覆盖。
         const latest = favoritesDocRef.current || base
         const latestInbound = collectRefsForTarget(latest, 'folder', id)
         const withoutEntity = deleteFolder(removeRefsByIds(latest, latestInbound.map(ref => ref.id)), id)
-        if (!withoutEntity) return
+        if (!withoutEntity) return false
         handleFavoritesDocChange(withoutEntity)
-        // 删除收藏夹时丢弃其滚动记账，避免陈旧记忆残留。
         clearFavoritesScrollMemory(id)
         if (currentFolderId === id) {
           setCurrentFolderId('root')
           if (repoReadyRef.current) void persistRepoStatePatch({ currentFolderId: 'root' }).catch(() => {})
         }
+        return true
       }
 
-      if (!trashEnabled) {
-        finish()
-        return
+      if (!trashEnabled) return finish()
+      try {
+        await gateway.trash.moveFolderToTrash('library', { folder, refs, inboundRefs })
+        return finish()
+      } catch (e: any) {
+        if (!deleteOpts?.silent) {
+          void gateway.host.toast(`删除收藏夹失败：${String(e?.message || e || '未知错误')}`)
+        }
+        return false
       }
-      void gateway.trash
-        .moveFolderToTrash('library', { folder, refs, inboundRefs })
-        .then(finish)
-        .catch((e: any) => void gateway.host.toast(`删除收藏夹失败：${String(e?.message || e || '未知错误')}`))
     },
     [clearFavoritesScrollMemory, currentFolderId, favoritesDocRef, gateway, handleFavoritesDocChange, persistRepoStatePatch, repoReadyRef, setCurrentFolderId, trashEnabled],
+  )
+
+  const handleDeleteFolderEntity = React.useCallback(
+    (folderId: string) => {
+      void deleteFolderEntityAsync(folderId)
+    },
+    [deleteFolderEntityAsync],
   )
 
   // 右侧栏当前层级新建真实收藏夹：先建实体，再在当前浏览层挂上引用；确认即经统一文档入口落盘，不自动跳转。
@@ -418,6 +437,24 @@ export function useFavoritesWorkspaceActions(opts: {
           return false
         }),
     onDeleteAssetEntity: (asset, refs) => requestDeleteAssetEntity(asset, { refs, mode: trashEnabled ? 'trash' : 'permanent' }),
+  })
+
+  // 右侧收藏夹栏多选批量操作：统一批量右键菜单、批量收藏到/移动、批量删除引用与批量删除本体。
+  const favoritesBatch = useFavoritesBatchActions({
+    doc: favoritesDoc || EMPTY_FAVORITES_DOC,
+    docRef: favoritesDocRef,
+    onDocChange: handleFavoritesDocChange,
+    toast: message => void gateway.host.toast(message),
+    trashEnabled,
+    noteIndex: resolvedNoteIndex,
+    assetLookup: favoritesAssetLookup,
+    onDeleteFolderEntityAsync: folderId => deleteFolderEntityAsync(folderId, { silent: true }),
+    onDeleteNoteEntity: (note, refs) =>
+      handleDeleteNote({ note, mode: trashEnabled ? 'trash' : 'permanent', refs })
+        .then(() => true)
+        .catch(() => false),
+    onDeleteAssetEntity: (asset, refs) =>
+      handleDeleteAssetEntity(asset, { refs, mode: trashEnabled ? 'trash' : 'permanent', silent: true }),
   })
 
   // 左侧工作区侧栏条目复用同一套实体操作菜单：只保留打开、收藏到…、编辑信息，
@@ -638,6 +675,11 @@ export function useFavoritesWorkspaceActions(opts: {
     handleFavoritesSidebarBack,
     handleFavoritesSidebarForward,
     handleFavoritesSidebarContextMenu,
+    handleFavoritesSidebarBatchContextMenu: favoritesBatch.openBatchMenu,
+    handleFavoritesSidebarBatchFavorite: favoritesBatch.openBatchFavorite,
+    handleFavoritesSidebarBatchMove: favoritesBatch.openBatchMove,
+    handleFavoritesSidebarBatchRemoveRefs: favoritesBatch.openBatchRemoveRefs,
+    handleFavoritesSidebarBatchDeleteEntities: favoritesBatch.openBatchDeleteEntities,
     handleFavoritesSidebarReorder,
     handleFavoritesSidebarMoveRef,
     handleWorkspaceNoteContextMenu,
@@ -646,6 +688,7 @@ export function useFavoritesWorkspaceActions(opts: {
     handleAddExisting: addExisting.openAddExisting,
     favoritesAddExistingNode: addExisting.node,
     favoritesEntityNode: favoritesEntity.node,
+    favoritesBatchNode: favoritesBatch.node,
     workspaceTabEntityNode: workspaceTabEntity.node,
   }
 }

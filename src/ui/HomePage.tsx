@@ -92,55 +92,65 @@ function MorphGlyph(): React.ReactNode {
   )
 }
 
-/** 逐字母错峰升起的标题。 */
+/** 逐字母错峰升起的标题：按所在左栏内联宽度自适应缩放，始终完整展示不被右侧拼贴遮挡。 */
 function KineticTitle(): React.ReactNode {
   let letterIndex = 0
   return (
-    <Typography
-      component="h1"
-      aria-label="HyperCortex"
+    <Box
+      data-home-title-shell="1"
       sx={{
         mt: 2.5,
-        fontSize: { xs: '2.75rem', sm: '3.5rem', md: '4.4rem' },
-        lineHeight: 1.04,
-        letterSpacing: '-0.045em',
-        color: 'var(--hc-text)',
-        userSelect: 'none',
-        whiteSpace: 'nowrap',
-        '@keyframes hcHomeLetter': {
-          '0%': { opacity: 0, transform: 'translate3d(0, 0.42em, 0) rotate(6deg)' },
-          '100%': { opacity: 1, transform: 'translate3d(0, 0, 0) rotate(0deg)' },
-        },
+        width: '100%',
+        minWidth: 0,
+        containerType: 'inline-size',
       }}
     >
-      {TITLE_PARTS.map(part => (
-        <Box
-          key={part.text}
-          component="span"
-          aria-hidden="true"
-          sx={{ fontWeight: part.weight, color: part.accent ? 'var(--hc-primary)' : 'inherit' }}
-        >
-          {Array.from(part.text).map(char => {
-            const delay = 80 + letterIndex * 42
-            letterIndex += 1
-            return (
-              <Box
-                key={`${part.text}-${delay}`}
-                component="span"
-                sx={{
-                  display: 'inline-block',
-                  animation: `hcHomeLetter 760ms ${ENTER_EASE} both`,
-                  animationDelay: `${delay}ms`,
-                  '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
-                }}
-              >
-                {char}
-              </Box>
-            )
-          })}
-        </Box>
-      ))}
-    </Typography>
+      <Typography
+        component="h1"
+        data-home-title="1"
+        aria-label="HyperCortex"
+        sx={{
+          fontSize: 'clamp(0.85rem, 16.2cqi, 4.4rem)',
+          lineHeight: 1.04,
+          letterSpacing: '-0.045em',
+          color: 'var(--hc-text)',
+          userSelect: 'none',
+          whiteSpace: 'nowrap',
+          '@keyframes hcHomeLetter': {
+            '0%': { opacity: 0, transform: 'translate3d(0, 0.42em, 0) rotate(6deg)' },
+            '100%': { opacity: 1, transform: 'translate3d(0, 0, 0) rotate(0deg)' },
+          },
+        }}
+      >
+        {TITLE_PARTS.map(part => (
+          <Box
+            key={part.text}
+            component="span"
+            aria-hidden="true"
+            sx={{ fontWeight: part.weight, color: part.accent ? 'var(--hc-primary)' : 'inherit' }}
+          >
+            {Array.from(part.text).map(char => {
+              const delay = 80 + letterIndex * 42
+              letterIndex += 1
+              return (
+                <Box
+                  key={`${part.text}-${delay}`}
+                  component="span"
+                  sx={{
+                    display: 'inline-block',
+                    animation: `hcHomeLetter 760ms ${ENTER_EASE} both`,
+                    animationDelay: `${delay}ms`,
+                    '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+                  }}
+                >
+                  {char}
+                </Box>
+              )
+            })}
+          </Box>
+        ))}
+      </Typography>
+    </Box>
   )
 }
 
@@ -150,7 +160,7 @@ function QuietMetric(props: { value: number; unit: string; delayMs: number }): R
       <Typography
         component="span"
         sx={{
-          fontSize: { xs: 26, md: 30 },
+          fontSize: 'clamp(22px, 3cqi, 30px)',
           lineHeight: 1,
           fontWeight: 350,
           letterSpacing: '-0.03em',
@@ -360,8 +370,9 @@ export function HomePage(props: HomePageProps): React.ReactNode {
         minHeight: '100%',
         display: 'flex',
         flexDirection: 'column',
-        justifyContent: 'center',
         overflowX: 'hidden',
+        containerType: 'inline-size',
+        containerName: 'hc-home',
       }}
     >
       <Box
@@ -369,22 +380,28 @@ export function HomePage(props: HomePageProps): React.ReactNode {
           width: '100%',
           maxWidth: 1100,
           mx: 'auto',
-          px: { xs: 1.5, sm: 3, md: 4.5 },
-          py: { xs: 2.5, md: 4 },
+          my: 'auto',
+          px: 'clamp(16px, 4cqi, 36px)',
+          py: 'clamp(20px, 3.5cqi, 32px)',
           display: 'flex',
           flexDirection: 'column',
-          gap: { xs: 4, md: 6 },
+          gap: 'clamp(24px, 4.5cqi, 48px)',
         }}
       >
         <Box
+          data-home-hero="1"
           sx={{
             display: 'grid',
-            gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1fr) minmax(320px, 0.92fr)' },
-            gap: { xs: 4, md: 7 },
+            gridTemplateColumns: 'minmax(0, 1.08fr) minmax(0, 0.88fr)',
+            gap: 'clamp(20px, 5cqi, 56px)',
             alignItems: 'center',
+            '@container hc-home (max-width: 559px)': {
+              gridTemplateColumns: '1fr',
+              gap: '28px',
+            },
           }}
         >
-          <Box sx={{ minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+          <Box sx={{ width: '100%', minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
             <Box
               sx={{
                 display: 'inline-flex',
@@ -409,13 +426,13 @@ export function HomePage(props: HomePageProps): React.ReactNode {
 
             <KineticTitle />
 
-            <Box sx={{ mt: 4.5, display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 4, rowGap: 1.5 }}>
+            <Box sx={{ mt: 'clamp(20px, 3.5cqi, 36px)', display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 'clamp(20px, 3cqi, 32px)', rowGap: 1.5 }}>
               <QuietMetric value={stats.noteCount} unit="篇笔记" delayMs={420} />
               <QuietMetric value={stats.assetCount} unit="份附件" delayMs={480} />
               <QuietMetric value={stats.workspaceCount} unit="个工作区" delayMs={540} />
             </Box>
 
-            <Box sx={{ mt: 4.5, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.25, ...riseSx(600) }}>
+            <Box sx={{ mt: 'clamp(20px, 3.5cqi, 36px)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.25, ...riseSx(600) }}>
               <PrimaryCreateButton onClick={onCreateNote} />
               <QuietTextTrigger label="快速搜索" icon={<SearchRoundedIcon sx={{ fontSize: 16 }} />} onClick={onOpenSearch} />
               <QuietTextTrigger label="收藏夹" icon={<StarBorderRoundedIcon sx={{ fontSize: 16 }} />} onClick={onOpenIndex} />
@@ -423,7 +440,18 @@ export function HomePage(props: HomePageProps): React.ReactNode {
             </Box>
           </Box>
 
-          <Box sx={{ minWidth: 0 }}>
+          <Box
+            sx={{
+              minWidth: 0,
+              width: '100%',
+              maxWidth: 420,
+              justifySelf: 'end',
+              '@container hc-home (max-width: 559px)': {
+                justifySelf: 'center',
+                maxWidth: 340,
+              },
+            }}
+          >
             <HomeKineticMosaic noteCount={stats.noteCount} assetCount={stats.assetCount} />
           </Box>
         </Box>
@@ -462,12 +490,14 @@ export function HomePage(props: HomePageProps): React.ReactNode {
             <Box
               sx={{
                 display: 'grid',
-                gridTemplateColumns: {
-                  xs: '1fr',
-                  sm: `repeat(${Math.min(visibleRecent.length, 2)}, minmax(0, 1fr))`,
-                  md: `repeat(${visibleRecent.length}, minmax(0, 1fr))`,
-                },
+                gridTemplateColumns: `repeat(${visibleRecent.length}, minmax(0, 1fr))`,
                 gap: 1.5,
+                '@container hc-home (max-width: 760px)': {
+                  gridTemplateColumns: `repeat(${Math.min(visibleRecent.length, 2)}, minmax(0, 1fr))`,
+                },
+                '@container hc-home (max-width: 480px)': {
+                  gridTemplateColumns: '1fr',
+                },
               }}
             >
               {visibleRecent.map((note, index) => (

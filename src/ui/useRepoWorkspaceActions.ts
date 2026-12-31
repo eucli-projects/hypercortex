@@ -118,6 +118,7 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     handleUpdateAssetInfo,
     handleUpdateAssetIcon,
     handleOpenAssetTab,
+    handleDeleteAssetEntity,
     requestDeleteAssetEntity,
     externalNotesSignal,
   } = state
@@ -388,6 +389,11 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     handleFavoritesSidebarBack,
     handleFavoritesSidebarForward,
     handleFavoritesSidebarContextMenu,
+    handleFavoritesSidebarBatchContextMenu,
+    handleFavoritesSidebarBatchFavorite,
+    handleFavoritesSidebarBatchMove,
+    handleFavoritesSidebarBatchRemoveRefs,
+    handleFavoritesSidebarBatchDeleteEntities,
     handleFavoritesSidebarReorder,
     handleFavoritesSidebarMoveRef,
     handleWorkspaceNoteContextMenu,
@@ -396,6 +402,7 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     handleAddExisting,
     favoritesAddExistingNode,
     favoritesEntityNode,
+    favoritesBatchNode,
     workspaceTabEntityNode,
   } = useFavoritesWorkspaceActions({
     gateway,
@@ -425,6 +432,7 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     handleUpdateNoteIcon,
     handleUpdateAssetIcon,
     handleDeleteNote,
+    handleDeleteAssetEntity,
     requestDeleteAssetEntity,
   })
 
@@ -585,6 +593,11 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     handleFavoritesSidebarBack,
     handleFavoritesSidebarForward,
     handleFavoritesSidebarContextMenu,
+    handleFavoritesSidebarBatchContextMenu,
+    handleFavoritesSidebarBatchFavorite,
+    handleFavoritesSidebarBatchMove,
+    handleFavoritesSidebarBatchRemoveRefs,
+    handleFavoritesSidebarBatchDeleteEntities,
     handleFavoritesSidebarReorder,
     handleFavoritesSidebarMoveRef,
     handleWorkspaceNoteContextMenu,
@@ -595,6 +608,7 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     navStackSizes,
     favoritesAddExistingNode,
     favoritesEntityNode,
+    favoritesBatchNode,
     workspaceTabEntityNode,
 
     handleDeleteGroupAndCloseTabs,
