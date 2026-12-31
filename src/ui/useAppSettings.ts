@@ -27,6 +27,7 @@ import {
 } from '../facePlugins/shortcuts'
 import { normalizeDefaultFaceKinds, normalizeFaceKindOrder } from '../facePreferences'
 import { getCreatableFaceDeclarations, getFaceDeclaration, getFaceKindOrder, getFaceViewPlugin } from '../facePlugins'
+import { normalizeVideoSpeedPresets, type VideoSpeedPresetV1 } from '../videoPlayer/speedPresets'
 import type { PageId } from './workspacePages'
 
 // 应用设置的读取派生与写回：从外壳派生全部设置值与其归一化引用，并把设置改动统一回写外壳。
@@ -62,6 +63,10 @@ export function useAppSettings(appSettings: HyperCortexAppSettingsV1) {
   const defaultFaceKinds = appSettings.defaultFaceKinds || []
   const colorPresetId = normalizeColorPresetId(appSettings.colorPresetId)
   const repoCacheLimit = normalizeRepoCacheLimit(appSettings.repoCacheLimit)
+  const videoSpeedPresets = React.useMemo<VideoSpeedPresetV1[]>(
+    () => normalizeVideoSpeedPresets(appSettings.videoSpeedPresets),
+    [appSettings.videoSpeedPresets],
+  )
 
   const shortcutBindingsRef = React.useRef<HyperCortexShortcutBindingsV1>(DEFAULT_SHORTCUT_BINDINGS)
   const shortcutRecordingRef = React.useRef(false)
@@ -108,6 +113,7 @@ export function useAppSettings(appSettings: HyperCortexAppSettingsV1) {
     defaultFaceKinds,
     colorPresetId,
     repoCacheLimit,
+    videoSpeedPresets,
     shortcutBindingsRef,
     shortcutRecordingRef,
     pageDisplayModesRef,
@@ -280,6 +286,13 @@ export function useAppSettingsWritebacks(opts: {
     [patchAppSettings],
   )
 
+  const handleVideoSpeedPresetsChange = React.useCallback(
+    (next: VideoSpeedPresetV1[]) => {
+      patchAppSettings({ videoSpeedPresets: normalizeVideoSpeedPresets(next) })
+    },
+    [patchAppSettings],
+  )
+
   const toggleAllNotesLayout = React.useCallback(() => {
     const next = allNotesLayout === 'list' ? 'grid' : allNotesLayout === 'grid' ? 'icon' : 'list'
     patchAppSettings({ allNotesLayout: next })
@@ -325,6 +338,7 @@ export function useAppSettingsWritebacks(opts: {
     handleFacePluginShortcutChange,
     handleFaceKindOrderChange,
     handleDefaultFaceKindsChange,
+    handleVideoSpeedPresetsChange,
     toggleAllNotesLayout,
     toggleTabsCollapsed,
     toggleTabsMode,

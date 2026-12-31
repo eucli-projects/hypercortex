@@ -20,6 +20,7 @@ import { normalizeDefaultFaceKinds, normalizeFaceKindOrder } from '../facePrefer
 import { filterCreatableFaceDeclarations, setFaceDeclarations, type FaceDeclaration } from '../facePlugins'
 import { normalizeFacePluginSettingsContainer } from '../facePlugins/settings'
 import { normalizeFacePluginShortcutsContainer } from '../facePlugins/shortcuts'
+import { bindVideoSpeedPresetsWriter, syncVideoSpeedPresetsFromSettings } from '../videoPlayer'
 
 export type HyperCortexWindowControls = {
   standalone: boolean
@@ -42,6 +43,7 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
       const next = sanitizeAppSettingsForSave({ ...current, ...patch, version: 1 })
       appSettingsRef.current = next
       setAppSettings(next)
+      syncVideoSpeedPresetsFromSettings(next.videoSpeedPresets)
       void gateway.metadata.saveMetadata(next).catch(() => {})
     },
     [gateway],
@@ -260,6 +262,8 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
 
       appSettingsRef.current = normalizedSettings
       setAppSettings(normalizedSettings)
+      syncVideoSpeedPresetsFromSettings(normalizedSettings.videoSpeedPresets)
+      bindVideoSpeedPresetsWriter(presets => patchAppSettings({ videoSpeedPresets: presets }))
       setRepos(repoList)
       activeRepoIdRef.current = preferredRepo.id
       setActiveRepoId(preferredRepo.id)

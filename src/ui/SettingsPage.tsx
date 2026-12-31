@@ -10,6 +10,7 @@ import { ExternalAccessSettingsPanel } from './ExternalAccessSettingsPanel'
 import { FacePluginSettingsPanel } from './face-settings/FacePluginSettingsPanel'
 import { FaceSettingsPanel } from './FaceSettingsPanel'
 import { ShortcutSettingsPanel } from './ShortcutSettingsPanel'
+import { VideoSpeedPresetsSettingsPanel } from './VideoSpeedPresetsSettingsPanel'
 import { SidebarSortSettingsPanel } from './SidebarSortSettingsPanel'
 import { TrashSettingsPanel } from './TrashSettingsPanel'
 import { ColorPresetSettingsPanel } from './ColorPresetSettingsPanel'
@@ -17,6 +18,7 @@ import { PageDisplaySettingsPanel } from './PageDisplaySettingsPanel'
 import { RepoCacheSettingsPanel } from './RepoCacheSettingsPanel'
 import { RepoManagementSettingsPanel } from './repo-management/RepoManagementSettingsPanel'
 import type { ModalCapablePageId, PageDisplayMode, PageDisplayModesV1 } from '../pageDisplay'
+import type { VideoSpeedPresetV1 } from '../videoPlayer/speedPresets'
 import { settingsTabSx } from './settingsUiStyles'
 
 type SettingsCategoryId = 'data' | 'actions' | 'display' | 'repos' | 'access'
@@ -40,6 +42,8 @@ export type SettingsPageProps = {
   onShortcutBindingsChange: (next: HyperCortexShortcutBindingsV1) => void
   facePluginShortcuts?: Record<string, Record<string, string>>
   onFacePluginShortcutChange?: (kind: string, id: string, nextChord: string | undefined) => void
+  videoSpeedPresets?: readonly VideoSpeedPresetV1[]
+  onVideoSpeedPresetsChange?: (next: VideoSpeedPresetV1[]) => void
   onShortcutRecordingChange: (active: boolean) => void
   sidebarSortMode: HyperCortexSidebarSortModeV1
   onSidebarSortModeChange: (mode: HyperCortexSidebarSortModeV1) => void
@@ -161,6 +165,13 @@ export function SettingsPage(props: SettingsPageProps) {
               onFacePluginShortcutChange={props.onFacePluginShortcutChange}
               onRecordingChange={props.onShortcutRecordingChange}
             />
+            {props.videoSpeedPresets && props.onVideoSpeedPresetsChange ? (
+              <VideoSpeedPresetsSettingsPanel
+                presets={props.videoSpeedPresets}
+                onChange={props.onVideoSpeedPresetsChange}
+                onRecordingChange={props.onShortcutRecordingChange}
+              />
+            ) : null}
           </SettingsPanelStack>
         ) : null}
       </Box>

@@ -1,4 +1,5 @@
 import type { CustomMindmapSkinRecordV1 } from './facePlugins/mindmap/mindmapSkinImport'
+import type { VideoSpeedPresetV1 } from './videoPlayer/speedPresets'
 import type { HyperCortexShortcutBindingsV1 } from './shortcuts'
 import type { HyperCortexColorPresetIdV1 } from './colorPresetIds'
 import type { PageDisplayModesV1 } from './pageDisplay'
@@ -128,6 +129,8 @@ export type HyperCortexAppSettingsV1 = {
   repoCacheLimit?: number
   // 用户通过外部 JSON 导入的全局自定义思维导图外观皮肤（跨仓库通用，纯色无渐变）。
   mindmapCustomSkins?: CustomMindmapSkinRecordV1[]
+  // 视频播放器自定义倍速预设与往返切换快捷键（全局跨仓库通用）。
+  videoSpeedPresets?: VideoSpeedPresetV1[]
 }
 
 // 笔记仓库数据身份：指向具体笔记/附件内容的工作状态，随仓库走。

@@ -1,8 +1,8 @@
 import { triggerBlobDownload, triggerUrlDownload, type DownloadsService } from '../downloads'
+import { isEditableTarget } from '../shortcuts'
 import { VP_ICONS } from './playerIcons'
 import {
   DEFAULT_SKIP_SEC,
-  PLAYBACK_SPEEDS,
   clampSeekTime,
   clearAbLoop,
   createAbLoopState,
@@ -22,6 +22,21 @@ import {
   type RotationDeg,
 } from './playerModel'
 import { ensureMaterialVideoPlayerStyles } from './playerStyles'
+import {
+  applySpeedPresetSelection,
+  createSpeedPresetPlaybackState,
+  findMatchingSpeedPreset,
+  syncSpeedPresetAfterManualRate,
+  syncSpeedPresetAfterPresetsChanged,
+  type SpeedPresetPlaybackState,
+  type VideoSpeedPresetV1,
+} from './speedPresets'
+import {
+  getVideoSpeedPresets,
+  saveVideoSpeedPresets,
+  subscribeVideoSpeedPresets,
+} from './speedPresetsStore'
+import { createSpeedPopoverController } from './speedPopoverController'
 
 export type VideoPlayerDownloads = Pick<DownloadsService, 'desktopSupported' | 'recordBrowserDownload'>
 
@@ -33,11 +48,6 @@ export type EnhanceVideoOptions = {
 export type VideoPlayerCleanup = () => void
 
 function buildPlayerMarkup(title: string): string {
-  const speedChips = PLAYBACK_SPEEDS.map(
-    rate =>
-      `<button type="button" class="hc-vp-chip" data-vp-rate="${rate}" data-active="${rate === 1 ? '1' : '0'}">${formatSpeedBadge(rate)}</button>`,
-  ).join('')
-
   return `
     <div class="hc-vp-stage" data-vp-stage></div>
     <span class="hc-vp-idle-clock" data-vp-idle-clock data-tick="a" aria-hidden="true"></span>
@@ -101,11 +111,8 @@ function buildPlayerMarkup(title: string): string {
           </div>
 
           <div class="hc-vp-popover-anchor">
-            <button type="button" class="hc-vp-pill-btn" data-vp-act="speed-menu" aria-label="播放倍速" title="播放倍速">1x</button>
-            <div class="hc-vp-popover" data-vp-popover="speed" data-open="0">
-              <div class="hc-vp-popover-title">播放倍速</div>
-              <div class="hc-vp-speed-grid">${speedChips}</div>
-            </div>
+            <button type="button" class="hc-vp-pill-btn" data-vp-act="speed-menu" aria-label="播放倍速" title="播放倍速与预设">1x</button>
+            <div class="hc-vp-popover" data-vp-popover="speed" data-open="0"></div>
           </div>
 
           <div class="hc-vp-popover-anchor">
@@ -280,6 +287,7 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
   let rotation: RotationDeg = 0
   let fitMode: AspectFitMode = 'contain'
   let abLoop: AbLoopState = createAbLoopState()
+  let presetState: SpeedPresetPlaybackState = createSpeedPresetPlaybackState()
   let openPopover: 'none' | 'speed' | 'tools' = 'none'
   let scrubbing = false
   let boostSavedRate: number | null = null
@@ -288,6 +296,15 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
   let lastStageClickSide: 'left' | 'right' | 'center' = 'center'
 
   const thumbPreviewer = createThumbPreviewer(video.currentSrc || video.src, previewCanvas, previewEl)
+
+  const focusPlayerRoot = () => {
+    if (document.activeElement && root.contains(document.activeElement)) return
+    try {
+      root.focus({ preventScroll: true })
+    } catch {
+      root.focus()
+    }
+  }
 
   const restartIdleClock = () => {
     root.setAttribute('data-idle', '0')
@@ -304,8 +321,44 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
     el.setAttribute('data-fire', el.getAttribute('data-fire') === 'a' ? 'b' : 'a')
   }
 
+  const triggerSpeedPreset = (preset: VideoSpeedPresetV1) => {
+    const result = applySpeedPresetSelection(presetState, video.playbackRate || 1, preset)
+    presetState = result.state
+    video.playbackRate = result.nextRate
+    syncSpeed()
+    if (result.action === 'restored') {
+      showHud(`恢复原速 · ${formatSpeedBadge(result.nextRate)}`)
+    } else {
+      const keyHint = preset.shortcut ? ` [${preset.shortcut}]` : ''
+      showHud(`倍速预设 · ${formatSpeedBadge(result.nextRate)}${keyHint}`)
+    }
+  }
+
+  const speedPopoverCtrl = createSpeedPopoverController({
+    popoverEl: speedPopover,
+    getPresets: getVideoSpeedPresets,
+    savePresets: next => {
+      saveVideoSpeedPresets(next)
+    },
+    getCurrentRate: () => (Number.isFinite(video.playbackRate) && video.playbackRate > 0 ? video.playbackRate : 1),
+    getActivePresetId: () => presetState.activePresetId,
+    onSelectManualRate: rate => {
+      presetState = syncSpeedPresetAfterManualRate(presetState)
+      video.playbackRate = rate
+      setPopover('none')
+      showHud(`倍速 ${formatSpeedBadge(rate)}`)
+    },
+    onSelectPreset: preset => {
+      triggerSpeedPreset(preset)
+    },
+    onNotify: message => showHud(message),
+    onInteract: restartIdleClock,
+  })
+
   const setPopover = (next: 'none' | 'speed' | 'tools') => {
     openPopover = next
+    if (next !== 'speed') speedPopoverCtrl.resetView()
+    else speedPopoverCtrl.render()
     speedPopover.setAttribute('data-open', next === 'speed' ? '1' : '0')
     toolsPopover.setAttribute('data-open', next === 'tools' ? '1' : '0')
     root.setAttribute('data-menu-open', next === 'none' ? '0' : '1')
@@ -368,10 +421,8 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
   const syncSpeed = () => {
     const rate = Number.isFinite(video.playbackRate) && video.playbackRate > 0 ? video.playbackRate : 1
     speedTrigger.textContent = formatSpeedBadge(rate)
-    speedTrigger.setAttribute('data-active', rate !== 1 ? '1' : '0')
-    speedPopover.querySelectorAll<HTMLButtonElement>('[data-vp-rate]').forEach(btn => {
-      btn.setAttribute('data-active', Number(btn.getAttribute('data-vp-rate')) === rate ? '1' : '0')
-    })
+    speedTrigger.setAttribute('data-active', presetState.activePresetId || rate !== 1 ? '1' : '0')
+    speedPopoverCtrl.render()
   }
 
   const syncFullscreen = () => {
@@ -503,14 +554,8 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
     const target = event.target instanceof Element ? event.target : null
     if (!target) return
 
-    const rateBtn = target.closest<HTMLButtonElement>('[data-vp-rate]')
-    if (rateBtn) {
-      event.stopPropagation()
-      const rate = Number(rateBtn.getAttribute('data-vp-rate')) || 1
-      video.playbackRate = rate
-      setPopover('none')
-      showHud(`倍速 ${formatSpeedBadge(rate)}`)
-      return
+    if (!target.closest('input, textarea, select')) {
+      focusPlayerRoot()
     }
 
     const actBtn = target.closest<HTMLButtonElement>('[data-vp-act]')
@@ -675,9 +720,21 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
     syncTimeAndProgress()
   }
 
-  const onKeyDown = (event: KeyboardEvent) => {
+  const handlePlayerKeyDown = (event: KeyboardEvent, allowBuiltin: boolean) => {
+    if (speedPopoverCtrl.isRecording()) return
     const target = event.target instanceof Element ? event.target : null
-    if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+    if (isEditableTarget(target)) return
+
+    const matchedPreset = findMatchingSpeedPreset(getVideoSpeedPresets(), event)
+    if (matchedPreset) {
+      event.preventDefault()
+      event.stopPropagation()
+      restartIdleClock()
+      triggerSpeedPreset(matchedPreset)
+      return
+    }
+
+    if (!allowBuiltin) return
     const action = resolvePlayerShortcut(event)
     if (!action) return
     event.preventDefault()
@@ -729,6 +786,37 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
     }
   }
 
+  const onKeyDown = (event: KeyboardEvent) => {
+    handlePlayerKeyDown(event, true)
+  }
+
+  const isVisibleActivePlayer = (): boolean => {
+    if (!root.isConnected || root.offsetParent === null) return false
+    const visiblePlayers = Array.from(document.querySelectorAll<HTMLElement>('.hc-vp-root')).filter(
+      el => el.isConnected && el.offsetParent !== null,
+    )
+    if (!visiblePlayers.length) return false
+    const playingTarget = visiblePlayers.find(el => el.getAttribute('data-playing') === '1')
+    return (playingTarget ?? visiblePlayers[visiblePlayers.length - 1]) === root
+  }
+
+  const onWindowKeyDown = (event: KeyboardEvent) => {
+    if (!root.isConnected) {
+      window.removeEventListener('keydown', onWindowKeyDown)
+      return
+    }
+    const target = event.target instanceof Element ? event.target : null
+    if (target?.closest('.hc-vp-root')) return
+    if (target?.closest('[role="dialog"]') && !root.closest('[role="dialog"]')) return
+    if (!isVisibleActivePlayer()) return
+    handlePlayerKeyDown(event, false)
+  }
+
+  const unsubscribePresets = subscribeVideoSpeedPresets(() => {
+    presetState = syncSpeedPresetAfterPresetsChanged(presetState, getVideoSpeedPresets())
+    syncSpeed()
+  })
+
   const onRootLeave = () => {
     stopBoostIfActive()
     if (!video.paused && openPopover === 'none' && !scrubbing) root.setAttribute('data-idle', '1')
@@ -738,6 +826,7 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
   root.addEventListener('pointermove', restartIdleClock)
   root.addEventListener('pointerleave', onRootLeave)
   root.addEventListener('keydown', onKeyDown)
+  window.addEventListener('keydown', onWindowKeyDown)
   stage.addEventListener('pointerdown', onStagePointerDown)
   idleClock.addEventListener('animationend', onIdleClockEnd)
   holdClock.addEventListener('animationend', onHoldClockEnd)
@@ -768,11 +857,14 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
   syncFullscreen()
 
   return () => {
+    unsubscribePresets()
+    speedPopoverCtrl.dispose()
     thumbPreviewer.dispose()
     root.removeEventListener('click', onRootClick)
     root.removeEventListener('pointermove', restartIdleClock)
     root.removeEventListener('pointerleave', onRootLeave)
     root.removeEventListener('keydown', onKeyDown)
+    window.removeEventListener('keydown', onWindowKeyDown)
     stage.removeEventListener('pointerdown', onStagePointerDown)
     window.removeEventListener('pointerup', stopBoostIfActive)
     window.removeEventListener('pointercancel', stopBoostIfActive)
