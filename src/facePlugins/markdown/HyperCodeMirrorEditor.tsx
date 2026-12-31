@@ -1,27 +1,15 @@
 import React from 'react'
+import { minimalSetup } from 'codemirror'
+import { bracketMatching, indentOnInput } from '@codemirror/language'
+import { EditorState } from '@codemirror/state'
+import { dropCursor, EditorView, placeholder as cmPlaceholder } from '@codemirror/view'
 import { ensureHyperCodeMirrorEditorStyles } from '../../editor/styles'
 import { formatAssetMarkerInsertion } from '../../assetMarker'
 import type { MarkdownRenderEngine } from './render/engine'
-
-// CM6（新一代编辑器核心）
-import { basicSetup } from 'codemirror'
-import { EditorState, StateField, type Range } from '@codemirror/state'
-import {
-  Decoration,
-  EditorView,
-  placeholder as cmPlaceholder,
-  type DecorationSet,
-} from '@codemirror/view'
-
-import {
-  scanLiveBlocks,
-  scanAssetPlaceholders,
-  selectionIntersects,
-  sliceLineEndWithBreak,
-  IMAGE_EXTS,
-} from './HyperCodeMirrorScanner'
-import { HyperBlockWidget, AssetPlaceholderWidget } from './HyperCodeMirrorWidgets'
-import { refreshEffect, syntaxHighlightExtension } from './HyperCodeMirrorSyntax'
+import { createLivePreviewExtension, refreshLivePreviewEffect } from './live/livePreviewEngine'
+import { createMarkdownLanguageExtension } from './live/markdownLanguage'
+import { createDefaultMarkdownLivePlugins } from './live/plugins/defaultPlugins'
+import type { BlockRenderedHook, MarkdownLivePlugin, NoteIndexMap } from './live/types'
 
 export interface UnifiedEditorProps {
   value: string
@@ -33,95 +21,18 @@ export interface UnifiedEditorProps {
   /** 外部触发一次“重建装饰/预览”的信号（例如 noteIndex 更新后要刷新标题渲染）。 */
   refreshToken?: unknown
   /** widget 渲染完成后的后处理钩子（如资源解析）。第二个参数 requestUpdate 用于异步内容就绪后请求重新布局。 */
-  onBlockRendered?: (el: HTMLElement, requestUpdate: () => void) => void | (() => void)
+  onBlockRendered?: BlockRenderedHook
+  /** 在实时预览态按住 Ctrl/Cmd 点击笔记引用时的跳转回调。 */
+  onOpenNoteRef?: (noteId: string, faceId?: string) => void
   writeClipboardText?: (text: string) => Promise<void>
   showToast?: (message: string) => Promise<void> | void
   onPasteFiles?: (files: File[], insertText: (text: string) => void) => Promise<void> | void
   /** 面渲染引擎（面插件私有）：块级预览与资源占位符由它渲染。 */
   engine: MarkdownRenderEngine
-  /** 引用索引：用于引用标题与失效状态渲染。 */
-  noteIndexMap?: Record<string, { title: string }>
-}
-
-export let globalWriteClipboardText: UnifiedEditorProps['writeClipboardText'] | undefined
-export let globalShowToast: UnifiedEditorProps['showToast'] | undefined
-
-function livePreviewExtension(opts: { getOnBlockRendered?: () => UnifiedEditorProps['onBlockRendered']; getEngine: () => MarkdownRenderEngine }) {
-  function buildDecos(state: EditorState): DecorationSet {
-    const doc = state.doc
-    const sel = state.selection.main
-    const blocks = scanLiveBlocks(doc)
-    const decos: Range<Decoration>[] = []
-    for (const b of blocks) {
-      if (selectionIntersects({ from: sel.from, to: sel.to, head: sel.head }, b)) continue
-      const widget = new HyperBlockWidget(b.kind, b.source, opts.getOnBlockRendered, opts.getEngine())
-      decos.push(Decoration.replace({ widget, block: true }).range(b.from, b.to))
-    }
-    return Decoration.set(decos, true)
-  }
-
-  return StateField.define<DecorationSet>({
-    create(state) {
-      return buildDecos(state)
-    },
-    update(value, tr) {
-      if (tr.docChanged || tr.selection) {
-        return buildDecos(tr.state)
-      }
-      return value
-    },
-    provide: (f) => EditorView.decorations.from(f),
-  })
-}
-
-function assetPreviewExtension(opts: { getOnBlockRendered?: () => UnifiedEditorProps['onBlockRendered']; getEngine: () => MarkdownRenderEngine }) {
-  function buildDecos(state: EditorState): DecorationSet {
-    const doc = state.doc
-    const sel = state.selection.main
-    const cursorLine = doc.lineAt(sel.head).number
-    const assets = scanAssetPlaceholders(doc)
-    const decos: Range<Decoration>[] = []
-
-    for (const a of assets) {
-      if (a.line === cursorLine) continue
-      if (selectionIntersects({ from: sel.from, to: sel.to, head: sel.head }, { from: a.from, focusTo: a.to })) continue
-
-      const forceBlock = IMAGE_EXTS.has(a.ext)
-      const widget = new AssetPlaceholderWidget(a.source, opts.getOnBlockRendered, a.inline && !forceBlock, opts.getEngine())
-
-      if (a.inline && !forceBlock) {
-        decos.push(Decoration.replace({ widget }).range(a.from, a.to))
-        continue
-      }
-
-      // 块级：
-      // - 独占一行的占位符：替换整行（更稳定）
-      // - 行内图片占位符：替换占位符本身，但以 block widget 插入（让图片自然“落到下一行”预览）
-      if (!a.inline) {
-        const line = doc.line(a.line)
-        const from = line.from
-        const to = sliceLineEndWithBreak(doc, line)
-        decos.push(Decoration.replace({ widget, block: true }).range(from, to))
-      } else {
-        decos.push(Decoration.replace({ widget, block: true }).range(a.from, a.to))
-      }
-    }
-
-    return Decoration.set(decos, true)
-  }
-
-  return StateField.define<DecorationSet>({
-    create(state) {
-      return buildDecos(state)
-    },
-    update(value, tr) {
-      if (tr.docChanged || tr.selection) {
-        return buildDecos(tr.state)
-      }
-      return value
-    },
-    provide: (f) => EditorView.decorations.from(f),
-  })
+  /** 引用索引：用于引用标题、面徽标与失效状态渲染。 */
+  noteIndexMap?: NoteIndexMap
+  /** 可选扩展插件：支持无侵入挂载自定义 Markdown 实时预览语法插件。 */
+  extraPlugins?: MarkdownLivePlugin[]
 }
 
 function insertTextAtSelection(view: EditorView, text: string) {
@@ -142,12 +53,11 @@ function insertTextAtSelection(view: EditorView, text: string) {
 }
 
 /**
- * HyperCodeMirrorEditor（新一代编辑器）
+ * HyperCodeMirrorEditor（Obsidian 级光标粒度 Markdown 实时预览编辑器）
  *
- * - CodeMirror 6 作为文本编辑核心
- * - 扫描 Mermaid / LaTeX 块，光标不在块内时用 widget 做 Live Preview
- * - 光标进入块内时自动露出源码编辑
- * - 对外 props 保持与旧 UnifiedEditor 一致
+ * - 底层采用 CodeMirror 6 + Lezer 官方增量 Markdown/GFM 语法树与多语言代码高亮；
+ * - 通过可插拔管道统一驱动标准语法、原地高亮代码块、公式、流程图、表格、双向笔记引用与附件占位符；
+ * - 全程原生替换与分层光标/选区绘制，杜绝零字号隐藏与光标隐身问题。
  */
 export const HyperCodeMirrorEditor = React.memo(function HyperCodeMirrorEditor({
   value,
@@ -157,40 +67,48 @@ export const HyperCodeMirrorEditor = React.memo(function HyperCodeMirrorEditor({
   active,
   refreshToken,
   onBlockRendered,
+  onOpenNoteRef,
   writeClipboardText,
   showToast,
   onPasteFiles,
   engine,
   noteIndexMap,
+  extraPlugins,
 }: UnifiedEditorProps) {
   const hostRef = React.useRef<HTMLDivElement | null>(null)
   const viewRef = React.useRef<EditorView | null>(null)
   const isApplyingExternalRef = React.useRef(false)
   const onChangeRef = React.useRef(onChange)
   const onBlockRenderedRef = React.useRef(onBlockRendered)
+  const onOpenNoteRefRef = React.useRef(onOpenNoteRef)
+  const writeClipboardTextRef = React.useRef(writeClipboardText)
+  const showToastRef = React.useRef(showToast)
   const onPasteFilesRef = React.useRef(onPasteFiles)
   const engineRef = React.useRef(engine)
   const noteIndexMapRef = React.useRef(noteIndexMap)
 
   onChangeRef.current = onChange
   onBlockRenderedRef.current = onBlockRendered
+  onOpenNoteRefRef.current = onOpenNoteRef
+  writeClipboardTextRef.current = writeClipboardText
+  showToastRef.current = showToast
   onPasteFilesRef.current = onPasteFiles
   engineRef.current = engine
   noteIndexMapRef.current = noteIndexMap
-  globalWriteClipboardText = writeClipboardText
-  globalShowToast = showToast
 
-  const syntaxExt = React.useMemo(() => {
-    return syntaxHighlightExtension({ getNoteIndexMap: () => noteIndexMapRef.current ?? null })
-  }, [])
-
-  const liveExt = React.useMemo(() => {
-    return livePreviewExtension({ getOnBlockRendered: () => onBlockRenderedRef.current, getEngine: () => engineRef.current })
-  }, [])
-
-  const assetExt = React.useMemo(() => {
-    return assetPreviewExtension({ getOnBlockRendered: () => onBlockRenderedRef.current, getEngine: () => engineRef.current })
-  }, [])
+  const livePreviewExt = React.useMemo(
+    () =>
+      createLivePreviewExtension({
+        plugins: [...createDefaultMarkdownLivePlugins(), ...(extraPlugins ?? [])],
+        getEngine: () => engineRef.current,
+        getNoteIndexMap: () => noteIndexMapRef.current ?? null,
+        getOnBlockRendered: () => onBlockRenderedRef.current,
+        getOnOpenNoteRef: () => onOpenNoteRefRef.current,
+        getWriteClipboardText: () => writeClipboardTextRef.current,
+        getShowToast: () => showToastRef.current,
+      }),
+    [extraPlugins],
+  )
 
   React.useLayoutEffect(() => {
     ensureHyperCodeMirrorEditorStyles()
@@ -198,12 +116,12 @@ export const HyperCodeMirrorEditor = React.memo(function HyperCodeMirrorEditor({
     const parent = hostRef.current
     if (!parent) return
 
-    const updateListener = EditorView.updateListener.of((u) => {
+    const updateListener = EditorView.updateListener.of(u => {
       if (!u.docChanged) return
       if (isApplyingExternalRef.current) return
-      const next = u.state.doc.toString()
-      onChangeRef.current(next)
+      onChangeRef.current(u.state.doc.toString())
     })
+
     const pasteFilesHandler = EditorView.domEventHandlers({
       paste(event, view) {
         const files = Array.from(event.clipboardData?.files || []).filter(file => file.size > 0)
@@ -212,7 +130,7 @@ export const HyperCodeMirrorEditor = React.memo(function HyperCodeMirrorEditor({
         event.preventDefault()
         const insertText = (text: string) => insertTextAtSelection(view, text)
         void Promise.resolve(handler(files, insertText)).catch(err => {
-          void globalShowToast?.(String((err as any)?.message || err || '粘贴附件失败'))
+          void showToastRef.current?.(String((err as any)?.message || err || '粘贴附件失败'))
         })
         return true
       },
@@ -221,15 +139,18 @@ export const HyperCodeMirrorEditor = React.memo(function HyperCodeMirrorEditor({
     const state = EditorState.create({
       doc: value ?? '',
       extensions: [
-        basicSetup,
+        minimalSetup,
+        dropCursor(),
+        EditorState.allowMultipleSelections.of(true),
+        indentOnInput(),
+        bracketMatching(),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ spellcheck: 'false', 'aria-multiline': 'true' }),
         placeholder ? cmPlaceholder(placeholder) : [],
+        createMarkdownLanguageExtension(),
         updateListener,
         pasteFilesHandler,
-        syntaxExt,
-        assetExt,
-        liveExt,
+        livePreviewExt,
       ],
     })
 
@@ -240,9 +161,8 @@ export const HyperCodeMirrorEditor = React.memo(function HyperCodeMirrorEditor({
       viewRef.current = null
       view.destroy()
     }
-  }, [])
+  }, [livePreviewExt])
 
-  // 外部 value 同步（加载新笔记 / 切换页面等）
   React.useEffect(() => {
     const view = viewRef.current
     if (!view) return
@@ -258,21 +178,18 @@ export const HyperCodeMirrorEditor = React.memo(function HyperCodeMirrorEditor({
         selection: { anchor: Math.min(head, next.length) },
       })
     } finally {
-      // 下一帧再放开，避免极端情况下同一轮 updateListener 又触发
-      requestAnimationFrame(() => { isApplyingExternalRef.current = false })
+      requestAnimationFrame(() => {
+        isApplyingExternalRef.current = false
+      })
     }
   }, [value])
 
   React.useEffect(() => {
     const view = viewRef.current
-    if (!view) return
-    if (active !== true) return
+    if (!view || active !== true) return
     try {
-      view.requestMeasure({
-        read: () => null,
-        write: () => {},
-      })
-    } catch (_) {
+      view.requestMeasure({ read: () => null, write: () => {} })
+    } catch {
       // ignore
     }
   }, [active])
@@ -281,14 +198,14 @@ export const HyperCodeMirrorEditor = React.memo(function HyperCodeMirrorEditor({
     const view = viewRef.current
     if (!view) return
     try {
-      view.dispatch({ effects: refreshEffect.of(Date.now()) })
-    } catch (_) {
+      view.dispatch({ effects: refreshLivePreviewEffect.of(Date.now()) })
+    } catch {
       // ignore
     }
   }, [refreshToken])
 
   return (
-    <div className="hc-cm6-editor-container" style={{ minHeight }}>
+    <div className="hc-cm6-editor-container hc-cm6-markdown" style={{ minHeight }}>
       <div ref={hostRef} />
     </div>
   )
