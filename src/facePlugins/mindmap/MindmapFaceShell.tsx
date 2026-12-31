@@ -47,6 +47,7 @@ export function MindmapFaceShell(props: {
       <Box
         data-mindmap-note-header="1"
         data-theme={dark ? 'dark' : 'default'}
+        data-skin={palette.skinId}
         data-color-preset={palette.presetId}
         sx={{
           flex: '0 0 auto',

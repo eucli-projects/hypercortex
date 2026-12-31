@@ -157,11 +157,33 @@ func assertMindmapThemeSetting(t *testing.T, field map[string]any) {
 		t.Fatalf("theme field = %#v", field)
 	}
 	options, ok := field["options"].([]any)
-	if !ok || len(options) != 2 {
-		t.Fatalf("theme options = %#v", field["options"])
+	wantValues := []string{
+		"default",
+		"dark",
+		"editorial-ink",
+		"botanical-sage",
+		"swiss-grid",
+		"blueprint-draft",
+		"kyoto-matcha",
+		"sakura-porcelain",
+		"nordic-fjord",
+		"terracotta-sun",
+		"lavender-studio",
+		"sketch-notebook",
+		"obsidian-gold",
+		"midnight-blueprint",
+		"cyber-neon",
+		"forest-night",
+		"aurora-slate",
+		"espresso-noir",
 	}
-	if options[0].(map[string]any)["value"] != "default" || options[1].(map[string]any)["value"] != "dark" {
-		t.Fatalf("theme options = %#v", field["options"])
+	if !ok || len(options) != len(wantValues) {
+		t.Fatalf("theme options = %#v, want %d options", field["options"], len(wantValues))
+	}
+	for index, want := range wantValues {
+		if options[index].(map[string]any)["value"] != want {
+			t.Fatalf("theme option %d = %#v, want value %s", index, options[index], want)
+		}
 	}
 }
 

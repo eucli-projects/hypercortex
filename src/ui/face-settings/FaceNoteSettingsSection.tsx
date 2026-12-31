@@ -59,6 +59,7 @@ function FaceSettingNoteField(props: {
       },
       ...field.options.map(item => ({ value: item.value as string | null, label: item.label, description: item.description || '' })),
     ]
+    const compactGrid = field.options.length > 6
     return (
       <Box>
         <Typography sx={{ fontSize: 16, lineHeight: 1.3, fontWeight: 900, color: 'var(--hc-text)' }}>
@@ -67,7 +68,18 @@ function FaceSettingNoteField(props: {
         <Typography sx={{ mt: 0.5, fontSize: 12.5, lineHeight: 1.6, color: 'var(--hc-text-muted)' }}>
           这篇笔记自己的设置优先于全局设置；未单独设置时跟随全局。
         </Typography>
-        <Box sx={{ mt: 1, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+        <Box
+          sx={
+            compactGrid
+              ? {
+                  mt: 1,
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(148px, 1fr))',
+                  gap: 0.75,
+                }
+              : { mt: 1, display: 'flex', flexDirection: 'column', gap: 0.75 }
+          }
+        >
           {options.map(option => {
             const active = option.value === null ? !hasOverride : hasOverride && effectiveValue === option.value
             return (

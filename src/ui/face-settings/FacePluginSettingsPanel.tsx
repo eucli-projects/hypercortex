@@ -55,8 +55,19 @@ function FaceSettingGlobalField(props: {
   const { field, value, disabled, onChange } = props
 
   if (field.kind === 'enum') {
+    const compactGrid = field.options.length > 6
     return (
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+      <Box
+        sx={
+          compactGrid
+            ? {
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(148px, 1fr))',
+                gap: 0.75,
+              }
+            : { display: 'flex', flexDirection: 'column', gap: 1 }
+        }
+      >
         {field.options.map(item => (
           <FaceSettingChoiceCard
             key={item.value}
@@ -64,6 +75,7 @@ function FaceSettingGlobalField(props: {
             description={item.description}
             active={value === item.value}
             disabled={disabled}
+            dense={compactGrid}
             onSelect={() => onChange(item.value)}
           />
         ))}

@@ -173,10 +173,12 @@ export function buildMindmapNodeContent(
 ): HTMLElement | null {
   const source = String(text || '')
   if (!nodeTextHasRef(source)) return null
-  const dark = options?.theme === 'dark'
+  const basePalette = buildMindmapSurfacePalette(options?.theme || 'default', options?.colorPreset)
   const isEditMode = options?.interactiveMode === 'edit'
-  const useLightPalette = dark || isPerceivedLightColor(options?.textColor)
-  const palette = buildMindmapSurfacePalette(useLightPalette ? 'dark' : 'default', options?.colorPreset)
+  const useLightPalette = basePalette.dark || isPerceivedLightColor(options?.textColor)
+  const palette = useLightPalette && !basePalette.dark
+    ? buildMindmapSurfacePalette('dark', options?.colorPreset)
+    : basePalette
   const linkColor = useLightPalette ? palette.linkOnDarkColor : palette.linkColor
   const container = document.createElement('div')
   container.style.whiteSpace = 'pre-wrap'

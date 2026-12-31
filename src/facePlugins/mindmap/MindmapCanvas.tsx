@@ -41,7 +41,7 @@ import {
 } from './mindmapShortcuts'
 import { attachMindmapSmoothPan, type MindmapSmoothPanController } from './mindmapSmoothPan'
 import { attachMindmapSmoothZoom, type MindmapSmoothZoomController } from './mindmapSmoothZoom'
-import { buildMindmapSurfacePalette, mindmapThemeConfig } from './mindmapTheme'
+import { buildMindmapSurfacePalette, mindmapRainbowColors, mindmapThemeConfig } from './mindmapTheme'
 import {
   applyMindmapViewport,
   areMindmapViewportsEquivalent,
@@ -298,7 +298,10 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           layout: initial.layout,
           theme: 'default',
           themeConfig: mindmapThemeConfig(initial.theme, colorPresetRef.current),
-          rainbowLinesConfig: { open: initial.rainbowLines ?? true },
+          rainbowLinesConfig: (() => {
+            const colors = mindmapRainbowColors(initial.theme)
+            return colors ? { open: initial.rainbowLines ?? true, colorsList: [...colors] } : { open: initial.rainbowLines ?? true }
+          })(),
           outerFramePaddingX: 10,
           outerFramePaddingY: 10,
           mousewheelAction: 'zoom',
@@ -622,11 +625,20 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         mind.setLayout(props.layout)
       }
       if (props.theme !== prev.theme || colorPreset.id !== prev.colorPresetId) {
+        const nextColors = mindmapRainbowColors(props.theme)
+        if (mind.opt) {
+          mind.opt.rainbowLinesConfig = nextColors
+            ? { open: nextRainbow, colorsList: [...nextColors] }
+            : { open: nextRainbow }
+        }
         mind.setThemeConfig(mindmapThemeConfig(props.theme, colorPreset))
         richNodesRef.current?.refreshRichNodes()
       }
       if (nextRainbow !== prev.rainbowLines) {
-        mind.rainbowLines?.updateRainLinesConfig?.({ open: nextRainbow })
+        const nextColors = mindmapRainbowColors(props.theme)
+        mind.rainbowLines?.updateRainLinesConfig?.(
+          nextColors ? { open: nextRainbow, colorsList: [...nextColors] } : { open: nextRainbow },
+        )
       }
       if (props.scale !== prev.scale) {
         smoothPanRef.current?.cancel()
@@ -857,6 +869,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
     <div
       data-mindmap-canvas-shell="1"
       data-readonly={props.readonly ? '1' : '0'}
+      data-skin={surfacePalette.skinId}
       data-color-preset={surfacePalette.presetId}
       style={{ position: 'relative', width: '100%', height: '100%', minHeight: CANVAS_MIN_HEIGHT, backgroundColor: surfacePalette.canvasBg }}
     >
