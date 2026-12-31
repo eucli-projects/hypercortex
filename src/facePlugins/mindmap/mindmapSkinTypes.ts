@@ -75,7 +75,6 @@ export type MindmapSkinPreviewSpec = {
   nodeUseLineStyle: boolean
   rootShape: MindmapSkinNodeShape
   rootFill: string
-  rootEndFill?: string
   rootText: string
   secondFill: string
   secondBorder: string
@@ -165,9 +164,10 @@ export function makeMindmapNodeSpec(
     borderRadius: patch.borderRadius ?? defaults.borderRadius,
     fontWeight: patch.fontWeight ?? defaults.fontWeight,
     fontSize: patch.fontSize ?? defaults.fontSize,
-    gradientStyle: patch.gradientStyle ?? false,
-    startColor: patch.startColor ?? fillColor,
-    endColor: patch.endColor ?? fillColor,
+    // 全量皮肤严格保持纯色扁平质感，禁止渐变填充，同时显式写 false 确保覆盖外部遗留态。
+    gradientStyle: false,
+    startColor: fillColor,
+    endColor: fillColor,
     hoverRectColor: patch.hoverRectColor,
     hoverRectRadius: patch.hoverRectRadius ?? Math.min(12, Math.max(2, patch.borderRadius ?? defaults.borderRadius)),
     fontFamily: patch.fontFamily ?? defaults.fontFamily,
@@ -253,8 +253,7 @@ export function defineCuratedMindmapSkin(bp: CuratedSkinBlueprint): MindmapSkinD
       lineDashed: Boolean(bp.lineDasharray && bp.lineDasharray !== 'none'),
       nodeUseLineStyle: Boolean(bp.nodeUseLineStyle),
       rootShape: rootSpec.shape,
-      rootFill: rootSpec.gradientStyle ? rootSpec.startColor : rootSpec.fillColor,
-      rootEndFill: rootSpec.gradientStyle ? rootSpec.endColor : undefined,
+      rootFill: rootSpec.fillColor,
       rootText: rootSpec.color,
       secondFill: secondSpec.fillColor,
       secondBorder: secondSpec.borderColor,

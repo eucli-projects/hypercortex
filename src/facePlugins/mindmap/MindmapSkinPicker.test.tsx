@@ -75,10 +75,11 @@ describe('MindmapSkinPicker 导图外观皮肤可视化切换面板', () => {
     const cards = document.querySelectorAll<HTMLButtonElement>('[data-mindmap-skin-card]')
     expect(cards.length).toBe(MINDMAP_SKIN_CATALOG.length)
 
-    // 每张卡片都含可视化微缩导图 SVG 预览
+    // 每张卡片都含可视化微缩导图 SVG 预览，且全量皮肤画廊严禁出现任何渐变色元素
     const defaultCard = document.querySelector<HTMLButtonElement>('[data-mindmap-skin-card="default"]')
     expect(defaultCard?.getAttribute('aria-pressed')).toBe('true')
     expect(defaultCard?.querySelector('svg')).not.toBeNull()
+    expect(document.querySelectorAll('[data-mindmap-skin-picker="1"] linearGradient, [data-mindmap-skin-picker="1"] radialGradient').length).toBe(0)
 
     // 切换到“深色氛围”分类，只展示深色皮肤
     const darkTab = document.querySelector<HTMLButtonElement>('[data-mindmap-skin-filter="dark"]')

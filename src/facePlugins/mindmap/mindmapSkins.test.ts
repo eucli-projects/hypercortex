@@ -68,7 +68,6 @@ describe('mindmapSkins 多套导图皮肤单一事实源与防串扰契约', () 
     const rootShapes = new Set<string>()
     let texturedCount = 0
     let underlineCount = 0
-    let gradientCount = 0
 
     for (const skin of MINDMAP_SKIN_CATALOG) {
       const cfg = mindmapThemeConfig(skin.id, preset) as Record<string, any>
@@ -76,7 +75,10 @@ describe('mindmapSkins 多套导图皮肤单一事实源与防串扰契约', () 
       rootShapes.add(cfg.root.shape)
       if (cfg.backgroundImage && cfg.backgroundImage !== 'none') texturedCount += 1
       if (cfg.nodeUseLineStyle) underlineCount += 1
-      if (cfg.root.gradientStyle) gradientCount += 1
+      // 全量皮肤禁止使用任何渐变色填充
+      for (const section of ['root', 'second', 'node', 'generalization'] as const) {
+        expect(cfg[section].gradientStyle, `${skin.id}.${section} 严禁启用渐变色`).toBe(false)
+      }
     }
 
     expect(lineStyles.has('straight')).toBe(true)
@@ -85,7 +87,6 @@ describe('mindmapSkins 多套导图皮肤单一事实源与防串扰契约', () 
     expect(rootShapes.size).toBeGreaterThanOrEqual(4)
     expect(texturedCount).toBeGreaterThanOrEqual(3)
     expect(underlineCount).toBeGreaterThanOrEqual(2)
-    expect(gradientCount).toBeGreaterThanOrEqual(3)
   })
 
   it('每套皮肤都输出完整显式 themeConfig 键集合，确保任意皮肤互切零属性残留', () => {

@@ -291,7 +291,7 @@ export const CURATED_LIGHT_MINDMAP_SKINS: readonly MindmapSkinDefinition[] = [
   defineCuratedMindmapSkin({
     id: 'sakura-porcelain',
     label: '樱瓷清釉',
-    tagline: '樱雾瓷白 · 渐彩胶囊',
+    tagline: '樱雾瓷白 · 柔圆胶囊',
     category: 'light',
     backgroundColor: '#fbf5f6',
     paddingX: 16,
@@ -318,10 +318,7 @@ export const CURATED_LIGHT_MINDMAP_SKINS: readonly MindmapSkinDefinition[] = [
     },
     root: {
       shape: 'roundedRectangle',
-      fillColor: '#c85a74',
-      gradientStyle: true,
-      startColor: '#d96c84',
-      endColor: '#b04864',
+      fillColor: '#c2526d',
       color: '#ffffff',
       borderRadius: 18,
       hoverRectColor: '#b84d69',
@@ -447,7 +444,7 @@ export const CURATED_LIGHT_MINDMAP_SKINS: readonly MindmapSkinDefinition[] = [
   defineCuratedMindmapSkin({
     id: 'lavender-studio',
     label: '薰衣草画室',
-    tagline: '淡紫云雾 · 渐彩圆卡',
+    tagline: '淡紫云雾 · 静谧圆卡',
     category: 'light',
     backgroundColor: '#f4f1fa',
     paddingX: 16,
@@ -475,9 +472,6 @@ export const CURATED_LIGHT_MINDMAP_SKINS: readonly MindmapSkinDefinition[] = [
     root: {
       shape: 'roundedRectangle',
       fillColor: '#6e56cf',
-      gradientStyle: true,
-      startColor: '#6e56cf',
-      endColor: '#9353d3',
       color: '#ffffff',
       borderRadius: 18,
       hoverRectColor: '#6e56cf',

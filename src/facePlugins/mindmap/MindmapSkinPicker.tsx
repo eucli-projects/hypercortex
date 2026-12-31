@@ -23,8 +23,8 @@ const FILTER_TABS: readonly { key: SkinFilterKey; label: string }[] = [
   { key: 'dark', label: '深色氛围' },
 ]
 
-function renderMiniRootShape(preview: MindmapSkinPreviewSpec, gradId: string): React.ReactNode {
-  const fill = preview.rootEndFill ? `url(#${gradId})` : preview.rootFill
+function renderMiniRootShape(preview: MindmapSkinPreviewSpec): React.ReactNode {
+  const fill = preview.rootFill
   const x = 8
   const y = 24
   const w = 32
@@ -82,7 +82,6 @@ function MindmapSkinMiniDiagram(props: {
   rainbowLines: boolean
 }): React.ReactNode {
   const { skin, preview, rainbowLines } = props
-  const gradId = `hc-skin-grad-${skin.id}`
   const patId = `hc-skin-pat-${skin.id}`
   const dash = preview.lineDashed ? '3,2' : undefined
   const branchTopColor = rainbowLines && preview.rainbowPreview?.[0] ? preview.rainbowPreview[0] : preview.lineColor
@@ -97,30 +96,26 @@ function MindmapSkinMiniDiagram(props: {
       aria-hidden="true"
       style={{ display: 'block', borderRadius: 8 }}
     >
-      <defs>
-        {preview.rootEndFill ? (
-          <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor={preview.rootFill} />
-            <stop offset="100%" stopColor={preview.rootEndFill} />
-          </linearGradient>
-        ) : null}
-        {preview.pattern === 'dots' ? (
-          <pattern id={patId} width="10" height="10" patternUnits="userSpaceOnUse">
-            <circle cx="5" cy="5" r="0.85" fill={preview.patternColor} />
-          </pattern>
-        ) : null}
-        {preview.pattern === 'grid' || preview.pattern === 'notebook' ? (
-          <pattern id={patId} width="12" height="12" patternUnits="userSpaceOnUse">
-            <path
-              d="M 12 0 L 0 0 0 12"
-              fill="none"
-              stroke={preview.patternColor}
-              strokeWidth="0.8"
-              strokeDasharray={preview.pattern === 'notebook' ? '1.8,1.8' : undefined}
-            />
-          </pattern>
-        ) : null}
-      </defs>
+      {preview.pattern !== 'none' ? (
+        <defs>
+          {preview.pattern === 'dots' ? (
+            <pattern id={patId} width="10" height="10" patternUnits="userSpaceOnUse">
+              <circle cx="5" cy="5" r="0.85" fill={preview.patternColor} />
+            </pattern>
+          ) : null}
+          {preview.pattern === 'grid' || preview.pattern === 'notebook' ? (
+            <pattern id={patId} width="12" height="12" patternUnits="userSpaceOnUse">
+              <path
+                d="M 12 0 L 0 0 0 12"
+                fill="none"
+                stroke={preview.patternColor}
+                strokeWidth="0.8"
+                strokeDasharray={preview.pattern === 'notebook' ? '1.8,1.8' : undefined}
+              />
+            </pattern>
+          ) : null}
+        </defs>
+      ) : null}
 
       <rect x="0" y="0" width="132" height="68" fill={preview.bg} />
       {preview.pattern !== 'none' ? <rect x="0" y="0" width="132" height="68" fill={`url(#${patId})`} /> : null}
@@ -136,7 +131,7 @@ function MindmapSkinMiniDiagram(props: {
       <path d={buildConnectorPath(preview.lineStyle, 88, 51, 102, 51)} fill="none" stroke={branchBotColor} strokeWidth="1.2" strokeDasharray={dash} />
 
       {/* 根节点 */}
-      {renderMiniRootShape(preview, gradId)}
+      {renderMiniRootShape(preview)}
       <rect x="15" y="32.5" width="18" height="3" rx="1.5" fill={preview.rootText} opacity="0.92" />
 
       {/* 二级节点卡片 */}
