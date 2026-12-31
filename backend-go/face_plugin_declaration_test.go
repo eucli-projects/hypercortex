@@ -156,12 +156,37 @@ func assertMindmapThemeSetting(t *testing.T, field map[string]any) {
 	if field["key"] != "theme" || field["kind"] != "enum" || field["label"] != "主题" || field["default"] != "default" {
 		t.Fatalf("theme field = %#v", field)
 	}
-	options, ok := field["options"].([]any)
-	if !ok || len(options) != 2 {
-		t.Fatalf("theme options = %#v", field["options"])
+	if field["allowCustomPrefix"] != "custom:" {
+		t.Fatalf("theme allowCustomPrefix = %#v, want custom:", field["allowCustomPrefix"])
 	}
-	if options[0].(map[string]any)["value"] != "default" || options[1].(map[string]any)["value"] != "dark" {
-		t.Fatalf("theme options = %#v", field["options"])
+	options, ok := field["options"].([]any)
+	wantValues := []string{
+		"default",
+		"dark",
+		"editorial-ink",
+		"botanical-sage",
+		"swiss-grid",
+		"blueprint-draft",
+		"kyoto-matcha",
+		"sakura-porcelain",
+		"nordic-fjord",
+		"terracotta-sun",
+		"lavender-studio",
+		"sketch-notebook",
+		"obsidian-gold",
+		"midnight-blueprint",
+		"cyber-neon",
+		"forest-night",
+		"aurora-slate",
+		"espresso-noir",
+	}
+	if !ok || len(options) != len(wantValues) {
+		t.Fatalf("theme options = %#v, want %d options", field["options"], len(wantValues))
+	}
+	for index, want := range wantValues {
+		if options[index].(map[string]any)["value"] != want {
+			t.Fatalf("theme option %d = %#v, want value %s", index, options[index], want)
+		}
 	}
 }
 

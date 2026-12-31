@@ -64,11 +64,8 @@ func normalizeSettings(value map[string]any) map[string]any {
 			continue
 		}
 		text := strings.TrimSpace(asString(raw))
-		for _, option := range field.Options {
-			if option.Value == text {
-				out[field.Key] = text
-				break
-			}
+		if faceplugin.IsAllowedEnumValue(field, text) {
+			out[field.Key] = text
 		}
 	}
 	return out

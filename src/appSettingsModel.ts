@@ -1,4 +1,5 @@
 import type { HyperCortexAppSettingsV1, HyperCortexSidebarSortModeV1 } from './core'
+import { normalizeCustomMindmapSkins } from './facePlugins/mindmap/mindmapSkinImport'
 import { normalizeFacePluginSettingsContainer } from './facePlugins/settings'
 import { normalizeFacePluginShortcutsContainer } from './facePlugins/shortcuts'
 import { normalizeGraphSettings } from './graphSettings'
@@ -62,5 +63,6 @@ export function sanitizeAppSettingsForSave(settings: HyperCortexAppSettingsV1): 
   next.pageDisplayModes = normalizePageDisplayModes(next.pageDisplayModes)
   next.graphSettings = normalizeGraphSettings(next.graphSettings)
   next.repoCacheLimit = normalizeRepoCacheLimit(next.repoCacheLimit)
+  next.mindmapCustomSkins = normalizeCustomMindmapSkins(next.mindmapCustomSkins)
   return next
 }

@@ -6,6 +6,8 @@ import { sanitizeAppSettingsForSave } from '../appSettingsModel'
 import { normalizeRepoCacheLimit } from '../repoCacheLimit'
 import { colorPresetCssVars, createHyperCortexTheme, getColorPreset, normalizeColorPresetId } from './colorPresets'
 import { ColorPresetProvider } from './colorPresetContext'
+import { CustomMindmapSkinsProvider } from '../facePlugins/mindmap/customMindmapSkinsContext'
+import { normalizeCustomMindmapSkins, type CustomMindmapSkinRecordV1 } from '../facePlugins/mindmap/mindmapSkinImport'
 import { RepoCreateDialog, RepoSwitcher, pickNextRepoTitle } from './RepoSwitcher'
 import { DownloadsMenuButton } from './DownloadsMenuButton'
 import { StandaloneWindowControls, type WindowControlActions } from './StandaloneWindowControls'
@@ -281,6 +283,47 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
   // ---- 主题（全局唯一）
   const colorPresetId = normalizeColorPresetId(appSettings?.colorPresetId)
   const colorPreset = React.useMemo(() => getColorPreset(colorPresetId), [colorPresetId])
+  const mindmapCustomSkins = React.useMemo(
+    () => normalizeCustomMindmapSkins(appSettings?.mindmapCustomSkins),
+    [appSettings?.mindmapCustomSkins],
+  )
+  const upsertMindmapCustomSkin = React.useCallback(
+    (record: CustomMindmapSkinRecordV1) => {
+      const existing = normalizeCustomMindmapSkins(appSettingsRef.current?.mindmapCustomSkins)
+      const idx = existing.findIndex(item => item.id === record.id)
+      const next = idx >= 0
+        ? existing.map((item, i) => (i === idx ? record : item))
+        : [...existing, record]
+      patchAppSettings({ mindmapCustomSkins: next })
+    },
+    [patchAppSettings],
+  )
+  const deleteMindmapCustomSkin = React.useCallback(
+    (skinId: string) => {
+      const current = appSettingsRef.current || { version: 1 }
+      const existing = normalizeCustomMindmapSkins(current.mindmapCustomSkins)
+      const nextSkins = existing.filter(item => item.id !== skinId)
+      const currentMindmapSettings = current.facePluginSettings?.mindmap
+      const resetGlobalTheme = currentMindmapSettings?.theme === skinId
+      const patch: Partial<HyperCortexAppSettingsV1> = { mindmapCustomSkins: nextSkins }
+      if (resetGlobalTheme && current.facePluginSettings) {
+        patch.facePluginSettings = {
+          ...current.facePluginSettings,
+          mindmap: { ...currentMindmapSettings, theme: 'default' },
+        }
+      }
+      patchAppSettings(patch)
+    },
+    [patchAppSettings],
+  )
+  const customMindmapSkinsValue = React.useMemo(
+    () => ({
+      records: mindmapCustomSkins,
+      upsertSkin: upsertMindmapCustomSkin,
+      deleteSkin: deleteMindmapCustomSkin,
+    }),
+    [deleteMindmapCustomSkin, mindmapCustomSkins, upsertMindmapCustomSkin],
+  )
   const theme = React.useMemo(() => createHyperCortexTheme(colorPreset), [colorPreset])
   const colorPresetVars = React.useMemo(() => colorPresetCssVars(colorPreset), [colorPreset])
 
@@ -353,6 +396,7 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
 
   return (
     <ColorPresetProvider value={colorPreset}>
+    <CustomMindmapSkinsProvider value={customMindmapSkinsValue}>
     <ThemeProvider theme={theme}>
       <CssBaseline />
       <GlobalStyles
@@ -497,6 +541,7 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
         </DialogActions>
       </Dialog>
     </ThemeProvider>
+    </CustomMindmapSkinsProvider>
     </ColorPresetProvider>
   )
 }

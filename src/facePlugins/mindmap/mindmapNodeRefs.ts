@@ -2,6 +2,7 @@ import { ASSET_MARKER_PATTERN, parseAssetMarkerBody, type ParsedAssetMarker } fr
 import { parseNotePlaceholderBody } from '../../notePlaceholder'
 import type { HyperCortexColorPreset } from '../../ui/colorPresetTypes'
 import { computeMindmapImageSize, inferMindmapAssetKind, type MindmapAssetEntry } from './mindmapNodeAssets'
+import type { MindmapSkinDefinition } from './mindmapSkins'
 import { buildMindmapSurfacePalette, isPerceivedLightColor, type MindmapSurfacePalette } from './mindmapTheme'
 
 const TOKEN_PATTERN = /(\[\[[^\]\n]+?\]\]|\{\{asset:[^}\n]+?\}\})/g
@@ -10,6 +11,7 @@ const HAS_TOKEN_PATTERN = /\[\[[^\]\n]+?\]\]|\{\{asset:[^}\n]+?\}\}/
 export type MindmapNodeContentOptions = {
   theme?: string
   colorPreset?: HyperCortexColorPreset
+  customSkins?: readonly MindmapSkinDefinition[]
   interactiveMode?: 'read' | 'edit'
   textColor?: string
   resolveAsset?: (ref: string, parsed: ParsedAssetMarker) => MindmapAssetEntry
@@ -173,10 +175,12 @@ export function buildMindmapNodeContent(
 ): HTMLElement | null {
   const source = String(text || '')
   if (!nodeTextHasRef(source)) return null
-  const dark = options?.theme === 'dark'
+  const basePalette = buildMindmapSurfacePalette(options?.theme || 'default', options?.colorPreset, options?.customSkins)
   const isEditMode = options?.interactiveMode === 'edit'
-  const useLightPalette = dark || isPerceivedLightColor(options?.textColor)
-  const palette = buildMindmapSurfacePalette(useLightPalette ? 'dark' : 'default', options?.colorPreset)
+  const useLightPalette = basePalette.dark || isPerceivedLightColor(options?.textColor)
+  const palette = useLightPalette && !basePalette.dark
+    ? buildMindmapSurfacePalette('dark', options?.colorPreset)
+    : basePalette
   const linkColor = useLightPalette ? palette.linkOnDarkColor : palette.linkColor
   const container = document.createElement('div')
   container.style.whiteSpace = 'pre-wrap'

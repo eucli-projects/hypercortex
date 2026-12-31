@@ -17,11 +17,19 @@ export function normalizeFacePluginSettingsContainer(raw: unknown): Record<strin
   return out
 }
 
+const CUSTOM_ENUM_SUFFIX_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/
+
 /** 校验并收敛单个设置值；非法值返回 undefined（视为未设置）。 */
 export function normalizeFaceSettingValue(field: FaceSettingField, value: unknown): unknown | undefined {
   if (value == null) return undefined
   if (field.kind === 'enum') {
-    return field.options.some(option => option.value === value) ? value : undefined
+    if (typeof value !== 'string') return undefined
+    if (field.options.some(option => option.value === value)) return value
+    if (field.allowCustomPrefix && value.startsWith(field.allowCustomPrefix)) {
+      const suffix = value.slice(field.allowCustomPrefix.length)
+      if (CUSTOM_ENUM_SUFFIX_PATTERN.test(suffix)) return value
+    }
+    return undefined
   }
   const n = typeof value === 'number' ? value : Number(value)
   if (!Number.isFinite(n)) return undefined

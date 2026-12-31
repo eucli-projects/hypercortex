@@ -5,6 +5,7 @@ import AddRoundedIcon from '@mui/icons-material/AddRounded'
 import { useColorPreset } from '../../ui/colorPresetContext'
 import { NotePrimaryActions, NoteUtilityActions } from '../chrome/NoteActionButtons'
 import type { FaceNoteChrome } from '../protocol'
+import { useCustomMindmapSkins } from './customMindmapSkinsContext'
 import { buildMindmapSurfacePalette } from './mindmapTheme'
 
 /**
@@ -21,12 +22,13 @@ export function MindmapFaceShell(props: {
 }): React.ReactNode {
   const { note, theme, children } = props
   const colorPreset = useColorPreset()
+  const { customSkins } = useCustomMindmapSkins()
 
   if (!note) {
     return <>{children}</>
   }
 
-  const palette = buildMindmapSurfacePalette(theme || 'default', colorPreset)
+  const palette = buildMindmapSurfacePalette(theme || 'default', colorPreset, customSkins)
   const dark = palette.dark
   const showHeaderTagsRow = note.editing
   const showFloatingTags = !note.editing && note.tags.length > 0
@@ -47,6 +49,7 @@ export function MindmapFaceShell(props: {
       <Box
         data-mindmap-note-header="1"
         data-theme={dark ? 'dark' : 'default'}
+        data-skin={palette.skinId}
         data-color-preset={palette.presetId}
         sx={{
           flex: '0 0 auto',

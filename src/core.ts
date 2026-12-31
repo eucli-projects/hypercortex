@@ -1,3 +1,4 @@
+import type { CustomMindmapSkinRecordV1 } from './facePlugins/mindmap/mindmapSkinImport'
 import type { HyperCortexShortcutBindingsV1 } from './shortcuts'
 import type { HyperCortexColorPresetIdV1 } from './colorPresetIds'
 import type { PageDisplayModesV1 } from './pageDisplay'
@@ -125,6 +126,8 @@ export type HyperCortexAppSettingsV1 = {
   activeRepoId?: string
   // 仓库现场常驻上限：打开过的仓库各保留一份常驻现场，超过上限回收最久未使用的。
   repoCacheLimit?: number
+  // 用户通过外部 JSON 导入的全局自定义思维导图外观皮肤（跨仓库通用，纯色无渐变）。
+  mindmapCustomSkins?: CustomMindmapSkinRecordV1[]
 }
 
 // 笔记仓库数据身份：指向具体笔记/附件内容的工作状态，随仓库走。

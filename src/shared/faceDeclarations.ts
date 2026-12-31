@@ -30,6 +30,8 @@ export type FaceSettingEnumField = FaceSettingFieldBase & {
   kind: 'enum'
   default: string
   options: FaceSettingOption[]
+  /** 可选扩展前缀（如 'custom:'）：放行符合安全标识符规则的自定义枚举值。 */
+  allowCustomPrefix?: string
 }
 
 export type FaceSettingNumberField = FaceSettingFieldBase & {

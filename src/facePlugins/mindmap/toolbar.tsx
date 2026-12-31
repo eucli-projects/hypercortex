@@ -15,7 +15,10 @@ import { Divider, IconButton, Menu, MenuItem, Tooltip } from '@mui/material'
 
 import { useColorPreset } from '../../ui/colorPresetContext'
 import type { HyperCortexColorPreset } from '../../ui/colorPresetTypes'
-import { buildMindmapSurfacePalette } from './mindmapTheme'
+import { useCustomMindmapSkins } from './customMindmapSkinsContext'
+import { MindmapSkinPicker } from './MindmapSkinPicker'
+import type { MindmapSkinDefinition } from './mindmapSkins'
+import { buildMindmapSurfacePalette, resolveMindmapSkin } from './mindmapTheme'
 
 export type MindmapExportFormat = 'png' | 'svg' | 'xmind'
 
@@ -27,19 +30,18 @@ const LAYOUT_OPTIONS = [
   { value: 'fishbone', label: '鱼骨图' },
 ]
 
-const THEME_OPTIONS = [
-  { value: 'default', label: '默认' },
-  { value: 'dark', label: '暗色' },
-]
-
 const EXPORT_OPTIONS: { format: MindmapExportFormat; label: string }[] = [
   { format: 'png', label: '导出 PNG 图片' },
   { format: 'svg', label: '导出 SVG 矢量图' },
   { format: 'xmind', label: '导出 XMind' },
 ]
 
-function buildToolbarVisualTokens(theme: string, preset: HyperCortexColorPreset) {
-  const palette = buildMindmapSurfacePalette(theme, preset)
+function buildToolbarVisualTokens(
+  theme: string,
+  preset: HyperCortexColorPreset,
+  customSkins?: readonly MindmapSkinDefinition[],
+) {
+  const palette = buildMindmapSurfacePalette(theme, preset, customSkins)
   return {
     dark: palette.dark,
     presetId: palette.presetId,
@@ -115,13 +117,16 @@ export function MindmapFloatingToolbar(props: MindmapFloatingToolbarProps): Reac
   const [themeAnchor, setThemeAnchor] = React.useState<HTMLElement | null>(null)
   const [exportAnchor, setExportAnchor] = React.useState<HTMLElement | null>(null)
   const colorPreset = useColorPreset()
-  const tokens = buildToolbarVisualTokens(theme || 'default', colorPreset)
+  const { customSkins } = useCustomMindmapSkins()
+  const activeSkin = resolveMindmapSkin(theme, customSkins)
+  const tokens = buildToolbarVisualTokens(activeSkin.id, colorPreset, customSkins)
   const dark = tokens.dark
 
   return (
     <div
       data-mindmap-toolbar="1"
       data-theme={dark ? 'dark' : 'default'}
+      data-skin={activeSkin.id}
       data-color-preset={tokens.presetId}
       style={{
         display: 'flex',
@@ -228,26 +233,25 @@ export function MindmapFloatingToolbar(props: MindmapFloatingToolbarProps): Reac
 
       {onSelectTheme ? (
         <>
-          <Tooltip title="主题">
-            <IconButton size="small" aria-label="主题" onClick={event => setThemeAnchor(event.currentTarget)} sx={tokens.iconSx}>
+          <Tooltip title={`主题皮肤（${activeSkin.label}）`}>
+            <IconButton
+              size="small"
+              aria-label="主题皮肤"
+              aria-expanded={Boolean(themeAnchor)}
+              onClick={event => setThemeAnchor(event.currentTarget)}
+              sx={themeAnchor ? tokens.activeIconSx : tokens.iconSx}
+            >
               <PaletteRoundedIcon fontSize="small" />
             </IconButton>
           </Tooltip>
-          <Menu anchorEl={themeAnchor} open={Boolean(themeAnchor)} onClose={() => setThemeAnchor(null)}>
-            {THEME_OPTIONS.map(option => (
-              <MenuItem
-                key={option.value}
-                selected={option.value === theme}
-                onClick={() => {
-                  onSelectTheme(option.value)
-                  setThemeAnchor(null)
-                }}
-                sx={{ fontSize: 13 }}
-              >
-                {option.label}
-              </MenuItem>
-            ))}
-          </Menu>
+          <MindmapSkinPicker
+            anchorEl={themeAnchor}
+            activeTheme={activeSkin.id}
+            rainbowLines={Boolean(rainbowLines)}
+            colorPreset={colorPreset}
+            onSelectTheme={onSelectTheme}
+            onClose={() => setThemeAnchor(null)}
+          />
         </>
       ) : null}
 

@@ -52,7 +52,7 @@
 
 - **可用设置项（`settings`）**：
   - `layout`（枚举，默认 `"logicalStructure"`）：`"logicalStructure"`（逻辑结构图，从左向右发散）、`"mindMap"`（思维导图）、`"organizationStructure"`（组织结构图）、`"timeline"`（时间轴）、`"fishbone"`（鱼骨图）。
-  - `theme`（枚举，默认 `"default"`）：`"default"`（默认）、`"dark"`（暗色）。
+  - `theme`（枚举，默认 `"default"`）：支持 18 套外观皮肤，含随应用配色（`"default"` 默认、`"dark"` 暗色）、10 套浅色质感皮肤（`"editorial-ink"` 刊物墨韵、`"botanical-sage"` 苔原松风、`"swiss-grid"` 瑞士网格、`"blueprint-draft"` 工程蓝图、`"kyoto-matcha"` 京都茶寮、`"sakura-porcelain"` 樱瓷清釉、`"nordic-fjord"` 北欧峡湾、`"terracotta-sun"` 陶土暖阳、`"lavender-studio"` 薰衣草画室、`"sketch-notebook"` 手账虚线）与 6 套深色氛围皮肤（`"obsidian-gold"` 黑曜鎏金、`"midnight-blueprint"` 午夜蓝图、`"cyber-neon"` 霓虹赛博、`"forest-night"` 幽林萤火、`"aurora-slate"` 极光暮色、`"espresso-noir"` 炭焙咖啡）。
   - `rainbowLines`（枚举，默认 `"on"`）：`"on"`（开启，按一级分支自动彩色区分连线）、`"off"`（关闭）。
   - `scale`（数值，`0.2..4`，步进 `0.1`，默认 `1.0`）：打开该面时的默认缩放。
 

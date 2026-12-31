@@ -411,3 +411,40 @@ func TestSaveHtmlFaceKeepsDisplayModeSettings(t *testing.T) {
 		t.Fatalf("html content = %q", faceDoc.Content)
 	}
 }
+
+// 思维导图自定义皮肤前缀协议：放行合法 custom:<slug> 标识，拒绝空后缀与含非法字符的畸形标识。
+func TestSaveMindmapFaceCustomThemePrefixValidation(t *testing.T) {
+	svc := newTestService(t)
+	if err := svc.ensureRoots(); err != nil {
+		t.Fatal(err)
+	}
+	created, err := svc.saveNoteFaces(testRepoID(t, svc), mustJSONRaw(t, map[string]any{
+		"id":    "mindmap-custom-skin-1",
+		"title": "自定义导图皮肤",
+		"faces": []map[string]any{
+			{"faceId": "mindmap", "kind": "mindmap", "content": `{"data":{"text":"根"},"children":[]}`},
+		},
+	}), nil)
+	if err != nil {
+		t.Fatalf("save mindmap face failed: %v", err)
+	}
+	packageDir := created.(map[string]any)["meta"].(noteMeta).Dir
+
+	// 1. 合法自定义皮肤标识应正常落盘并读回
+	if _, err := svc.saveNoteFaceSettings(testRepoID(t, svc), packageDir, "mindmap", mustJSONRaw(t, map[string]any{"theme": "custom:celadon_01"}), nil); err != nil {
+		t.Fatalf("save valid custom mindmap theme failed: %v", err)
+	}
+	manifest, err := svc.loadNoteManifest(testRepoID(t, svc), packageDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := asString(manifest.Faces["mindmap"].Settings["theme"]); got != "custom:celadon_01" {
+		t.Fatalf("saved custom theme = %q, want custom:celadon_01", got)
+	}
+
+	// 2. 空后缀、空格、路径穿越与未知前缀一律拦截
+	for _, bad := range []string{"custom:", "custom:bad space", "custom:../evil", "unknown:skin"} {
+		assertFaceSettingsRejected(t, svc, packageDir, "mindmap",
+			map[string]any{"theme": bad}, codeInvalidFaceSetting, "theme", "不合法")
+	}
+}

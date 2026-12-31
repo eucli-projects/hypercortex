@@ -88,6 +88,7 @@ declare module 'simple-mind-map' {
       readonly?: boolean
       resetScaleOnMoveNodeToCenter?: boolean
       useLeftKeySelectionRightKeyDrag?: boolean
+      rainbowLinesConfig?: { open: boolean; colorsList?: string[] }
     }
     toPos?: (x: number, y: number) => { x: number; y: number }
     draw?: {

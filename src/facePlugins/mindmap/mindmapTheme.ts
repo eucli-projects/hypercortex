@@ -1,5 +1,15 @@
 import { DEFAULT_COLOR_PRESET_ID, getColorPreset } from '../../ui/colorPresets'
 import type { HyperCortexColorPreset } from '../../ui/colorPresetTypes'
+import {
+  buildAdaptiveMindmapThemeConfig,
+  isMindmapDarkSkin,
+  mindmapSkinRainbowColors,
+  resolveMindmapSkin,
+  type MindmapSkinDefinition,
+  type MindmapSkinSurfaceSpec,
+} from './mindmapSkins'
+
+export { isMindmapDarkSkin as isMindmapDarkTheme, mindmapSkinRainbowColors as mindmapRainbowColors, resolveMindmapSkin }
 
 type Rgb = readonly [number, number, number]
 
@@ -65,6 +75,7 @@ export function isPerceivedLightColor(color: string | undefined): boolean {
 
 export type MindmapSurfacePalette = {
   dark: boolean
+  skinId: string
   presetId: string
   canvasBg: string
   headerBg: string
@@ -99,16 +110,107 @@ export type MindmapSurfacePalette = {
   nodeMutedColor: string
 }
 
+function buildSurfacePaletteFromSpec(
+  skinId: string,
+  presetId: string,
+  spec: MindmapSkinSurfaceSpec,
+): MindmapSurfacePalette {
+  if (spec.dark) {
+    const hoverAccent = hexToRgba(spec.accent, 0.32)
+    return {
+      dark: true,
+      skinId,
+      presetId,
+      canvasBg: spec.canvasBg,
+      headerBg: hexToRgba(spec.surfaceBg, 0.94),
+      headerShadow: `0 8px 22px ${spec.shadow}`,
+      titleColor: spec.text,
+      titleBg: spec.surfaceSoft,
+      titleHoverBg: spec.surfaceMuted,
+      chipBg: spec.surfaceSoft,
+      chipColor: spec.text,
+      chipRemoveColor: spec.textMuted,
+      chipRemoveHover: spec.text,
+      inputBg: spec.surfaceSoft,
+      toolbarBg: hexToRgba(spec.surfaceBg, 0.93),
+      toolbarShadow: `0 8px 24px ${spec.shadow}`,
+      toolbarTextColor: spec.textMuted,
+      toolbarDividerColor: hexToRgba(spec.text, 0.14),
+      iconColor: spec.textMuted,
+      iconHoverBg: spec.surfaceSoft,
+      iconHoverColor: spec.text,
+      iconDisabledColor: hexToRgba(spec.textSubtle, 0.45),
+      activeColor: spec.accent,
+      activeBg: spec.accentSoft,
+      activeHoverBg: hoverAccent,
+      activeHoverColor: spec.text,
+      linkColor: spec.accent,
+      linkOnDarkColor: spec.accent,
+      chipAccentBg: spec.accentSoft,
+      chipAccentColor: spec.text,
+      chipAccentStrongBg: hoverAccent,
+      chipAccentStrongColor: spec.text,
+      nodeTextColor: spec.text,
+      nodeMutedColor: spec.textMuted,
+    }
+  }
+
+  const linkOnDark = mixHexColor(spec.surfaceBg, spec.accent, 0.72)
+  const accentHover = mixHexColor(spec.accentSoft, spec.accent, 0.78)
+  return {
+    dark: false,
+    skinId,
+    presetId,
+    canvasBg: spec.canvasBg,
+    headerBg: hexToRgba(spec.surfaceBg, 0.94),
+    headerShadow: `0 6px 18px ${spec.shadow}`,
+    titleColor: spec.text,
+    titleBg: spec.surfaceSoft,
+    titleHoverBg: spec.surfaceMuted,
+    chipBg: spec.surfaceSoft,
+    chipColor: spec.textMuted,
+    chipRemoveColor: spec.textSubtle,
+    chipRemoveHover: spec.text,
+    inputBg: spec.surfaceSoft,
+    toolbarBg: hexToRgba(spec.surfaceBg, 0.94),
+    toolbarShadow: `0 8px 24px ${spec.shadow}`,
+    toolbarTextColor: spec.textMuted,
+    toolbarDividerColor: spec.surfaceMuted,
+    iconColor: spec.textMuted,
+    iconHoverBg: spec.surfaceSoft,
+    iconHoverColor: spec.text,
+    iconDisabledColor: hexToRgba(spec.textSubtle, 0.45),
+    activeColor: spec.accent,
+    activeBg: spec.accentSoft,
+    activeHoverBg: accentHover,
+    activeHoverColor: spec.accent,
+    linkColor: spec.accent,
+    linkOnDarkColor: linkOnDark,
+    chipAccentBg: spec.accentSoft,
+    chipAccentColor: spec.accent,
+    chipAccentStrongBg: accentHover,
+    chipAccentStrongColor: spec.text,
+    nodeTextColor: spec.text,
+    nodeMutedColor: spec.textMuted,
+  }
+}
+
 /**
  * 思维导图全界面统一色板（单一事实源）：
- * - 默认浅色态直接取自应用当前颜色预设（画布=appBg、顶栏/工具条=surface、强调=primary）；
- * - 暗色态从当前颜色预设自带的深色代码区色阶（codeBg / codeText / primary）衍生，与整套预设保持同一气质。
+ * - default / dark 实时取自应用当前颜色预设（浅色取 appBg/surface/primary，暗色由 codeBg/codeText 衍生）；
+ * - 其余精调皮肤各自携带成套画布、顶栏、工具条与强调色板，切皮时整幅界面无缝协同换装。
  */
 export function buildMindmapSurfacePalette(
   theme: string,
   preset: HyperCortexColorPreset = DEFAULT_PRESET,
+  customSkins?: readonly MindmapSkinDefinition[],
 ): MindmapSurfacePalette {
-  const dark = theme === 'dark'
+  const skin = resolveMindmapSkin(theme, customSkins)
+  if (skin.surface) {
+    return buildSurfacePaletteFromSpec(skin.id, preset.id, skin.surface)
+  }
+
+  const dark = skin.id === 'dark'
   const c = preset.colors
 
   if (dark) {
@@ -117,6 +219,7 @@ export function buildMindmapSurfacePalette(
     const darkPrimary = mixHexColor(c.primary, c.codeText, 0.72)
     return {
       dark: true,
+      skinId: skin.id,
       presetId: preset.id,
       canvasBg: c.codeBg,
       headerBg: hexToRgba(darkSurface, 0.95),
@@ -155,6 +258,7 @@ export function buildMindmapSurfacePalette(
   const linkOnDark = mixHexColor(c.surface, c.primarySoft, 0.65)
   return {
     dark: false,
+    skinId: skin.id,
     presetId: preset.id,
     canvasBg: c.appBg,
     headerBg: hexToRgba(c.surface, 0.94),
@@ -191,80 +295,17 @@ export function buildMindmapSurfacePalette(
 }
 
 /**
- * 按导图主题（default / dark）与应用当前颜色预设生成 simple-mind-map 深度覆盖配置：
- * 全量使用解析后的真实十六进制色值，保证画布渲染与 PNG/SVG 导出均严格还原当前预设配色。
+ * 按导图皮肤标识与应用当前颜色预设生成 simple-mind-map 完整显式主题覆盖配置：
+ * 每套皮肤均显式声明全部结构与外观字段，保证任意皮肤互切零属性残留，且画布渲染与 PNG/SVG 导出严格一致。
  */
 export function mindmapThemeConfig(
   theme: string,
   preset: HyperCortexColorPreset = DEFAULT_PRESET,
+  customSkins?: readonly MindmapSkinDefinition[],
 ): Record<string, unknown> {
-  const c = preset.colors
-
-  if (theme === 'dark') {
-    const darkCard = mixHexColor(c.codeBg, c.codeText, 0.9)
-    const darkBorder = mixHexColor(c.codeBg, c.codeText, 0.72)
-    const darkLine = mixHexColor(c.codeBg, c.codeText, 0.58)
-    const darkPrimary = mixHexColor(c.primary, c.codeText, 0.78)
-    return {
-      backgroundColor: c.codeBg,
-      lineColor: darkLine,
-      generalizationLineColor: darkLine,
-      associativeLineColor: darkLine,
-      associativeLineActiveColor: darkPrimary,
-      associativeLineTextColor: c.codeText,
-      root: {
-        fillColor: c.primary,
-        color: c.codeText,
-        borderColor: 'transparent',
-        hoverRectColor: darkPrimary,
-      },
-      second: {
-        fillColor: darkCard,
-        color: c.codeText,
-        borderColor: darkBorder,
-        hoverRectColor: darkPrimary,
-      },
-      node: {
-        color: c.codeText,
-        hoverRectColor: darkPrimary,
-      },
-      generalization: {
-        fillColor: darkCard,
-        color: c.codeText,
-        borderColor: darkBorder,
-        hoverRectColor: darkPrimary,
-      },
-    }
+  const skin = resolveMindmapSkin(theme, customSkins)
+  if (skin.buildThemeConfig) {
+    return skin.buildThemeConfig()
   }
-
-  return {
-    backgroundColor: c.appBg,
-    lineColor: c.primary,
-    generalizationLineColor: c.textSubtle,
-    associativeLineColor: c.textMuted,
-    associativeLineActiveColor: c.primary,
-    associativeLineTextColor: c.text,
-    root: {
-      fillColor: c.primary,
-      color: c.surface,
-      borderColor: 'transparent',
-      hoverRectColor: c.primary,
-    },
-    second: {
-      fillColor: c.surface,
-      color: c.text,
-      borderColor: c.surfaceMuted,
-      hoverRectColor: c.primary,
-    },
-    node: {
-      color: c.text,
-      hoverRectColor: c.primary,
-    },
-    generalization: {
-      fillColor: c.surfaceSoft,
-      color: c.text,
-      borderColor: c.surfaceMuted,
-      hoverRectColor: c.primary,
-    },
-  }
+  return buildAdaptiveMindmapThemeConfig(skin.id === 'dark' ? 'dark' : 'default', preset, { mixHexColor })
 }
