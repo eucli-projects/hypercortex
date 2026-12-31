@@ -2,6 +2,7 @@ import * as React from 'react'
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import { Box, Dialog, IconButton, Typography } from '@mui/material'
 
+import type { DownloadsService } from '../../downloads'
 import { VideoAssetReader } from '../../ui/assetPreview/VideoAssetReader'
 import { ImageDialog } from '../../ui/preview/ImageDialog'
 import type { ImageViewController, ImageViewerState } from '../../ui/preview/useImageViewerController'
@@ -19,11 +20,12 @@ export type MindmapMediaDialogsProps = {
   video: MindmapVideoPreview | null
   onCloseVideo: () => void
   onPlayingChange?: (playing: boolean) => void
+  downloads?: DownloadsService
 }
 
 /** 思维导图面媒体预览弹窗集合：复用宿主共享图片查看器与统一 Material 3 视频播放器。 */
 export function MindmapMediaDialogs(props: MindmapMediaDialogsProps): React.ReactNode {
-  const { imageOpen, imageController, imageViewer, video, onCloseVideo, onPlayingChange } = props
+  const { imageOpen, imageController, imageViewer, video, onCloseVideo, onPlayingChange, downloads } = props
   const workspaceVisible = useWorkspaceVisible()
 
   const handleCloseVideo = () => {
@@ -63,6 +65,7 @@ export function MindmapMediaDialogs(props: MindmapMediaDialogsProps): React.Reac
               blobUrl={video.src}
               title={video.title || '视频预览'}
               onPlayingChange={onPlayingChange}
+              downloads={downloads}
               autoPlay
               maxHeight="72vh"
             />

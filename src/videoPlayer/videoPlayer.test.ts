@@ -285,6 +285,54 @@ describe('Material 3 Expressive 悬浮岛播放器 DOM 交互与契约', () => {
     expect(root.getAttribute('data-rotation')).toBe('90')
   })
 
+  it('截帧走异步 Blob 与应用统一 download 通道并写入下载记录', () => {
+    const recordBrowserDownload = vi.fn()
+    const origCreateObjectURL = URL.createObjectURL
+    const origRevokeObjectURL = URL.revokeObjectURL
+    URL.createObjectURL = vi.fn(() => 'blob:mock-frame-png')
+    URL.revokeObjectURL = vi.fn()
+
+    const fakeBlob = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' })
+    const origCreateElement = document.createElement.bind(document)
+    const clicked: { href: string; download: string }[] = []
+    vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
+      const el = origCreateElement(tag)
+      if (tag === 'canvas') {
+        ;(el as HTMLCanvasElement).getContext = vi.fn(() => ({ drawImage: vi.fn() })) as unknown as HTMLCanvasElement['getContext']
+        ;(el as HTMLCanvasElement).toBlob = (cb: BlobCallback) => cb(fakeBlob)
+      }
+      if (tag === 'a') {
+        ;(el as HTMLAnchorElement).click = function clickMock(this: HTMLAnchorElement) {
+          clicked.push({ href: this.href, download: this.download })
+        }
+      }
+      return el
+    }) as typeof document.createElement)
+
+    try {
+      const wrap = buildVideoPlayer('blob:frame-test', '世界模型演示', 640, {
+        desktopSupported: false,
+        recordBrowserDownload,
+      })
+      document.body.appendChild(wrap)
+      const video = wrap.querySelector('video')!
+      mockVideoMedia(video, { duration: 100, currentTime: 12, paused: true })
+      Object.defineProperty(video, 'videoWidth', { configurable: true, get: () => 1280 })
+      Object.defineProperty(video, 'videoHeight', { configurable: true, get: () => 720 })
+
+      wrap.querySelector<HTMLButtonElement>('[data-vp-act="screenshot"]')!.click()
+      expect(clicked).toEqual([{ href: 'blob:mock-frame-png', download: '世界模型演示-00-12.png' }])
+      expect(recordBrowserDownload).toHaveBeenCalledWith({
+        fileName: '世界模型演示-00-12.png',
+        bytesSize: 4,
+        url: 'blob:mock-frame-png',
+      })
+    } finally {
+      URL.createObjectURL = origCreateObjectURL
+      URL.revokeObjectURL = origRevokeObjectURL
+    }
+  })
+
   it('播放器样式零渐变、采用应用主题变量与容器查询自适应，且与编辑器排版及命中层级隔离', () => {
     expect(MATERIAL_VIDEO_PLAYER_CSS).not.toMatch(/linear-gradient|radial-gradient|conic-gradient/i)
     expect(MATERIAL_VIDEO_PLAYER_CSS).toContain('var(--hc-primary)')

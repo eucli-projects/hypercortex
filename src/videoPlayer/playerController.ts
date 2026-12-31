@@ -1,3 +1,4 @@
+import { triggerBlobDownload, triggerUrlDownload, type DownloadsService } from '../downloads'
 import { VP_ICONS } from './playerIcons'
 import {
   DEFAULT_SKIP_SEC,
@@ -22,8 +23,11 @@ import {
 } from './playerModel'
 import { ensureMaterialVideoPlayerStyles } from './playerStyles'
 
+export type VideoPlayerDownloads = Pick<DownloadsService, 'desktopSupported' | 'recordBrowserDownload'>
+
 export type EnhanceVideoOptions = {
   title?: string
+  downloads?: VideoPlayerDownloads
 }
 
 export type VideoPlayerCleanup = () => void
@@ -404,6 +408,7 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
       showHud('视频尚未加载首帧')
       return
     }
+    const fileName = `${(title || 'video-frame').replace(/[\\/:*?"<>|]/g, '_')}-${formatMediaTime(video.currentTime).replace(/:/g, '-')}.png`
     try {
       const canvas = document.createElement('canvas')
       canvas.width = width
@@ -411,12 +416,20 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
       const ctx = canvas.getContext('2d')
       if (!ctx) return
       ctx.drawImage(video, 0, 0, width, height)
+      if (typeof canvas.toBlob === 'function') {
+        canvas.toBlob(blob => {
+          if (!blob) {
+            showHud('截取当前帧失败')
+            return
+          }
+          triggerBlobDownload({ blob, fileName, downloads: opts?.downloads })
+          showHud('已保存当前帧')
+        }, 'image/png')
+        return
+      }
       const dataUrl = canvas.toDataURL('image/png')
-      const link = document.createElement('a')
-      link.href = dataUrl
-      link.download = `${(title || 'video-frame').replace(/[\\/:*?"<>|]/g, '_')}-${formatMediaTime(video.currentTime).replace(/:/g, '-')}.png`
-      link.click()
-      showHud('已截取当前帧')
+      triggerUrlDownload({ url: dataUrl, fileName, downloads: opts?.downloads })
+      showHud('已保存当前帧')
     } catch {
       showHud('当前视频不支持直接截帧')
     }

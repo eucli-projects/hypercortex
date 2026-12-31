@@ -1,6 +1,11 @@
-import { mountMaterialVideoPlayer, type EnhanceVideoOptions, type VideoPlayerCleanup } from './playerController'
+import {
+  mountMaterialVideoPlayer,
+  type EnhanceVideoOptions,
+  type VideoPlayerCleanup,
+  type VideoPlayerDownloads,
+} from './playerController'
 
-export type { EnhanceVideoOptions, VideoPlayerCleanup } from './playerController'
+export type { EnhanceVideoOptions, VideoPlayerCleanup, VideoPlayerDownloads } from './playerController'
 
 export function createVideoElement(src: string, title?: string): HTMLVideoElement {
   const video = document.createElement('video')
@@ -18,13 +23,13 @@ export function enhanceVideoElement(video: HTMLVideoElement, opts?: EnhanceVideo
   return mountMaterialVideoPlayer(video, opts)
 }
 
-export function buildVideoPlayer(src: string, title: string, width?: number): HTMLDivElement {
+export function buildVideoPlayer(src: string, title: string, width?: number, downloads?: VideoPlayerDownloads): HTMLDivElement {
   const wrap = document.createElement('div')
   wrap.className = 'hc-video-player'
   if (width && width > 0) wrap.style.width = `${width}px`
 
   const video = createVideoElement(src, title)
   wrap.appendChild(video)
-  enhanceVideoElement(video, { title })
+  enhanceVideoElement(video, { title, downloads })
   return wrap
 }

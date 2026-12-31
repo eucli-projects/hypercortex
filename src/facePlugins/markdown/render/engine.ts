@@ -13,6 +13,7 @@ import { type VaultScope } from '../../../core'
 import { bindMediaPlaybackReporterInElement, type MediaPlaybackCleanup } from '../../../mediaPlayback'
 import { resolveAssetsInElement } from './attachments'
 import type { AssetsService, ClipboardGateway, HostGateway } from '../../../gateway/types'
+import type { DownloadsService } from '../../../downloads'
 import { ensureEngineCss } from './styles'
 import { sanitizeHtml, sanitizeSvg } from './sanitize'
 import { preprocessHtmlIndentation, preprocessContent } from './preprocess'
@@ -84,7 +85,13 @@ function renderNoteRefAnchor(
 /*  工厂函数                                                           */
 /* ------------------------------------------------------------------ */
 
-export function createMarkdownRenderEngine(init?: { clipboard?: ClipboardGateway; host?: Pick<HostGateway, 'toast'>; assets?: AssetsService; scope?: VaultScope }): MarkdownRenderEngine {
+export function createMarkdownRenderEngine(init?: {
+  clipboard?: ClipboardGateway
+  host?: Pick<HostGateway, 'toast'>
+  assets?: AssetsService
+  downloads?: DownloadsService
+  scope?: VaultScope
+}): MarkdownRenderEngine {
   let rendererPromise: Promise<void> | null = null
   let mermaidInited = false
   let markedConfigured = false
@@ -92,6 +99,7 @@ export function createMarkdownRenderEngine(init?: { clipboard?: ClipboardGateway
   // 引用锚点缓存（按渲染容器隔离）：索引更新时按缓存输入重放刷新。
   const noteRefAnchorsByContainer = new WeakMap<HTMLElement, NoteRefAnchorEntry[]>()
   const defaultAssets = init?.assets
+  const defaultDownloads = init?.downloads
   const defaultScope: VaultScope = init?.scope || 'library'
 
   const ICON_COPY =
@@ -612,7 +620,7 @@ export function createMarkdownRenderEngine(init?: { clipboard?: ClipboardGateway
     // 附件/资源渲染（MVP：作为统一后处理链路的一环）
     if (defaultAssets) {
       tasks.push(
-        resolveAssetsInElement(el, defaultAssets, defaultScope, { inline: assetInline })
+        resolveAssetsInElement(el, defaultAssets, defaultScope, { inline: assetInline, downloads: defaultDownloads })
           .catch(() => undefined)
           .finally(() => {
             if (!onAsyncLayout) return

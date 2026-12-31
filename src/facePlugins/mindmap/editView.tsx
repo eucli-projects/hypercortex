@@ -67,6 +67,7 @@ export function MindmapEditView({ content, visible, onChange, viewState, onViewS
         onPlayingChange={context.onPlayingChange}
         onToast={toast}
         onDownloadFile={handleDownloadFile}
+        downloads={context.gateway.downloads}
         onSelectLayout={onSelectLayout}
         onSelectTheme={onSelectTheme}
         onToggleRainbowLines={onToggleRainbowLines}

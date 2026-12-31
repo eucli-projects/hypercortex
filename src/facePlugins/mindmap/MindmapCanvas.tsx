@@ -1,7 +1,7 @@
 import * as React from 'react'
 
 import type { VaultScope } from '../../core'
-import { triggerUrlDownload } from '../../downloads'
+import { triggerUrlDownload, type DownloadsService } from '../../downloads'
 import type { AssetsService, ClipboardGateway } from '../../gateway/types'
 import type { HyperCortexNoteResourceRef } from '../../noteSchema'
 import { ContextMenu } from '../../ui/ContextMenu'
@@ -74,6 +74,7 @@ export type MindmapCanvasProps = {
   onPlayingChange?: (playing: boolean) => void
   onToast?: (message: string) => Promise<void> | void
   onDownloadFile?: (url: string, fileName: string) => void
+  downloads?: DownloadsService
   onSelectLayout?: (layout: string) => void
   onSelectTheme?: (theme: string) => void
   onToggleRainbowLines?: (next: boolean) => void
@@ -926,6 +927,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         video={videoPreview}
         onCloseVideo={() => setVideoPreview(null)}
         onPlayingChange={props.onPlayingChange}
+        downloads={props.downloads}
       />
     </div>
   )
