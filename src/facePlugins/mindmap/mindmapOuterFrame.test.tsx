@@ -820,6 +820,18 @@ describe('外框与节点右键菜单构造器', () => {
     removeItem.onSelect()
     expect(onSelectOuterFrame).toHaveBeenCalledTimes(1)
     expect(onRemoveOuterFrame).toHaveBeenCalledTimes(1)
+
+    // 多选多个节点时：同时提供「添加外框」（支持合并成框）与「移除外框」（当选中集合含已有外框时），并禁用单节点专属动作
+    const multiItems = buildMindmapNodeContextMenuItems({
+      ...baseHandlers,
+      selectedCount: 3,
+      hasOuterFrame: true,
+    })
+    expect((multiItems.find(i => i.id === 'edit-node') as any)?.disabled).toBe(true)
+    expect((multiItems.find(i => i.id === 'add-associative-line') as any)?.disabled).toBe(true)
+    expect(multiItems.some(i => i.id === 'add-outer-frame')).toBe(true)
+    expect(multiItems.some(i => i.id === 'remove-outer-frame')).toBe(true)
+    expect(multiItems.some(i => i.id === 'select-outer-frame')).toBe(false)
   })
 
   it('外框右键菜单提供编辑标题、清除标题、虚实线切换、配色二级菜单与删除外框', () => {

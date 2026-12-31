@@ -34,6 +34,8 @@ export type MindmapNodeMenuActionHandlers = {
   isRoot: boolean
   hasChildren: boolean
   expanded: boolean
+  /** 本次右键生效的选中节点数量（>1 为多选批量操作）。 */
+  selectedCount?: number
   hasOuterFrame?: boolean
   onEditNode: () => void
   onInsertChild: () => void
@@ -72,6 +74,7 @@ export function buildMindmapNodeContextMenuItems(opts: MindmapNodeMenuActionHand
     isRoot,
     hasChildren,
     expanded,
+    selectedCount = 1,
     hasOuterFrame,
     onEditNode,
     onInsertChild,
@@ -88,9 +91,30 @@ export function buildMindmapNodeContextMenuItems(opts: MindmapNodeMenuActionHand
     onRemoveNode,
     onRemoveCurrentNode,
   } = opts
+  const isMulti = selectedCount > 1
 
-  const outerFrameItems: ContextMenuItem[] =
-    !isRoot && hasOuterFrame
+  const outerFrameItems: ContextMenuItem[] = isMulti
+    ? [
+        {
+          id: 'add-outer-frame',
+          label: '添加外框',
+          icon: <CropFreeRoundedIcon fontSize="small" />,
+          disabled: isRoot,
+          onSelect: onAddOuterFrame,
+        },
+        ...(hasOuterFrame && !isRoot
+          ? [
+              {
+                id: 'remove-outer-frame',
+                label: '移除外框',
+                icon: <LayersClearRoundedIcon fontSize="small" />,
+                danger: true,
+                onSelect: onRemoveOuterFrame,
+              },
+            ]
+          : []),
+      ]
+    : !isRoot && hasOuterFrame
       ? [
           {
             id: 'select-outer-frame',
@@ -121,6 +145,7 @@ export function buildMindmapNodeContextMenuItems(opts: MindmapNodeMenuActionHand
       id: 'edit-node',
       label: '编辑节点',
       icon: <EditRoundedIcon fontSize="small" />,
+      disabled: isMulti,
       onSelect: onEditNode,
     },
     {
@@ -173,6 +198,7 @@ export function buildMindmapNodeContextMenuItems(opts: MindmapNodeMenuActionHand
       id: 'add-associative-line',
       label: '添加关联线',
       icon: <TimelineRoundedIcon fontSize="small" />,
+      disabled: isMulti,
       onSelect: onAddAssociativeLine,
     },
     ...outerFrameItems,

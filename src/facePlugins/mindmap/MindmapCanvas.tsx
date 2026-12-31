@@ -88,6 +88,7 @@ type MindmapContextMenuState =
       expanded: boolean
       hasOuterFrame: boolean
       node: MindmapRichNodeLike
+      selectedNodes: MindmapRichNodeLike[]
     }
   | {
       kind: 'outerFrame'
@@ -298,8 +299,8 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           theme: 'default',
           themeConfig: mindmapThemeConfig(initial.theme, colorPresetRef.current),
           rainbowLinesConfig: { open: initial.rainbowLines ?? true },
-          outerFramePaddingX: 14,
-          outerFramePaddingY: 14,
+          outerFramePaddingX: 10,
+          outerFramePaddingY: 10,
           mousewheelAction: 'zoom',
           mousewheelZoomActionReverse: true,
           // 接管滚轮缩放：改为帧率无关的连续顺滑缩放，并同步维护拖拽锚点防止边拖边滚乱跳。
@@ -489,17 +490,27 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           rightDownPosRef.current = null
           if (propsRef.current.readonly || propsRef.current.visible === false || !node) return
           if (!isShortRightClick(downPos, { x: event.clientX, y: event.clientY })) return
-          const hasChildren = Array.isArray(node.children) && node.children.length > 0
-          const expanded = node.getData('expand') !== false
+          const activeList = Array.isArray(mind?.renderer?.activeNodeList)
+            ? (mind.renderer.activeNodeList as MindmapRichNodeLike[])
+            : []
+          const selectedNodes = activeList.length > 1 && activeList.includes(node) ? [...activeList] : [node]
+          const nonRootNodes = selectedNodes.filter(item => !item.isRoot)
+          const expandableNodes = selectedNodes.filter(item => Array.isArray(item.children) && item.children.length > 0)
+          const hasChildren = expandableNodes.length > 0
+          const expanded =
+            selectedNodes.length > 1
+              ? expandableNodes.some(item => item.getData('expand') !== false)
+              : node.getData('expand') !== false
           setContextMenu({
             kind: 'node',
             x: event.clientX,
             y: event.clientY,
-            isRoot: Boolean(node.isRoot),
+            isRoot: nonRootNodes.length === 0,
             hasChildren,
             expanded,
-            hasOuterFrame: nodeHasOuterFrame(node),
+            hasOuterFrame: nonRootNodes.some(item => nodeHasOuterFrame(item as MindmapOuterFrameNodeLike)),
             node,
+            selectedNodes,
           })
         })
         mind.on('draw_click', () => setContextMenu(null))
@@ -769,35 +780,42 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       })
     }
     const target = contextMenu.node
+    const selectedNodes = contextMenu.selectedNodes
+    const nonRootNodes = selectedNodes.filter(item => !item.isRoot)
+    const isMulti = selectedNodes.length > 1
     const expanded = contextMenu.expanded
     const hasChildren = contextMenu.hasChildren
     return buildMindmapNodeContextMenuItems({
       isRoot: contextMenu.isRoot,
       hasChildren,
       expanded,
+      selectedCount: selectedNodes.length,
       hasOuterFrame: contextMenu.hasOuterFrame,
       onEditNode: () => {
-        if (!target || propsRef.current.readonly) return
+        if (!target || isMulti || propsRef.current.readonly) return
         richNodesRef.current?.editNode(target)
       },
       onInsertChild: () => {
-        if (!target || propsRef.current.readonly) return
-        mindRef.current?.execCommand('INSERT_CHILD_NODE', true, [target])
+        if (selectedNodes.length === 0 || propsRef.current.readonly) return
+        mindRef.current?.execCommand('INSERT_CHILD_NODE', !isMulti, selectedNodes)
       },
       onInsertSibling: () => {
-        if (!target || target.isRoot || propsRef.current.readonly) return
-        mindRef.current?.execCommand('INSERT_NODE', true, [target])
+        if (nonRootNodes.length === 0 || propsRef.current.readonly) return
+        mindRef.current?.execCommand('INSERT_NODE', !isMulti, nonRootNodes)
       },
       onToggleExpand: () => {
-        if (!target || !hasChildren || propsRef.current.readonly) return
-        mindRef.current?.execCommand('SET_NODE_EXPAND', target, !expanded)
+        if (!hasChildren || propsRef.current.readonly) return
+        const expandable = selectedNodes.filter(item => Array.isArray(item.children) && item.children.length > 0)
+        for (const item of expandable) {
+          mindRef.current?.execCommand('SET_NODE_EXPAND', item, !expanded)
+        }
       },
       onCopy: () => {
         if (!target || propsRef.current.readonly) return
         clipboardControllerRef.current?.copy()
       },
       onCut: () => {
-        if (!target || target.isRoot || propsRef.current.readonly) return
+        if (nonRootNodes.length === 0 || propsRef.current.readonly) return
         clipboardControllerRef.current?.cut()
       },
       onPaste: () => {
@@ -805,32 +823,32 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
         void clipboardControllerRef.current?.pasteFromMenu(target)
       },
       onAddGeneralization: () => {
-        if (!target || target.isRoot || propsRef.current.readonly) return
+        if (nonRootNodes.length === 0 || propsRef.current.readonly) return
         mindRef.current?.execCommand('ADD_GENERALIZATION')
       },
       onAddAssociativeLine: () => {
-        if (!target || propsRef.current.readonly) return
+        if (!target || isMulti || propsRef.current.readonly) return
         mindRef.current?.associativeLine?.createLine?.(target)
       },
       onAddOuterFrame: () => {
-        if (!target || target.isRoot || propsRef.current.readonly) return
-        mindRef.current?.execCommand('ADD_OUTER_FRAME', [target])
+        if (nonRootNodes.length === 0 || propsRef.current.readonly) return
+        mindRef.current?.execCommand('ADD_OUTER_FRAME', nonRootNodes)
       },
       onSelectOuterFrame: () => {
-        if (!target || target.isRoot || propsRef.current.readonly) return
+        if (!target || target.isRoot || isMulti || propsRef.current.readonly) return
         outerFrameRef.current?.selectNodeOuterFrame(target as MindmapOuterFrameNodeLike)
       },
       onRemoveOuterFrame: () => {
-        if (!target || target.isRoot || propsRef.current.readonly) return
-        outerFrameRef.current?.removeNodeOuterFrame(target as MindmapOuterFrameNodeLike)
+        if (nonRootNodes.length === 0 || propsRef.current.readonly) return
+        outerFrameRef.current?.removeNodesOuterFrames(nonRootNodes as MindmapOuterFrameNodeLike[])
       },
       onRemoveNode: () => {
-        if (!target || target.isRoot || propsRef.current.readonly) return
-        mindRef.current?.execCommand('REMOVE_NODE', [target])
+        if (nonRootNodes.length === 0 || propsRef.current.readonly) return
+        mindRef.current?.execCommand('REMOVE_NODE', nonRootNodes)
       },
       onRemoveCurrentNode: () => {
-        if (!target || target.isRoot || propsRef.current.readonly) return
-        mindRef.current?.execCommand('REMOVE_CURRENT_NODE', [target])
+        if (nonRootNodes.length === 0 || propsRef.current.readonly) return
+        mindRef.current?.execCommand('REMOVE_CURRENT_NODE', nonRootNodes)
       },
     })
   }, [contextMenu])

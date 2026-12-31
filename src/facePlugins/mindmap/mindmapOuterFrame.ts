@@ -1,4 +1,11 @@
 import { isShortRightClick, type Point2D } from './mindmapContextMenu'
+import {
+  WORLD_OUTER_FRAME_PADDING_X,
+  WORLD_OUTER_FRAME_PADDING_Y,
+  attachOuterFrameLayoutHook,
+  didOuterFrameTitleHeightChange,
+  type OuterFrameLayoutHookHost,
+} from './mindmapOuterFrameLayout'
 
 /** 外框配色预设：在浅色暖石与暗色导图画布下均保持克制对比与清晰层级。 */
 export type MindmapOuterFrameColorPreset = {
@@ -163,11 +170,17 @@ type OuterFramePluginLike = {
   renderOuterFrames?: () => void
 }
 
-export type MindmapOuterFrameHost = {
+export type MindmapOuterFrameHost = OuterFrameLayoutHookHost & {
   el?: HTMLElement | null
   opt?: {
+    layout?: string
     readonly?: boolean
     defaultOuterFrameText?: string
+    outerFramePaddingX?: number
+    outerFramePaddingY?: number
+  }
+  draw?: {
+    transform?: () => { scaleX?: number; scaleY?: number }
   }
   outerFrame?: OuterFramePluginLike | null
   command?: {
@@ -180,6 +193,7 @@ export type MindmapOuterFrameHost = {
     removeShortcut?: (key: string, fn?: () => void) => void
   }
   execCommand: (name: string, ...args: unknown[]) => void
+  render?: () => void
   appendCss?: (key: string, css: string) => void
   removeAppendCss?: (key: string) => void
   getElRectInfo?: () => void
@@ -210,6 +224,8 @@ export type MindmapOuterFrameController = {
   selectNodeOuterFrame: (node: MindmapOuterFrameNodeLike | null | undefined) => boolean
   /** 从节点直接移除其所属整组外框（同 groupId 的全部兄弟节点）。 */
   removeNodeOuterFrame: (node: MindmapOuterFrameNodeLike | null | undefined) => boolean
+  /** 批量移除多个选中节点关联的全部外框（单步原子历史并自动重排）。 */
+  removeNodesOuterFrames: (nodes: readonly MindmapOuterFrameNodeLike[]) => boolean
   /** 进入当前选中外框的标题行内编辑。 */
   editActiveOuterFrameText: () => void
   /** 清空当前选中外框的标题并立即隐藏标题徽章。 */
@@ -316,6 +332,7 @@ export function attachMindmapOuterFrame(
     return {
       selectNodeOuterFrame: () => false,
       removeNodeOuterFrame: () => false,
+      removeNodesOuterFrames: () => false,
       editActiveOuterFrameText: () => {},
       clearActiveOuterFrameText: () => {},
       toggleActiveOuterFrameDashed: () => {},
@@ -327,6 +344,10 @@ export function attachMindmapOuterFrame(
   }
 
   mind.appendCss?.(OUTER_FRAME_CSS_KEY, OUTER_FRAME_INTERACTION_CSS)
+  const detachLayoutHook = attachOuterFrameLayoutHook(mind, {
+    paddingX: WORLD_OUTER_FRAME_PADDING_X,
+    paddingY: WORLD_OUTER_FRAME_PADDING_Y,
+  })
 
   const origRenderOuterFrames = outerFrame.renderOuterFrames
   const origCreateText = outerFrame.createText
@@ -477,12 +498,33 @@ export function attachMindmapOuterFrame(
   }
   outerFrame.clearActiveOuterFrame = wrappedClearActive
 
+  const focusOuterFrameTextEditor = (selectAll: boolean) => {
+    const editNode = outerFrame.textEditNode
+    if (!editNode || !outerFrame.showTextEdit) return
+    editNode.focus?.()
+    if (typeof window === 'undefined' || typeof document === 'undefined') return
+    const selection = window.getSelection?.()
+    if (!selection || typeof document.createRange !== 'function') return
+    const range = document.createRange()
+    range.selectNodeContents(editNode)
+    if (!selectAll) range.collapse(false)
+    selection.removeAllRanges()
+    selection.addRange(range)
+  }
+
   outerFrame.showEditTextBox = g => {
     if (options.isReadonly()) return
     const active = outerFrame.activeOuterFrame
     preEditText = active ? readFirstNodeText(active.node, active.range) : ''
+    const defaultText = mind.opt?.defaultOuterFrameText || '外框'
+    const shouldSelectAll = !preEditText || preEditText === defaultText
     origShowEditTextBox?.call(outerFrame, g)
     ensureTextEditEscapeBinding()
+    focusOuterFrameTextEditor(shouldSelectAll)
+    // 从右键菜单触发编辑时，菜单在点击回调返回后才卸载焦点陷阱，需在微任务补聚焦一次确保立即可键入。
+    void Promise.resolve().then(() => {
+      if (outerFrame.showTextEdit) focusOuterFrameTextEditor(shouldSelectAll)
+    })
   }
 
   outerFrame.updateOuterFrameStyle = () => {
@@ -507,6 +549,9 @@ export function attachMindmapOuterFrame(
     if (!active) return
     const nodes = outerFrame.getRangeNodeList?.(active.node, active.range) ?? []
     if (nodes.length === 0) return
+    const prevText = readFirstNodeText(active.node, active.range)
+    const nextText = typeof config.text === 'string' ? config.text : prevText
+    const needsRelayout = typeof config.text === 'string' && didOuterFrameTitleHeightChange(prevText, nextText)
     let nextDash = DEFAULT_DASHED_STROKE
     commitOuterFrameMutation(
       mind,
@@ -516,8 +561,12 @@ export function attachMindmapOuterFrame(
         nextDash = String(merged.strokeDasharray ?? DEFAULT_DASHED_STROKE)
         return merged
       },
-      { suppressReRender: true },
+      { suppressReRender: !needsRelayout },
     )
+    if (needsRelayout) {
+      mind.render?.()
+      return
+    }
     active.el.cacheStyle = { dasharray: nextDash }
     outerFrame.updateOuterFrameStyle?.()
   }
@@ -531,6 +580,7 @@ export function attachMindmapOuterFrame(
     if (nodes.length === 0) return
     commitOuterFrameMutation(mind, nodes, () => null, { suppressReRender: false })
     mind.emit?.('outer_frame_delete')
+    mind.render?.()
   }
   outerFrame.removeActiveOuterFrame = removeActiveOuterFrame
 
@@ -613,7 +663,28 @@ export function attachMindmapOuterFrame(
         /* 容器尺寸读取异常时维持上次位置 */
       }
     }
-    origRenderOuterFrames?.call(outerFrame)
+    // simple-mind-map 原生 OuterFrame.js 用 (top - outerFramePaddingY - ...) / scaleY 计算边距，
+    // 缩小画布时会把内边距成倍放大导致压盖周围节点；这里按当前缩放乘回，使外框内边距在世界坐标系恒定。
+    const opt = mind.opt
+    const transform = mind.draw?.transform?.()
+    const scaleX = typeof transform?.scaleX === 'number' && transform.scaleX > 0 ? transform.scaleX : 1
+    const scaleY = typeof transform?.scaleY === 'number' && transform.scaleY > 0 ? transform.scaleY : 1
+    const prevPadX = opt?.outerFramePaddingX
+    const prevPadY = opt?.outerFramePaddingY
+    if (opt) {
+      opt.outerFramePaddingX = WORLD_OUTER_FRAME_PADDING_X * scaleX
+      opt.outerFramePaddingY = WORLD_OUTER_FRAME_PADDING_Y * scaleY
+    }
+    try {
+      origRenderOuterFrames?.call(outerFrame)
+    } finally {
+      if (opt) {
+        if (prevPadX === undefined) delete opt.outerFramePaddingX
+        else opt.outerFramePaddingX = prevPadX
+        if (prevPadY === undefined) delete opt.outerFramePaddingY
+        else opt.outerFramePaddingY = prevPadY
+      }
+    }
   }
   outerFrame.renderOuterFrames = wrappedRenderOuterFrames
 
@@ -652,8 +723,15 @@ export function attachMindmapOuterFrame(
     mind.keyCommand?.removeShortcut?.('Del|Backspace', origRemoveActive)
   }
 
+  const handleAfterExecCommand = (name: string) => {
+    if (name === 'ADD_OUTER_FRAME') {
+      mind.render?.()
+    }
+  }
+
   mind.on('node_tree_render_end', wrappedRenderOuterFrames)
   mind.on('data_change', wrappedRenderOuterFrames)
+  mind.on('afterExecCommand', handleAfterExecCommand)
   mind.on('mousedown', handleMousedown)
   mind.on('drag', handleDrag)
   mind.on('draw_click', handleDrawClick)
@@ -663,6 +741,20 @@ export function attachMindmapOuterFrame(
   // 若导图构造期同步完成了首轮渲染，立刻重跑一次外框渲染，为已存在的历史外框挂载宽命中环与右键菜单。
   if (Array.isArray(outerFrame.outerFrameElList) && outerFrame.outerFrameElList.length > 0) {
     wrappedRenderOuterFrames()
+  }
+
+  const removeNodesOuterFrames = (targets: readonly MindmapOuterFrameNodeLike[]): boolean => {
+    if (options.isReadonly() || !Array.isArray(targets) || targets.length === 0) return false
+    const uniqueNodes = new Set<MindmapOuterFrameNodeLike>()
+    for (const node of targets) {
+      for (const member of collectOuterFrameGroupNodes(node)) uniqueNodes.add(member)
+    }
+    const allNodes = Array.from(uniqueNodes)
+    if (allNodes.length === 0) return false
+    commitOuterFrameMutation(mind, allNodes, () => null, { suppressReRender: false })
+    mind.emit?.('outer_frame_delete')
+    mind.render?.()
+    return true
   }
 
   return {
@@ -678,13 +770,10 @@ export function attachMindmapOuterFrame(
     },
 
     removeNodeOuterFrame(target) {
-      if (options.isReadonly() || !target) return false
-      const groupNodes = collectOuterFrameGroupNodes(target)
-      if (groupNodes.length === 0) return false
-      commitOuterFrameMutation(mind, groupNodes, () => null, { suppressReRender: false })
-      mind.emit?.('outer_frame_delete')
-      return true
+      return target ? removeNodesOuterFrames([target]) : false
     },
+
+    removeNodesOuterFrames,
 
     editActiveOuterFrameText,
 
@@ -715,11 +804,13 @@ export function attachMindmapOuterFrame(
     },
 
     detach() {
+      detachLayoutHook()
       clearHitRects()
       boundTextEditEl?.removeEventListener('keydown', handleTextEditKeydown, true)
       boundTextEditEl = null
       mind.off('node_tree_render_end', wrappedRenderOuterFrames)
       mind.off('data_change', wrappedRenderOuterFrames)
+      mind.off('afterExecCommand', handleAfterExecCommand)
       mind.off('mousedown', handleMousedown)
       mind.off('drag', handleDrag)
       mind.off('draw_click', handleDrawClick)

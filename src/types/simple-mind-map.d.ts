@@ -9,10 +9,13 @@ declare module 'simple-mind-map' {
     top?: number
     width?: number
     height?: number
+    parent?: SimpleMindMapNode | null
     children?: SimpleMindMapNode[]
+    group?: { node?: Node | null }
     getData(key: string): unknown
     getStyle?: (prop: string, root?: boolean) => string
     isUseCustomNodeContent?: () => boolean
+    hasCustomPosition?: () => boolean
     reRender?: (recreateTypes?: string[], opt?: Record<string, unknown>) => boolean
     active?: (event?: unknown) => void
   }
@@ -29,6 +32,10 @@ declare module 'simple-mind-map' {
     root: SimpleMindMapNode | null
     isRendering?: boolean
     activeNodeList?: SimpleMindMapNode[]
+    layout?: {
+      doLayout?: (callback: (root: SimpleMindMapNode) => void) => void
+    } | null
+    setLayout?: () => void
     beingCopyData?: unknown
     findNodeByUid(uid: string): SimpleMindMapNode | null
     expandToNodeUid?: (uid: string, callback?: () => void) => void

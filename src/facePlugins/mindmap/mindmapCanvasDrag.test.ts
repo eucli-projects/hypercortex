@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 
 import { attachMindmapDragAndSelectPolicy, shouldStartMindmapBoxSelect } from './mindmapCanvasDrag'
@@ -129,5 +130,58 @@ describe('mindmapCanvasDrag 画布拖拽与 Ctrl+左键框选策略', () => {
     // 5. 卸载还原原 clearActiveNodeListOnDrawClick
     detach()
     expect(renderer.clearActiveNodeListOnDrawClick).toBe(origClearOnDrawClick)
+  })
+
+  it('多选多个节点后右键已选中节点时保留全部多选态；右键未选中节点时仍正常切换单选', () => {
+    const handlers = new Map<string, Array<(...args: any[]) => void>>()
+    const origClearActiveNodeList = vi.fn()
+    const elA = document.createElement('div')
+    const elB = document.createElement('div')
+    const elC = document.createElement('div')
+    const container = document.createElement('div')
+    container.append(elA, elB, elC)
+
+    const nodeA = { group: { node: elA }, getData: () => true }
+    const nodeB = { group: { node: elB }, getData: () => true }
+    const renderer = {
+      activeNodeList: [nodeA, nodeB],
+      clearActiveNodeList: origClearActiveNodeList,
+    }
+    const mind = {
+      el: container,
+      on: vi.fn((name: string, fn: (...args: any[]) => void) => {
+        const list = handlers.get(name) ?? []
+        list.push(fn)
+        handlers.set(name, list)
+      }),
+      off: vi.fn((name: string, fn: (...args: any[]) => void) => {
+        handlers.set(
+          name,
+          (handlers.get(name) ?? []).filter(item => item !== fn),
+        )
+      }),
+      renderer,
+    }
+
+    const detach = attachMindmapDragAndSelectPolicy(mind)
+
+    // 1. 右键已处于多选集中的 nodeB -> 拦截一次 MindMapNode.js 内部的 clearActiveNodeList，保住完整多选
+    elB.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    renderer.clearActiveNodeList()
+    expect(origClearActiveNodeList).not.toHaveBeenCalled()
+
+    // 2. 随后再次正常调用 clearActiveNodeList -> 标志已消耗，正常放行
+    renderer.clearActiveNodeList()
+    expect(origClearActiveNodeList).toHaveBeenCalledTimes(1)
+
+    // 3. 右键不在多选集中的 nodeC -> 绝不拦截，照常清空并切换到 nodeC
+    origClearActiveNodeList.mockClear()
+    elC.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    renderer.clearActiveNodeList()
+    expect(origClearActiveNodeList).toHaveBeenCalledTimes(1)
+
+    // 4. 卸载后还原 clearActiveNodeList
+    detach()
+    expect(renderer.clearActiveNodeList).toBe(origClearActiveNodeList)
   })
 })
