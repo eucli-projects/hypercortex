@@ -22,6 +22,7 @@ export const MATERIAL_VIDEO_PLAYER_CSS = `
   max-height:var(--hc-vp-max-height, none);
   border-radius:22px;
   overflow:hidden;
+  transform:translateZ(0);
   background:#0b0b0e;
   box-shadow:0 20px 50px var(--hc-shadow);
   outline:none;
@@ -42,6 +43,10 @@ export const MATERIAL_VIDEO_PLAYER_CSS = `
   height:100vh;
   max-height:none;
   aspect-ratio:auto;
+  border-radius:0;
+}
+.hc-vp-root:fullscreen .hc-vp-island,
+.hc-vp-root:-webkit-full-screen .hc-vp-island{
   border-radius:0;
 }
 
@@ -312,28 +317,27 @@ export const MATERIAL_VIDEO_PLAYER_CSS = `
   letter-spacing:0.02em;
 }
 
-/* 底部 Material 3 Expressive 悬浮控制岛 */
+/* 底部贴底 Material 3 Expressive 控制栏（纯色毛玻璃、严禁渐变、播放静止时向下平滑收起） */
 .hc-vp-island{
   position:absolute;
-  left:14px;
-  right:14px;
-  bottom:14px;
+  left:0;
+  right:0;
+  bottom:0;
   z-index:7;
-  padding:10px 14px 10px;
-  border-radius:22px;
-  background:rgba(18, 18, 22, 0.84);
-  backdrop-filter:blur(22px) saturate(1.25);
-  -webkit-backdrop-filter:blur(22px) saturate(1.25);
-  box-shadow:0 14px 36px rgba(0, 0, 0, 0.38);
+  padding:8px 16px 12px;
+  border-radius:0 0 22px 22px;
+  background:rgba(16, 16, 20, 0.86);
+  backdrop-filter:blur(22px) saturate(1.2);
+  -webkit-backdrop-filter:blur(22px) saturate(1.2);
   display:flex;
   flex-direction:column;
   gap:8px;
-  transition:opacity 300ms cubic-bezier(0.32, 0.72, 0, 1), transform 360ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition:opacity 280ms cubic-bezier(0.32, 0.72, 0, 1), transform 340ms cubic-bezier(0.32, 0.72, 0, 1);
 }
 .hc-vp-root[data-playing="1"][data-idle="1"][data-menu-open="0"][data-scrubbing="0"] .hc-vp-island{
   opacity:0;
   pointer-events:none;
-  transform:translate3d(0, 16px, 0);
+  transform:translate3d(0, 100%, 0);
 }
 
 /* 进度条轨道与 M3 竖向胶囊手柄 */
@@ -669,7 +673,7 @@ export const MATERIAL_VIDEO_PLAYER_CSS = `
 
 /* 容器级响应式精简：从 320px 笔记内嵌到全屏都干净单行不折行 */
 @container hc-vp (max-width: 440px){
-  .hc-vp-island{left:8px;right:8px;bottom:8px;padding:8px 10px;border-radius:18px;gap:6px;}
+  .hc-vp-island{left:0;right:0;bottom:0;padding:6px 10px 10px;border-radius:0 0 22px 22px;gap:6px;}
   .hc-vp-top{top:8px;left:8px;right:8px;}
   .hc-vp-skip-btn{display:none;}
 }

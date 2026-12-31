@@ -293,5 +293,6 @@ describe('Material 3 Expressive 悬浮岛播放器 DOM 交互与契约', () => {
     expect(MATERIAL_VIDEO_PLAYER_CSS).toMatch(/\.hc-vp-root\{[^}]*white-space:normal;/)
     expect(MATERIAL_VIDEO_PLAYER_CSS).toMatch(/\.hc-vp-track\{[^}]*pointer-events:none;/)
     expect(MATERIAL_VIDEO_PLAYER_CSS).toMatch(/\.hc-vp-row\{[^}]*z-index:2;/)
+    expect(MATERIAL_VIDEO_PLAYER_CSS).toMatch(/\.hc-vp-island\{[^}]*left:0;[^}]*right:0;[^}]*bottom:0;/)
   })
 })
