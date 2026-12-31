@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { Box } from '@mui/material'
 import { useRepoWorkspaceOrchestration } from './useRepoWorkspaceOrchestration'
 import { WorkspaceInitGate } from './useRepoStateBootstrap'
@@ -28,6 +29,13 @@ export type RepoWorkspaceProps = {
 export function RepoWorkspace(props: RepoWorkspaceProps) {
   const { visible } = props
   const o = useRepoWorkspaceOrchestration(props)
+  const registerNoteStage = o.shell.registerNoteStageElement
+  const handleNoteStageRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (visible && node) registerNoteStage?.(node)
+    },
+    [registerNoteStage, visible],
+  )
 
   return (
     <Box
@@ -120,7 +128,10 @@ export function RepoWorkspace(props: RepoWorkspaceProps) {
                 />
               </SidebarRail>
   
-              <Box sx={{ flex: 1, minWidth: 0, minHeight: 0, position: 'relative', overflow: 'hidden' }}>
+              <Box
+                ref={handleNoteStageRef}
+                sx={{ flex: 1, minWidth: 0, minHeight: 0, position: 'relative', overflow: 'hidden' }}
+              >
                 <RepoWorkspacePageContent orchestration={o} workspaceVisible={visible} />
   
                 {o.previewTarget ? (

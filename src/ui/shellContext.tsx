@@ -26,6 +26,7 @@ export type HyperCortexShellValue = {
   pickDataDir: () => Promise<DataDirStatus | null>
   importLegacyData: () => Promise<LegacyDataImportResult | null>
   toolbarSlots: HyperCortexToolbarSlots
+  registerNoteStageElement?: (el: HTMLElement | null) => void
   // 应用命令队列：外来源（启动参数、宿主唤起）与现场来源共用，由当前活动现场消费。
   appCommands: {
     queue: string[]

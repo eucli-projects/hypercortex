@@ -13,6 +13,7 @@ import { RepoWorkspace } from './RepoWorkspace'
 import { HyperCortexShellProvider, type HyperCortexShellValue, type HyperCortexToolbarSlots } from './shellContext'
 import { ErrorBoundary } from './ErrorBoundary'
 import { bindTopbarWindowDrag } from './topbarWindowDrag'
+import { createTopbarCenterAlignController, type TopbarCenterAlignController } from './topbarCenterAlign'
 import { normalizeDefaultFaceKinds, normalizeFaceKindOrder } from '../facePreferences'
 import { filterCreatableFaceDeclarations, setFaceDeclarations, type FaceDeclaration } from '../facePlugins'
 import { normalizeFacePluginSettingsContainer } from '../facePlugins/settings'
@@ -288,6 +289,8 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
   const gatewayRef = React.useRef(gateway)
   gatewayRef.current = gateway
   const topbarDragCleanupRef = React.useRef<(() => void) | null>(null)
+  const centerAlignRef = React.useRef<TopbarCenterAlignController | null>(null)
+  if (!centerAlignRef.current) centerAlignRef.current = createTopbarCenterAlignController()
   const handleTopbarRef = React.useCallback((node: HTMLDivElement | null) => {
     topbarDragCleanupRef.current?.()
     topbarDragCleanupRef.current = node
@@ -295,6 +298,14 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
           void gatewayRef.current.host.startDragging()
         })
       : null
+    centerAlignRef.current?.setToolbar(node)
+  }, [])
+  const handleToolbarCenterSlotRef = React.useCallback((node: HTMLDivElement | null) => {
+    setToolbarCenterSlot(node)
+    centerAlignRef.current?.setCorridor(node)
+  }, [])
+  const registerNoteStageElement = React.useCallback((node: HTMLElement | null) => {
+    centerAlignRef.current?.setStage(node)
   }, [])
 
   const appCommands = React.useMemo(() => ({
@@ -317,6 +328,7 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
     pickDataDir,
     importLegacyData,
     toolbarSlots,
+    registerNoteStageElement,
     appCommands,
   }), [
     activeRepoId,
@@ -332,6 +344,7 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
     pickDataDir,
     refreshDataDirStatus,
     refreshRepos,
+    registerNoteStageElement,
     repos,
     toolbarSlots,
   ])
@@ -404,7 +417,7 @@ export function HyperCortexApp(props: { gateway: HyperCortexGateway; initialComm
               </Box>
 
               <Box
-                ref={setToolbarCenterSlot}
+                ref={handleToolbarCenterSlotRef}
                 sx={{
                   flex: '1 1 0',
                   alignSelf: 'stretch',
