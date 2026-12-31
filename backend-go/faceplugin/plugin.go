@@ -59,19 +59,19 @@ type SettingOption struct {
 // Default 承载枚举的字符串默认值或数值形态的数值默认值；
 // 对外 JSON 形态由 Kind 决定：枚举带 options，数值带 min/max/step。
 type SettingField struct {
-	Key             string
-	Kind            string
-	Label           string
-	GlobalLabel     string
-	Description     string
-	NoteDescription string
-	Format          string
+	Key               string
+	Kind              string
+	Label             string
+	GlobalLabel       string
+	Description       string
+	NoteDescription   string
+	Format            string
 	Default           any
 	Options           []SettingOption
 	AllowCustomPrefix string
 	Min               float64
-	Max             float64
-	Step            float64
+	Max               float64
+	Step              float64
 }
 
 // MarshalJSON 按设置项形态输出声明 JSON：枚举不带范围字段，数值不带选项。
