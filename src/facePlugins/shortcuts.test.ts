@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
 
-// 面插件总入口导入 markdown 渲染链路时会触发 plyr 读取 window.matchMedia，先补齐 jsdom 桩。
+// jsdom 环境缺少 window.matchMedia，提前补齐供界面模块初始化读取。
 vi.hoisted(() => {
   if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
     window.matchMedia = ((query: string) => ({

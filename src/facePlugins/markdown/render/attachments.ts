@@ -1,6 +1,6 @@
 import { type VaultScope, kindFromMime, mimeFromExt } from '../../../core'
 import { pickAssetDisplayName } from '../../../assetDisplayName'
-import { buildVideoPlayer } from '../../../videoPlayer'
+import { buildVideoPlayer, type VideoPlayerDownloads } from '../../../videoPlayer'
 import type { AssetsService } from '../../../gateway/types'
 
 type AssetRef = { assetId: string; ext: string; name: string; width?: number; refText: string }
@@ -71,7 +71,12 @@ export function setAssetPlaceholderState(el: HTMLElement, state: 'loading' | 'er
   el.appendChild(buildChip(state === 'loading' ? `📎 ${name}（加载中…）` : `⚠️ ${name}（加载失败）`, state === 'loading' ? 'loading' : 'error'))
 }
 
-export async function resolveAssetsInElement(root: HTMLElement, assets: AssetsService, scope: VaultScope, opts?: { inline?: boolean }): Promise<void> {
+export async function resolveAssetsInElement(
+  root: HTMLElement,
+  assets: AssetsService,
+  scope: VaultScope,
+  opts?: { inline?: boolean; downloads?: VideoPlayerDownloads },
+): Promise<void> {
   const placeholders = Array.from(root.querySelectorAll<HTMLElement>('.hc-asset[data-hc-asset-ref]'))
   if (!placeholders.length) return
 
@@ -132,7 +137,7 @@ export async function resolveAssetsInElement(root: HTMLElement, assets: AssetsSe
         if (inlineMode) {
           ph.replaceWith(buildChip(`🎞 ${ref.name}`, 'doc'))
         } else {
-          ph.replaceWith(wrapBlock(ref.name, buildVideoPlayer(blobUrl, ref.name, ref.width)))
+          ph.replaceWith(wrapBlock(ref.name, buildVideoPlayer(blobUrl, ref.name, ref.width, opts?.downloads)))
         }
         return
       }

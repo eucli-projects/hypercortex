@@ -206,7 +206,15 @@ export function AssetDetailSession({
             ) : loading && !blobUrl ? (
               <CircularProgress size={20} />
             ) : preview.canOpenInTab && blobUrl ? (
-              <AssetPreviewSurface asset={asset} blobUrl={blobUrl} title={title} previewController={imagePreview.controller} onPlayingChange={onPlayingChange} toolbarHost={previewToolbarHost} />
+              <AssetPreviewSurface
+                asset={asset}
+                blobUrl={blobUrl}
+                title={title}
+                previewController={imagePreview.controller}
+                onPlayingChange={onPlayingChange}
+                toolbarHost={previewToolbarHost}
+                downloads={gateway.downloads}
+              />
             ) : (
               <Typography sx={{ fontSize: 13, color: 'rgba(0,0,0,.55)' }}>暂不支持预览该类型附件。</Typography>
             )}

@@ -7,6 +7,7 @@ import MenuBookRoundedIcon from '@mui/icons-material/MenuBookRounded'
 import InsertDriveFileRoundedIcon from '@mui/icons-material/InsertDriveFileRounded'
 import type { SvgIconProps } from '@mui/material/SvgIcon'
 import type { AssetEntry } from '../../assetTypes'
+import type { DownloadsService } from '../../downloads'
 import type { ImageViewController } from '../preview/useImageViewerController'
 import { ImageAssetReader } from './ImageAssetReader'
 import { VideoAssetReader } from './VideoAssetReader'
@@ -25,6 +26,7 @@ export type AssetPreviewContext = {
   previewController: ImageViewController
   onPlayingChange?: (playing: boolean) => void
   toolbarHost?: AssetPreviewToolbarHost
+  downloads?: DownloadsService
 }
 
 export type AssetPreviewDescriptor = {

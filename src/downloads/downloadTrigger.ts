@@ -92,3 +92,21 @@ export function triggerUrlDownload(input: {
 
   return { fileName: cleanFileName, bytesSize: resolvedBytesSize }
 }
+
+/** 直接通过 Blob 触发下载（跳过 Base64 编码开销，适用于视频截帧等大尺寸二进制产物）。 */
+export function triggerBlobDownload(input: {
+  blob: Blob
+  fileName: string
+  downloads?: Pick<DownloadsService, 'desktopSupported' | 'recordBrowserDownload'>
+  doc?: Document
+}): { fileName: string; bytesSize: number | null } {
+  const url = URL.createObjectURL(input.blob)
+  retainTempBlobUrl(url)
+  return triggerUrlDownload({
+    url,
+    fileName: input.fileName,
+    bytesSize: input.blob.size,
+    downloads: input.downloads,
+    doc: input.doc,
+  })
+}

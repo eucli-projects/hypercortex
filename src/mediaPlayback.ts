@@ -1,20 +1,22 @@
 export type MediaPlaybackCleanup = () => void
 
 export function bindMediaPlaybackReporter(media: HTMLMediaElement, onPlayingChange: (playing: boolean) => void): MediaPlaybackCleanup {
-  const report = () => onPlayingChange(!media.paused && !media.ended)
-  media.addEventListener('play', report)
-  media.addEventListener('playing', report)
-  media.addEventListener('pause', report)
-  media.addEventListener('ended', report)
-  media.addEventListener('emptied', report)
-  report()
+  const reportCurrent = () => onPlayingChange(!media.paused && !media.ended)
+  const reportPlaying = () => onPlayingChange(!media.ended)
+  const reportStopped = () => onPlayingChange(false)
+  media.addEventListener('play', reportPlaying)
+  media.addEventListener('playing', reportPlaying)
+  media.addEventListener('pause', reportStopped)
+  media.addEventListener('ended', reportStopped)
+  media.addEventListener('emptied', reportStopped)
+  reportCurrent()
 
   return () => {
-    media.removeEventListener('play', report)
-    media.removeEventListener('playing', report)
-    media.removeEventListener('pause', report)
-    media.removeEventListener('ended', report)
-    media.removeEventListener('emptied', report)
+    media.removeEventListener('play', reportPlaying)
+    media.removeEventListener('playing', reportPlaying)
+    media.removeEventListener('pause', reportStopped)
+    media.removeEventListener('ended', reportStopped)
+    media.removeEventListener('emptied', reportStopped)
     onPlayingChange(false)
   }
 }

@@ -20,6 +20,7 @@ export function useMarkdownFaceRuntime(context: FaceViewContext): {
       clipboard: context.gateway.clipboard,
       host: context.gateway.host,
       assets: context.gateway.assets,
+      downloads: context.gateway.downloads,
       scope: context.scope,
     })
     engineRef.current = engine
