@@ -42,6 +42,7 @@ declare module 'simple-mind-map' {
     clearActiveNodeList?: () => void
     clearActiveNodeListOnDrawClick?: (event: unknown, eventType?: string) => void
     addNodeToActiveList?: (node: SimpleMindMapNode, notEmitBefore?: boolean) => void
+    removeNodeFromActiveList?: (node: SimpleMindMapNode) => void
     emitNodeActiveEvent?: (node?: SimpleMindMapNode | null) => void
     goTargetNode?: (node: string | SimpleMindMapNode, callback?: (target: SimpleMindMapNode) => void) => void
     moveNodeToCenter?: (node: SimpleMindMapNode | null | undefined, resetScale?: boolean) => void
@@ -106,7 +107,15 @@ declare module 'simple-mind-map' {
       drawTransform?: { scaleX: number; scaleY: number; translateX: number; translateY: number }
     }
     select?: {
+      isMousedown?: boolean
+      isSelecting?: boolean
+      mouseDownX?: number
+      mouseDownY?: number
+      mouseMoveX?: number
+      mouseMoveY?: number
+      checkInNodes?: () => void
       onMousedown?: (event: MouseEvent) => void
+      onMouseup?: () => void
     }
     editNodeClassList?: string[]
     keyCommand?: {

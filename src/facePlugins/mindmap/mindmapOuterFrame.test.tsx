@@ -862,6 +862,34 @@ describe('attachMindmapOuterFrame 交互、右键菜单、只读守卫与原子�
     expect((env.childB.getData('outerFrame') as Record<string, unknown>).groupId).toBe('g1')
     expect(env.childB.getData('outerFrames')).toBeNull()
   })
+
+  it('多选包含父节点与部分子节点新建外框时标记 scope=exact，精确只框所选节点而不吞掉未选兄弟', () => {
+    const env = createFakeOuterFrameHost({ readonly: false })
+    cleanupCallbacks.push(env.cleanupDom)
+    const sub1 = createFakeNode('sub1', { groupId: 'inner-sub', text: '子小框' }, env.childC, { left: 360, top: 120 })
+    const sub2 = createFakeNode('sub2', { groupId: 'inner-sub', text: '子小框' }, env.childC, { left: 360, top: 180 })
+    env.childC.children = [sub1, sub2]
+
+    const controller = attachMindmapOuterFrame(env.mind, {
+      containerEl: env.containerEl,
+      isReadonly: () => false,
+      getRightDownPos: () => ({ x: 80, y: 90 }),
+      onContextMenu: vi.fn(),
+    })
+    cleanupCallbacks.push(() => controller.detach())
+
+    env.mind.emit('node_tree_render_end')
+    // 多选 [childC, sub1]（刻意不选 sub2）新建外框 -> 两者都挂上 scope: 'exact'，sub2 完全不受影响
+    env.mind.execCommand('ADD_OUTER_FRAME', [env.childC, sub1])
+    const cFrame = env.childC.getData('outerFrame') as Record<string, unknown>
+    expect(cFrame?.scope).toBe('exact')
+    const sub1Frames = sub1.getData('outerFrames') as Array<Record<string, unknown>>
+    expect(sub1Frames).toHaveLength(2)
+    expect(sub1Frames[1].groupId).toBe(cFrame.groupId)
+    expect(sub1Frames[1].scope).toBe('exact')
+    expect(sub2.getData('outerFrames')).toBeUndefined()
+    expect((sub2.getData('outerFrame') as Record<string, unknown>).groupId).toBe('inner-sub')
+  })
 })
 
 describe('外框与节点右键菜单构造器', () => {

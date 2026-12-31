@@ -184,4 +184,86 @@ describe('mindmapCanvasDrag 画布拖拽与 Ctrl+左键框选策略', () => {
     detach()
     expect(renderer.clearActiveNodeList).toBe(origClearActiveNodeList)
   })
+
+  it('框选拖动与松手均同步按当前选区精确更新 activeNodeList，彻底消除 Select 300ms 节流残留', () => {
+    const handlers = new Map<string, Array<(...args: any[]) => void>>()
+    const makeNode = (left: number, top: number, active: boolean) => {
+      const state = { active }
+      return {
+        left,
+        top,
+        width: 100,
+        height: 28,
+        children: [] as any[],
+        state,
+        getData: (key: string) => (key === 'isActive' ? state.active : true),
+      }
+    }
+    const root = makeNode(0, 100, false)
+    const inside = makeNode(120, 40, false)
+    const stale = makeNode(120, 140, true) // 曾划过但已缩回选区外的节点
+    root.children = [inside, stale]
+
+    const activeList: any[] = [stale]
+    const origCheckInNodes = vi.fn()
+    const origMouseup = vi.fn()
+    const select = {
+      isMousedown: true,
+      isSelecting: true,
+      mouseDownX: 110,
+      mouseDownY: 30,
+      mouseMoveX: 230,
+      mouseMoveY: 80, // 只框住 inside(40..68)，明确避开 stale(140..168)
+      checkInNodes: origCheckInNodes,
+      onMouseup: origMouseup,
+    }
+    const renderer = {
+      root,
+      activeNodeList: activeList,
+      addNodeToActiveList: vi.fn((node: any) => {
+        node.state.active = true
+        activeList.push(node)
+      }),
+      removeNodeFromActiveList: vi.fn((node: any) => {
+        node.state.active = false
+        const idx = activeList.indexOf(node)
+        if (idx >= 0) activeList.splice(idx, 1)
+      }),
+      emitNodeActiveEvent: vi.fn(),
+    }
+    const mind = {
+      opt: { readonly: false },
+      draw: { transform: () => ({ scaleX: 1, scaleY: 1, translateX: 0, translateY: 0 }) },
+      select,
+      renderer,
+      on: (name: string, fn: (...args: any[]) => void) => {
+        const list = handlers.get(name) ?? []
+        list.push(fn)
+        handlers.set(name, list)
+      },
+      off: (name: string, fn: (...args: any[]) => void) => {
+        handlers.set(name, (handlers.get(name) ?? []).filter(h => h !== fn))
+      },
+    }
+    mind.on('mouseup', origMouseup)
+
+    const detach = attachMindmapDragAndSelectPolicy(mind)
+
+    // 1. 拖动过程中调用 select.checkInNodes -> 立即同步生效，不走原生 300ms 延迟节流
+    select.checkInNodes()
+    expect(origCheckInNodes).not.toHaveBeenCalled()
+    expect(activeList).toEqual([inside])
+    expect(inside.state.active).toBe(true)
+    expect(stale.state.active).toBe(false)
+
+    // 2. 拖动继续变化后松手 -> 松手前同样同步收敛，再调用原 onMouseup
+    select.mouseMoveY = 175
+    for (const fn of [...(handlers.get('mouseup') ?? [])]) fn()
+    expect(activeList).toEqual([inside, stale])
+    expect(origMouseup).toHaveBeenCalledTimes(1)
+
+    detach()
+    expect(select.checkInNodes).toBe(origCheckInNodes)
+    expect(handlers.get('mouseup')).toContain(origMouseup)
+  })
 })

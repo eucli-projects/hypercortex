@@ -24,21 +24,48 @@ export type MindmapDragStateLike = {
   isMiddleMousedown?: boolean
 }
 
+type BoxSelectNodeLike = {
+  left?: number
+  top?: number
+  width?: number
+  height?: number
+  children?: BoxSelectNodeLike[]
+  group?: { node?: Node | null }
+  getData?: (key: string) => unknown
+  _generalizationList?: Array<{ generalizationNode?: BoxSelectNodeLike | null }>
+}
+
 export type MindmapDragPolicyHost = {
   el?: HTMLElement | null
+  opt?: { readonly?: boolean }
   on: (event: string, handler: (...args: any[]) => void) => void
   off: (event: string, handler: (...args: any[]) => void) => void
+  draw?: {
+    transform?: () => { scaleX?: number; scaleY?: number; translateX?: number; translateY?: number }
+  }
   event?: {
     emit?: (event: string, ...args: unknown[]) => void
   }
   select?: {
+    isMousedown?: boolean
+    isSelecting?: boolean
+    mouseDownX?: number
+    mouseDownY?: number
+    mouseMoveX?: number
+    mouseMoveY?: number
+    checkInNodes?: () => void
     onMousedown?: (event: MouseEvent) => void
+    onMouseup?: () => void
   }
   view?: {
     firstDrag?: boolean
   }
   renderer?: {
-    activeNodeList?: Array<{ group?: { node?: Node | null } }>
+    root?: BoxSelectNodeLike | null
+    activeNodeList?: BoxSelectNodeLike[]
+    addNodeToActiveList?: (node: any) => void
+    removeNodeFromActiveList?: (node: any) => void
+    emitNodeActiveEvent?: (node?: any) => void
     clearActiveNodeList?: () => void
     clearActiveNodeListOnDrawClick?: (event: MindmapMouseEventLike, eventType?: string) => void
   }
@@ -51,11 +78,81 @@ export function shouldStartMindmapBoxSelect(event: MindmapMouseEventLike): boole
   return event.which === 1
 }
 
+function syncBoxSelection(mind: MindmapDragPolicyHost): void {
+  const select = mind.select
+  const renderer = mind.renderer
+  if (!select?.isMousedown || !select.isSelecting || mind.opt?.readonly || !renderer?.root) return
+  if (
+    typeof select.mouseDownX !== 'number' ||
+    typeof select.mouseDownY !== 'number' ||
+    typeof select.mouseMoveX !== 'number' ||
+    typeof select.mouseMoveY !== 'number'
+  ) {
+    return
+  }
+  const t = mind.draw?.transform?.()
+  const scaleX = typeof t?.scaleX === 'number' && t.scaleX > 0 ? t.scaleX : 1
+  const scaleY = typeof t?.scaleY === 'number' && t.scaleY > 0 ? t.scaleY : 1
+  const translateX = typeof t?.translateX === 'number' ? t.translateX : 0
+  const translateY = typeof t?.translateY === 'number' ? t.translateY : 0
+
+  const minX = Math.min(select.mouseDownX, select.mouseMoveX)
+  const maxX = Math.max(select.mouseDownX, select.mouseMoveX)
+  const minY = Math.min(select.mouseDownY, select.mouseMoveY)
+  const maxY = Math.max(select.mouseDownY, select.mouseMoveY)
+
+  let changed = false
+  const checkNode = (node: BoxSelectNodeLike) => {
+    if (
+      typeof node.left !== 'number' ||
+      typeof node.top !== 'number' ||
+      typeof node.width !== 'number' ||
+      typeof node.height !== 'number'
+    ) {
+      return
+    }
+    const left = node.left * scaleX + translateX
+    const right = (node.left + node.width) * scaleX + translateX
+    const top = node.top * scaleY + translateY
+    const bottom = (node.top + node.height) * scaleY + translateY
+    const overlaps = minX <= right && maxX >= left && minY <= bottom && maxY >= top
+    const isActive = Boolean(node.getData?.('isActive'))
+    if (overlaps && !isActive) {
+      renderer.addNodeToActiveList?.(node)
+      changed = true
+    } else if (!overlaps && isActive) {
+      renderer.removeNodeFromActiveList?.(node)
+      changed = true
+    }
+  }
+
+  const stack: BoxSelectNodeLike[] = [renderer.root]
+  while (stack.length > 0) {
+    const cur = stack.pop()!
+    checkNode(cur)
+    if (Array.isArray(cur._generalizationList)) {
+      for (const item of cur._generalizationList) {
+        if (item?.generalizationNode) checkNode(item.generalizationNode)
+      }
+    }
+    if (cur.getData?.('expand') !== false && Array.isArray(cur.children)) {
+      for (const child of cur.children) {
+        if (child) stack.push(child)
+      }
+    }
+  }
+  if (changed) renderer.emitNodeActiveEvent?.()
+}
+
 /** 挂载统一的右键拖画布桥接与 Ctrl+左键框选守卫，返回对称清理函数。 */
 export function attachMindmapDragAndSelectPolicy(mind: MindmapDragPolicyHost): () => void {
   const select = mind.select
   const origSelectMousedown = typeof select?.onMousedown === 'function' ? select.onMousedown : null
+  const origSelectMouseup = typeof select?.onMouseup === 'function' ? select.onMouseup : null
+  const hadOwnCheckInNodes = Boolean(select && Object.prototype.hasOwnProperty.call(select, 'checkInNodes'))
+  const origSelectCheckInNodes = typeof select?.checkInNodes === 'function' ? select.checkInNodes : null
   let guardedSelectMousedown: ((event: MouseEvent) => void) | null = null
+  let syncedSelectMouseup: (() => void) | null = null
 
   if (select && origSelectMousedown) {
     mind.off('mousedown', origSelectMousedown)
@@ -64,6 +161,25 @@ export function attachMindmapDragAndSelectPolicy(mind: MindmapDragPolicyHost): (
       origSelectMousedown.call(select, event)
     }
     mind.on('mousedown', guardedSelectMousedown)
+  }
+
+  // simple-mind-map Select.js 对 checkInNodes 做了 300ms setTimeout 节流且松手不取消/不补算：
+  // 拖框快速收缩时不仅有 300ms 残影误选，松手后未取消的定时器还会迟到覆盖选区。
+  // 改为同步即时框选判定（仅在重叠态翻转时更新并合并一次事件），拖框与松手均零延迟精确同步。
+  if (select && origSelectCheckInNodes) {
+    select.checkInNodes = () => {
+      syncBoxSelection(mind)
+    }
+  }
+  if (select && origSelectMouseup) {
+    mind.off('mouseup', origSelectMouseup)
+    mind.off('node_mouseup', origSelectMouseup)
+    syncedSelectMouseup = () => {
+      syncBoxSelection(mind)
+      origSelectMouseup.call(select)
+    }
+    mind.on('mouseup', syncedSelectMouseup)
+    mind.on('node_mouseup', syncedSelectMouseup)
   }
 
   const handleRightDragMove = (event: MindmapMouseEventLike, state?: MindmapDragStateLike) => {
@@ -185,6 +301,16 @@ export function attachMindmapDragAndSelectPolicy(mind: MindmapDragPolicyHost): (
     if (guardedSelectMousedown && origSelectMousedown) {
       mind.off('mousedown', guardedSelectMousedown)
       mind.on('mousedown', origSelectMousedown)
+    }
+    if (select && origSelectCheckInNodes) {
+      if (hadOwnCheckInNodes) select.checkInNodes = origSelectCheckInNodes
+      else delete select.checkInNodes
+    }
+    if (syncedSelectMouseup && origSelectMouseup) {
+      mind.off('mouseup', syncedSelectMouseup)
+      mind.off('node_mouseup', syncedSelectMouseup)
+      mind.on('mouseup', origSelectMouseup)
+      mind.on('node_mouseup', origSelectMouseup)
     }
   }
 }

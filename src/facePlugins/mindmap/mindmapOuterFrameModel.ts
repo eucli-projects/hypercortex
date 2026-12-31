@@ -111,6 +111,8 @@ export const DEFAULT_OUTER_FRAME_STYLE: Required<
 
 export type MindmapOuterFrameData = {
   groupId?: string
+  /** 外框覆盖范围：单节点默认 subtree（包裹整棵子树，兼容旧数据）；多选精确建框为 exact（仅包裹实际选中的节点）。 */
+  scope?: 'subtree' | 'exact'
   text?: string
   radius?: number
   strokeWidth?: number
@@ -263,11 +265,12 @@ function isAncestorOf(maybeAncestor: MindmapOuterFrameNodeLike, node: MindmapOut
 /**
  * 解析新建自由外框的目标节点列表：
  * - 过滤根节点与概要节点；
- * - 完整保留已有框内节点与框外节点、跨分支节点与非连续同级节点；
- * - 仅当同时选中了某节点及其后代时归约为顶层祖先（祖先节点已完整包裹子树）。
+ * - exact 模式下（多选建框）原样保留用户选中的每一个节点，不因父节点也被选中而丢弃子节点或吞并其未选兄弟；
+ * - 非 exact 模式下（单节点子树框）归约为顶层祖先。
  */
 export function resolveNewOuterFrameTargets(
   candidates: readonly MindmapOuterFrameNodeLike[],
+  options: { exact?: boolean } = {},
 ): MindmapOuterFrameNodeLike[] {
   const deduped: MindmapOuterFrameNodeLike[] = []
   const seen = new Set<MindmapOuterFrameNodeLike>()
@@ -276,6 +279,7 @@ export function resolveNewOuterFrameTargets(
     seen.add(node)
     deduped.push(node)
   }
+  if (options.exact) return deduped
   return deduped.filter(node => !deduped.some(other => other !== node && isAncestorOf(other, node)))
 }
 
@@ -368,7 +372,11 @@ type WorldBox = {
   y2: number
 }
 
-function measureSubtreeWorldBox(node: MindmapOuterFrameNodeLike, memberSet: Set<MindmapOuterFrameNodeLike>): WorldBox | null {
+function measureNodeWorldBox(
+  node: MindmapOuterFrameNodeLike,
+  memberSet: Set<MindmapOuterFrameNodeLike>,
+  exactOnly: boolean,
+): WorldBox | null {
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
@@ -392,15 +400,20 @@ function measureSubtreeWorldBox(node: MindmapOuterFrameNodeLike, memberSet: Set<
     }
   }
 
-  walkVisibleTree(node, cur => {
-    memberSet.add(cur)
-    includeNode(cur)
-    if (Array.isArray(cur._generalizationList)) {
-      for (const item of cur._generalizationList) {
-        if (item?.generalizationNode) includeNode(item.generalizationNode)
+  if (exactOnly) {
+    memberSet.add(node)
+    includeNode(node)
+  } else {
+    walkVisibleTree(node, cur => {
+      memberSet.add(cur)
+      includeNode(cur)
+      if (Array.isArray(cur._generalizationList)) {
+        for (const item of cur._generalizationList) {
+          if (item?.generalizationNode) includeNode(item.generalizationNode)
+        }
       }
-    }
-  })
+    })
+  }
 
   if (!Number.isFinite(minX) || !Number.isFinite(minY)) return null
   return { x: minX, y: minY, x2: maxX, y2: maxY }
@@ -444,12 +457,13 @@ export function computeOuterFrameWorldRects(
   const working: WorkingRect[] = []
   for (const group of groups) {
     const members = new Set<MindmapOuterFrameNodeLike>()
+    const exactOnly = group.style.scope === 'exact'
     let minX = Infinity
     let minY = Infinity
     let maxX = -Infinity
     let maxY = -Infinity
     for (const node of group.nodes) {
-      const box = measureSubtreeWorldBox(node, members)
+      const box = measureNodeWorldBox(node, members, exactOnly)
       if (!box) continue
       if (box.x < minX) minX = box.x
       if (box.y < minY) minY = box.y

@@ -612,7 +612,10 @@ export function attachMindmapOuterFrame(
     if (options.isReadonly()) return
     const explicit = normalizeNodeArray(appointNodes)
     const rawList = explicit.length > 0 ? explicit : mind.renderer?.activeNodeList ?? []
-    const targets = resolveNewOuterFrameTargets(rawList)
+    const exactCandidates = resolveNewOuterFrameTargets(rawList, { exact: true })
+    if (exactCandidates.length === 0) return
+    const isExactMultiSelect = exactCandidates.length > 1
+    const targets = isExactMultiSelect ? exactCandidates : resolveNewOuterFrameTargets(exactCandidates, { exact: false })
     if (targets.length === 0) return
 
     // 若本次框选目标已隶属于其他外框，自动选用不同色系预设，让交叠/套框一眼可辨。
@@ -633,6 +636,7 @@ export function attachMindmapOuterFrame(
     const groupId = createOuterFrameGroupId()
     const newFrame: MindmapOuterFrameData = {
       ...autoColorPatch,
+      ...(isExactMultiSelect ? { scope: 'exact' as const } : {}),
       ...config,
       groupId,
     }

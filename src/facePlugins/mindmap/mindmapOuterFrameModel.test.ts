@@ -105,8 +105,9 @@ describe('mindmapOuterFrameModel 自由外框数据模型与兼容编解码', ()
     expect(resolveNewOuterFrameTargets([a2, c1])).toEqual([a2, c1])
     // 选了根节点 + 子节点：仅过滤根节点
     expect(resolveNewOuterFrameTargets([root, a1, c1])).toEqual([a1, c1])
-    // 同时选了父节点 b1 及其子节点 a1：父节点已天然包裹子节点，归约为 [b1, c1]
-    expect(resolveNewOuterFrameTargets([b1, a1, c1])).toEqual([b1, c1])
+    // subtree 模式下同时选父节点与子节点会归约为顶层祖先；exact 多选模式下必须精确保留用户选中的每个节点，绝不吞掉未选兄弟
+    expect(resolveNewOuterFrameTargets([b1, a1, c1], { exact: false })).toEqual([b1, c1])
+    expect(resolveNewOuterFrameTargets([b1, a1, c1], { exact: true })).toEqual([b1, a1, c1])
   })
 
   it('collectTreeOuterFrames 跨全树按 groupId 聚合外框，支持交叠、同级嵌套与跨分支外框', () => {
@@ -208,5 +209,39 @@ describe('mindmapOuterFrameModel 自由外框数据模型与兼容编解码', ()
     const next = pickNextOuterFramePreset([first.strokeColor])
     expect(next.strokeColor).not.toBe(first.strokeColor)
     expect(pickNextOuterFramePreset([])).toEqual(first)
+  })
+
+  it('exact 多选外框仅包裹用户实际选中的节点，即使选到了某父节点或小框中的一部分，也绝不顺带吞掉未选中的子节点或整个小框', () => {
+    const root = makeNode('root', { left: 0, top: 100 }, { isRoot: true })
+    // 父节点 p 位于左侧，其 3 个子节点 [a1, a2, a3] 都在小框 small 内
+    const p = makeNode(
+      'p',
+      { left: 180, top: 60, width: 120, height: 28 },
+      { outerFrame: { groupId: 'exact-g', scope: 'exact' } },
+    )
+    const a1 = makeNode(
+      'a1',
+      { left: 360, top: 20, width: 120, height: 28 },
+      {
+        outerFrames: [
+          { groupId: 'small', text: '小框' },
+          { groupId: 'exact-g', scope: 'exact' },
+        ],
+      },
+    )
+    const a2 = makeNode('a2', { left: 360, top: 100, width: 120, height: 28 }, { outerFrame: { groupId: 'small', text: '小框' } })
+    const a3 = makeNode('a3', { left: 360, top: 160, width: 120, height: 28 }, { outerFrame: { groupId: 'small', text: '小框' } })
+    attach(p, [a1, a2, a3])
+    attach(root, [p])
+
+    const rects = computeOuterFrameWorldRects(collectTreeOuterFrames(root))
+    const exactRect = rects.find(r => r.group.groupId === 'exact-g')!
+    const smallRect = rects.find(r => r.group.groupId === 'small')!
+
+    // exact-g 仅选了 [p(top=60..88), a1(top=20..48)]，底边必须停在 p.bottom 附近，绝不能拉下去吞掉 a2(100) 与 a3(160)
+    expect(exactRect.y + exactRect.height).toBeLessThan(a2.top)
+    expect(exactRect.y + exactRect.height).toBeLessThan(a3.top)
+    // 小框 small 依然完整覆盖 [a1, a2, a3]
+    expect(smallRect.y + smallRect.height).toBeGreaterThan(a3.top + a3.height)
   })
 })
