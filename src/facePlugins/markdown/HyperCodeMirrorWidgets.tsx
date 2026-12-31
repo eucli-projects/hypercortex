@@ -439,7 +439,7 @@ export class AssetPlaceholderWidget extends WidgetType {
 
   ignoreEvent(e: Event) {
     const target = e.target instanceof Element ? e.target : null
-    if (target?.closest?.('button, a, input, textarea, select, audio, video')) return true
+    if (target?.closest?.('button, a, input, textarea, select, audio, video, .hc-vp-root')) return true
     return false
   }
 

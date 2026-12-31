@@ -119,13 +119,11 @@ function buildPlayerMarkup(title: string): string {
                 <button type="button" class="hc-vp-chip" data-vp-act="ab-clear">清除</button>
               </div>
               <div class="hc-vp-popover-title">画面与循环</div>
-              <div class="hc-vp-tools-row">
-                <button type="button" class="hc-vp-chip" data-vp-act="loop" data-active="0">${VP_ICONS.loop(14)} 循环</button>
-                <button type="button" class="hc-vp-chip" data-vp-act="rotate">${VP_ICONS.rotate(14)} 旋转</button>
-              </div>
-              <div class="hc-vp-tools-row">
-                <button type="button" class="hc-vp-chip" data-vp-act="aspect">${VP_ICONS.aspect(14)} 铺满/适应</button>
-                <button type="button" class="hc-vp-chip" data-vp-act="screenshot">${VP_ICONS.camera(14)} 截帧</button>
+              <div class="hc-vp-tools-grid">
+                <button type="button" class="hc-vp-chip" data-vp-act="loop" data-active="0">${VP_ICONS.loop(13)} 循环</button>
+                <button type="button" class="hc-vp-chip" data-vp-act="rotate">${VP_ICONS.rotate(13)} 旋转</button>
+                <button type="button" class="hc-vp-chip" data-vp-act="aspect">${VP_ICONS.aspect(13)} 比例</button>
+                <button type="button" class="hc-vp-chip" data-vp-act="screenshot">${VP_ICONS.camera(13)} 截帧</button>
               </div>
             </div>
           </div>
@@ -373,6 +371,10 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
   }
 
   const syncFullscreen = () => {
+    if (!root.isConnected) {
+      document.removeEventListener('fullscreenchange', syncFullscreen)
+      return
+    }
     const active = document.fullscreenElement === root
     fullscreenBtn.innerHTML = active ? VP_ICONS.fullscreenExit(18) : VP_ICONS.fullscreenEnter(18)
     fullscreenBtn.setAttribute('aria-label', active ? '退出全屏' : '全屏')
@@ -458,6 +460,8 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
   }
 
   const stopBoostIfActive = () => {
+    window.removeEventListener('pointerup', stopBoostIfActive)
+    window.removeEventListener('pointercancel', stopBoostIfActive)
     root.setAttribute('data-holding', '0')
     if (boostSavedRate !== null) {
       video.playbackRate = boostSavedRate
@@ -610,6 +614,8 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
   const onStagePointerDown = (event: PointerEvent) => {
     if (event.button !== 0 || video.paused) return
     root.setAttribute('data-holding', '1')
+    window.addEventListener('pointerup', stopBoostIfActive)
+    window.addEventListener('pointercancel', stopBoostIfActive)
   }
 
   const onVolumeInput = () => {
@@ -720,8 +726,6 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
   root.addEventListener('pointerleave', onRootLeave)
   root.addEventListener('keydown', onKeyDown)
   stage.addEventListener('pointerdown', onStagePointerDown)
-  window.addEventListener('pointerup', stopBoostIfActive)
-  window.addEventListener('pointercancel', stopBoostIfActive)
   idleClock.addEventListener('animationend', onIdleClockEnd)
   holdClock.addEventListener('animationend', onHoldClockEnd)
   volSlider.addEventListener('input', onVolumeInput)

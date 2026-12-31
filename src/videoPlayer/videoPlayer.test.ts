@@ -265,9 +265,10 @@ describe('Material 3 Expressive 悬浮岛播放器 DOM 交互与契约', () => {
     expect(mock.getCurrentTime()).toBe(40)
     expect(root.getAttribute('data-playing')).toBe('1')
 
-    // 长按播放画布：holdClock 完成后临时进入 2x，松手后恢复原始倍速
+    // 长按播放画布：按下触发 holding，holdClock 完成后临时进入 2x，松手后恢复原始倍速
     video.playbackRate = 1.25
-    root.setAttribute('data-holding', '1')
+    stage.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }))
+    expect(root.getAttribute('data-holding')).toBe('1')
     root.querySelector<HTMLElement>('[data-vp-hold-clock]')!.dispatchEvent(new Event('animationend'))
     expect(root.getAttribute('data-boost')).toBe('1')
     expect(video.playbackRate).toBe(2)
@@ -284,9 +285,13 @@ describe('Material 3 Expressive 悬浮岛播放器 DOM 交互与契约', () => {
     expect(root.getAttribute('data-rotation')).toBe('90')
   })
 
-  it('播放器样式零渐变、采用应用主题变量与容器查询自适应', () => {
+  it('播放器样式零渐变、采用应用主题变量与容器查询自适应，且与编辑器排版及命中层级隔离', () => {
     expect(MATERIAL_VIDEO_PLAYER_CSS).not.toMatch(/linear-gradient|radial-gradient|conic-gradient/i)
     expect(MATERIAL_VIDEO_PLAYER_CSS).toContain('var(--hc-primary)')
     expect(MATERIAL_VIDEO_PLAYER_CSS).toContain('@container hc-vp')
+    // 回归防线：防止嵌入 CodeMirror 6 时继承 white-space/line-height 或轨道层抢占下方控制行点击命中
+    expect(MATERIAL_VIDEO_PLAYER_CSS).toMatch(/\.hc-vp-root\{[^}]*white-space:normal;/)
+    expect(MATERIAL_VIDEO_PLAYER_CSS).toMatch(/\.hc-vp-track\{[^}]*pointer-events:none;/)
+    expect(MATERIAL_VIDEO_PLAYER_CSS).toMatch(/\.hc-vp-row\{[^}]*z-index:2;/)
   })
 })
