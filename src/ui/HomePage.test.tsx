@@ -133,4 +133,20 @@ describe('HomePage 动态几何主页', () => {
     expect(host!.querySelectorAll('[data-home-recent-note]')).toHaveLength(0)
     expect(host!.textContent).toContain('还没有笔记')
   })
+
+  it('主页标题与主视觉使用容器内联尺寸自适应缩放，避免双侧边栏展开或窄窗时被右侧拼贴遮挡', () => {
+    renderHome('claude-paper')
+    const hero = host!.querySelector<HTMLElement>('[data-home-hero="1"]')
+    const titleShell = host!.querySelector<HTMLElement>('[data-home-title-shell="1"]')
+    const title = host!.querySelector<HTMLElement>('[data-home-title="1"]')
+    expect(hero).not.toBeNull()
+    expect(titleShell).not.toBeNull()
+    expect(title).not.toBeNull()
+    expect(title!.getAttribute('aria-label')).toBe('HyperCortex')
+
+    const titleShellStyle = window.getComputedStyle(titleShell!)
+    expect(titleShellStyle.containerType).toBe('inline-size')
+    const titleStyle = window.getComputedStyle(title!)
+    expect(titleStyle.fontSize).toContain('cqi')
+  })
 })
