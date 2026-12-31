@@ -4,7 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-// plyr 在模块求值阶段即读取 window.matchMedia，须在导入 FavoritesSidebarPanel 前补齐 jsdom 缺失接口。
+// jsdom 环境缺少 window.matchMedia，提前补齐供界面组件测试读取。
 vi.hoisted(() => {
   ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
   if (typeof window !== 'undefined' && !window.matchMedia) {
