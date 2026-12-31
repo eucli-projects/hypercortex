@@ -87,6 +87,23 @@ export function MarkdownEditView({ content, visible, onChange, viewState, onView
     void handlePasteFiles(files, insertText)
   }, [content, handlePasteFiles, onChange])
 
+  const handleOpenNoteRef = React.useCallback(
+    (noteId: string, faceId?: string) => {
+      const meta = context.getNoteMeta(noteId)
+      if (!meta) {
+        void context.gateway.host.toast('此笔记不存在')
+        return
+      }
+      const entry = context.noteIndexMap?.[noteId]
+      if (faceId && entry?.faceIds && entry.faceIds.length > 0 && !entry.faceIds.includes(faceId)) {
+        void context.gateway.host.toast('引用的面已失效')
+        return
+      }
+      context.onOpenNote(meta, faceId || undefined)
+    },
+    [context],
+  )
+
   const mode = viewState.mode === 'source' ? 'source' : 'live'
 
   const dialogs = <MarkdownPreviewDialogs preview={preview} />
@@ -111,8 +128,8 @@ export function MarkdownEditView({ content, visible, onChange, viewState, onView
             alignItems: 'flex-start',
             fontSize: 14,
             lineHeight: 1.7,
-            color: '#1f2937',
-            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+            color: 'var(--hc-text)',
+            fontFamily: 'var(--hc-md-code-font, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace)',
             '& textarea': { padding: 0, resize: 'none' },
           }}
         />
@@ -129,6 +146,7 @@ export function MarkdownEditView({ content, visible, onChange, viewState, onView
         placeholder={uploading ? '正在上传粘贴的附件...' : '开始编辑正文...'}
         minHeight={400}
         onBlockRendered={handleBlockRendered}
+        onOpenNoteRef={handleOpenNoteRef}
         active={visible}
         refreshToken={context.noteIndexMap}
         noteIndexMap={context.noteIndexMap}
