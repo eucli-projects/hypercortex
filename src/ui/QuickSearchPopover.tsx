@@ -2,7 +2,6 @@ import * as React from 'react'
 import {
   Box,
   CircularProgress,
-  ClickAwayListener,
   InputBase,
   Paper,
   Popper,
@@ -112,12 +111,6 @@ export function QuickSearchPopover(props: Props) {
     }
   }, [viewportTick])
 
-  React.useEffect(() => {
-    if (!open) return
-    const raf = requestAnimationFrame(() => inputRef.current?.focus())
-    return () => cancelAnimationFrame(raf)
-  }, [open])
-
   // 过滤项事实源：可搜维度、面类型、附件类型全部由后端出口动态给出。
   React.useEffect(() => {
     if (!open || catalog) return
@@ -187,18 +180,34 @@ export function QuickSearchPopover(props: Props) {
     const anchor = triggerEl
     const root = popperRootRef.current
     if (!root) return
-    const closeIfFocusOutside = () => {
-      const active = document.activeElement
-      if (!active) return
-      if (anchor && (anchor === active || anchor.contains(active))) return
-      if (root.contains(active)) return
+
+    // 先同步聚焦输入框（若刚从隐藏切显则下一帧补聚焦），再挂载外部 pointerdown 与 focusin 监听，
+    // 彻底消除从主页「快速搜索」等非顶栏入口点击打开时的同次点击冒泡与焦点竞态误关。
+    inputRef.current?.focus()
+    const raf = requestAnimationFrame(() => inputRef.current?.focus())
+
+    const isInsideOrTrigger = (node: EventTarget | null): boolean => {
+      if (!(node instanceof Node)) return false
+      if (root.contains(node)) return true
+      if (anchor && (anchor === node || anchor.contains(node))) return true
+      return false
+    }
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (isInsideOrTrigger(e.target)) return
       onClose()
     }
-    const timer = setTimeout(closeIfFocusOutside, 0)
-    const onFocusIn = () => closeIfFocusOutside()
+
+    const onFocusIn = (e: FocusEvent) => {
+      if (isInsideOrTrigger(e.target)) return
+      onClose()
+    }
+
+    window.addEventListener('pointerdown', onPointerDown, true)
     window.addEventListener('focusin', onFocusIn, true)
     return () => {
-      clearTimeout(timer)
+      cancelAnimationFrame(raf)
+      window.removeEventListener('pointerdown', onPointerDown, true)
       window.removeEventListener('focusin', onFocusIn, true)
     }
   }, [onClose, open, triggerEl])
@@ -236,24 +245,16 @@ export function QuickSearchPopover(props: Props) {
       sx={{ zIndex: 2000 }}
     >
       <Box ref={popperRootRef} sx={{ pt: 0.75 }}>
-        <ClickAwayListener
-          onClickAway={(e: any) => {
-            if (!open) return
-            const anchor = triggerEl
-            if (anchor && e?.target && (anchor === e.target || anchor.contains(e.target))) return
-            onClose()
+        <Paper
+          elevation={10}
+          sx={{
+            width: 630,
+            maxWidth: 'min(780px, calc(100vw - 24px))',
+            borderRadius: 3,
+            overflow: 'hidden',
+            boxShadow: '0 22px 56px rgba(15,23,42,.22)',
           }}
         >
-          <Paper
-            elevation={10}
-            sx={{
-              width: 630,
-              maxWidth: 'min(780px, calc(100vw - 24px))',
-              borderRadius: 3,
-              overflow: 'hidden',
-              boxShadow: '0 22px 56px rgba(15,23,42,.22)',
-            }}
-          >
             <Box sx={{ px: 1.25, py: 1, display: 'flex', alignItems: 'center', gap: 1 }}>
               <SearchRoundedIcon sx={{ color: 'rgba(0,0,0,.46)', fontSize: 18 }} />
               <InputBase
@@ -507,7 +508,6 @@ export function QuickSearchPopover(props: Props) {
               ) : null}
             </Box>
           </Paper>
-        </ClickAwayListener>
       </Box>
     </Popper>
   )

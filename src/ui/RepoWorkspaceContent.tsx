@@ -234,7 +234,10 @@ export function RepoWorkspaceModalBody(props: { orchestration: RepoWorkspaceOrch
           onOpenIndex={() => o.navigatePage('index')}
           onOpenAttachments={() => o.navigatePage('attachments')}
           onOpenAllNotes={() => o.navigatePage('all-notes')}
-          onOpenSearch={() => o.setQuickSearchOpen(true)}
+          onOpenSearch={() => {
+            o.setOpenModalPage(null)
+            o.setQuickSearchOpen(true)
+          }}
           onOpenNote={note => void o.handleOpenNote(note)}
         />
       )
