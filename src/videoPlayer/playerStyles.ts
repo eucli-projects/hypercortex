@@ -126,7 +126,7 @@ export const MATERIAL_VIDEO_PLAYER_CSS = `
   pointer-events:none;
   transition:opacity 300ms cubic-bezier(0.32, 0.72, 0, 1), transform 340ms cubic-bezier(0.32, 0.72, 0, 1);
 }
-.hc-vp-root[data-playing="1"][data-idle="1"][data-menu-open="0"][data-scrubbing="0"] .hc-vp-top{
+.hc-vp-root[data-idle="1"][data-menu-open="0"][data-scrubbing="0"] .hc-vp-top{
   opacity:0;
   transform:translate3d(0, -10px, 0);
 }
@@ -215,7 +215,8 @@ export const MATERIAL_VIDEO_PLAYER_CSS = `
 .hc-vp-center-play:active{
   transform:translate3d(-50%, -50%, 0) scale(0.93);
 }
-.hc-vp-root[data-playing="1"] .hc-vp-center-play{
+.hc-vp-root[data-playing="1"] .hc-vp-center-play,
+.hc-vp-root[data-idle="1"][data-menu-open="0"][data-scrubbing="0"] .hc-vp-center-play{
   opacity:0;
   pointer-events:none;
   transform:translate3d(-50%, -50%, 0) scale(0.76);
@@ -334,7 +335,7 @@ export const MATERIAL_VIDEO_PLAYER_CSS = `
   gap:8px;
   transition:opacity 280ms cubic-bezier(0.32, 0.72, 0, 1), transform 340ms cubic-bezier(0.32, 0.72, 0, 1);
 }
-.hc-vp-root[data-playing="1"][data-idle="1"][data-menu-open="0"][data-scrubbing="0"] .hc-vp-island{
+.hc-vp-root[data-idle="1"][data-menu-open="0"][data-scrubbing="0"] .hc-vp-island{
   opacity:0;
   pointer-events:none;
   transform:translate3d(0, 100%, 0);

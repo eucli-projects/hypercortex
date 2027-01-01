@@ -819,10 +819,11 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
 
   const onRootLeave = () => {
     stopBoostIfActive()
-    if (!video.paused && openPopover === 'none' && !scrubbing) root.setAttribute('data-idle', '1')
+    if (openPopover === 'none' && !scrubbing) root.setAttribute('data-idle', '1')
   }
 
   root.addEventListener('click', onRootClick)
+  root.addEventListener('pointerenter', restartIdleClock)
   root.addEventListener('pointermove', restartIdleClock)
   root.addEventListener('pointerleave', onRootLeave)
   root.addEventListener('keydown', onKeyDown)
@@ -861,6 +862,7 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
     speedPopoverCtrl.dispose()
     thumbPreviewer.dispose()
     root.removeEventListener('click', onRootClick)
+    root.removeEventListener('pointerenter', restartIdleClock)
     root.removeEventListener('pointermove', restartIdleClock)
     root.removeEventListener('pointerleave', onRootLeave)
     root.removeEventListener('keydown', onKeyDown)
