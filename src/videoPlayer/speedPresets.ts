@@ -11,9 +11,9 @@ export const MAX_VIDEO_SPEED_RATE = 8
 export const MAX_VIDEO_SPEED_PRESETS = 12
 
 export const DEFAULT_VIDEO_SPEED_PRESETS: readonly VideoSpeedPresetV1[] = [
-  { id: 'preset-1_5x', rate: 1.5, shortcut: 'Z' },
-  { id: 'preset-2x', rate: 2, shortcut: 'X' },
-  { id: 'preset-3x', rate: 3, shortcut: 'C' },
+  { id: 'preset-1_5x', rate: 1.5, shortcut: '' },
+  { id: 'preset-2x', rate: 2, shortcut: '' },
+  { id: 'preset-3x', rate: 3, shortcut: '' },
 ]
 
 const CANDIDATE_RATES = [1.25, 1.5, 1.75, 2, 2.5, 3, 0.75, 0.5, 4, 1.1]

@@ -54,10 +54,13 @@ export function createSpeedPopoverController(opts: SpeedPopoverControllerOptions
       ? `<div class="hc-vp-preset-chips">${presets
           .map(preset => {
             const active = activePresetId === preset.id
-            const badge = preset.shortcut
-              ? `<kbd class="hc-vp-keycap">${escapeHtml(preset.shortcut)}</kbd>`
-              : '<span class="hc-vp-keycap hc-vp-keycap--empty">无键</span>'
-            return `<button type="button" class="hc-vp-preset-chip" data-vp-preset-id="${escapeHtml(preset.id)}" data-active="${active ? '1' : '0'}" title="${active ? '再次按下或点击还原原速' : '点击或按快捷键切入此预设'}"><span>${formatSpeedBadge(preset.rate)}</span>${badge}</button>`
+            const badge = preset.shortcut ? `<kbd class="hc-vp-keycap">${escapeHtml(preset.shortcut)}</kbd>` : ''
+            const title = active
+              ? '再次按下或点击还原原速'
+              : preset.shortcut
+                ? `点击或按 ${preset.shortcut} 切入此预设`
+                : '点击切入此预设（可在「管理」中绑定快捷键）'
+            return `<button type="button" class="hc-vp-preset-chip" data-vp-preset-id="${escapeHtml(preset.id)}" data-active="${active ? '1' : '0'}" title="${escapeHtml(title)}"><span>${formatSpeedBadge(preset.rate)}</span>${badge}</button>`
           })
           .join('')}</div>`
       : '<div class="hc-vp-preset-empty">暂无倍速预设，点右上角「管理」新增</div>'

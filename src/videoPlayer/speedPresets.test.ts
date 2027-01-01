@@ -75,9 +75,11 @@ function mockPlaybackRate(video: HTMLVideoElement, initialRate = 1) {
 }
 
 describe('视频倍速预设领域模型与往返切换状态机', () => {
-  it('旧版设置缺省时自动补齐默认预设，显式空数组原样保留，归一化满足幂等与边界收敛', () => {
+  it('旧版设置缺省时自动补齐默认预设（默认不预绑任何快捷键），显式空数组原样保留，归一化满足幂等与边界收敛', () => {
     const legacy = sanitizeAppSettingsForSave({ version: 1 })
     expect(legacy.videoSpeedPresets).toEqual(DEFAULT_VIDEO_SPEED_PRESETS)
+    expect(legacy.videoSpeedPresets?.map(item => item.rate)).toEqual([1.5, 2, 3])
+    expect(legacy.videoSpeedPresets?.every(item => item.shortcut === '')).toBe(true)
 
     const cleared = sanitizeAppSettingsForSave({ version: 1, videoSpeedPresets: [] })
     expect(cleared.videoSpeedPresets).toEqual([])
@@ -161,6 +163,9 @@ describe('视频倍速预设领域模型与往返切换状态机', () => {
 
   it('支持增删改预设及快捷键自动去重，并正确匹配键盘事件', () => {
     let list = normalizeVideoSpeedPresets(undefined)
+    list = updateVideoSpeedPresetShortcut(list, list[0].id, 'z')
+    expect(list[0].shortcut).toBe('Z')
+
     const added = createVideoSpeedPreset(list)
     list = [...list, added]
     list = updateVideoSpeedPresetRate(list, added.id, 2.25)
@@ -186,7 +191,7 @@ describe('视频倍速预设领域模型与往返切换状态机', () => {
 })
 
 describe('播放器 DOM 快捷键与倍速预设管理浮层集成', () => {
-  it('按预设快捷键在 1x -> 1.5x -> 2x -> 1x 间流畅往返，且不劫持输入框打字', () => {
+  it('默认预设不预绑快捷键；用户自主绑定后在 1x -> 1.5x -> 2x -> 1x 间流畅往返，且不劫持输入框打字', () => {
     const wrap = buildVideoPlayer('blob:speed-preset-demo', '倍速预设演示', 760)
     document.body.appendChild(wrap)
     const video = wrap.querySelector('video')!
@@ -194,7 +199,21 @@ describe('播放器 DOM 快捷键与倍速预设管理浮层集成', () => {
     const root = wrap.querySelector<HTMLElement>('.hc-vp-root')!
     const speedTrigger = root.querySelector<HTMLButtonElement>('[data-vp-act="speed-menu"]')!
 
-    // 默认预设 Z=1.5x, X=2x, C=3x
+    // 默认预设无快捷键：按 Z/X/C 均不应误触发倍速切换，且浮层胶囊不渲染空键帽
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', bubbles: true }))
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', bubbles: true }))
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true }))
+    expect(mock.getRate()).toBe(1)
+    expect(root.querySelectorAll('.hc-vp-keycap')).toHaveLength(0)
+
+    // 用户自行绑定 Z=1.5x、X=2x 后往返切换立即生效
+    saveVideoSpeedPresets([
+      { id: 'preset-1_5x', rate: 1.5, shortcut: 'Z' },
+      { id: 'preset-2x', rate: 2, shortcut: 'X' },
+      { id: 'preset-3x', rate: 3, shortcut: '' },
+    ])
+    expect(root.querySelectorAll('.hc-vp-keycap')).toHaveLength(2)
+
     root.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', bubbles: true }))
     expect(mock.getRate()).toBe(1.5)
     expect(speedTrigger.textContent?.trim()).toBe('1.5x')
