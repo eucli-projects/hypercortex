@@ -3,6 +3,7 @@ import * as React from 'react'
 import { CustomScrollField } from './CustomScrollField'
 import type { ListChildItem } from './listDocument'
 import { ChevronIcon, DotsIcon, PlusIcon } from './listIcons'
+import { shouldHandleReadToggleClick } from './listReadToggle'
 import type { ListDragOverIndicator, ListPointerHandlers } from './useListPointerDnd'
 
 export type ListSubRowProps = {
@@ -22,6 +23,7 @@ export type ListSubRowProps = {
   onTextChange: (next: string) => void
   onFocusText: () => void
   onToggleFold: (focusAfterExpand: boolean) => void
+  onWrappedMultiLineChange?: (childId: string, wrapped: boolean) => void
   onInsertBelow: () => void
   onOpenMenu: (anchor: HTMLElement) => void
 }
@@ -50,17 +52,30 @@ export function ListSubRow(props: ListSubRowProps): React.ReactNode {
     onTextChange,
     onFocusText,
     onToggleFold,
+    onWrappedMultiLineChange,
     onInsertBelow,
     onOpenMenu,
   } = props
 
   const foldWrapRef = React.useRef<HTMLDivElement | null>(null)
+  const [isWrappedMultiLine, setIsWrappedMultiLine] = React.useState(false)
   const extraLines = Math.max(0, child.text.split(/\r?\n/).length - 1)
+  const hasMultiLineContent = extraLines > 0 || isWrappedMultiLine
+  const isReadToggleable = readonly && hasMultiLineContent
   const dragOverPos = dragOver?.level === 2 && dragOver.id === child.id ? dragOver.position : null
+
+  const handleMultiLineChange = React.useCallback(
+    (multiLine: boolean) => {
+      setIsWrappedMultiLine(multiLine)
+      onWrappedMultiLineChange?.(child.id, multiLine)
+    },
+    [child.id, onWrappedMultiLineChange],
+  )
 
   const classNames = [
     'hc-list-sub-row',
     !readonly ? 'is-editing-drag' : '',
+    isReadToggleable ? 'is-read-toggleable' : '',
     isFolded ? 'is-folded' : '',
     isJustAdded ? 'hc-list-row-enter' : '',
     isMenuOpen ? 'is-menu-open' : '',
@@ -72,8 +87,8 @@ export function ListSubRow(props: ListSubRowProps): React.ReactNode {
     .join(' ')
 
   const foldBtnTitle = isFolded ? '展开全部多行内容' : '收起为仅显示第一行'
-  // 阅读态下只有真正的多行内容需要展开/收起入口；单行只读文本无需展示收放箭头。
-  const showReadFoldBtn = readonly && extraLines > 0
+  // 阅读态下只有真正的多行内容（含自动折行长段）需要展开/收起入口；单行只读文本无需展示收放箭头。
+  const showReadFoldBtn = isReadToggleable
 
   return (
     <div
@@ -83,6 +98,16 @@ export function ListSubRow(props: ListSubRowProps): React.ReactNode {
       data-tone={child.tone}
       data-folded={isFolded ? '1' : '0'}
       className={classNames}
+      onClick={
+        readonly
+          ? e => {
+              e.stopPropagation()
+              if (!isReadToggleable) return
+              if (!shouldHandleReadToggleClick(e)) return
+              onToggleFold(false)
+            }
+          : undefined
+      }
       {...pointerHandlers}
     >
       <div
@@ -106,9 +131,14 @@ export function ListSubRow(props: ListSubRowProps): React.ReactNode {
             ariaLabel={`二级子项 ${index + 1}`}
             onFocus={onFocusText}
             onChange={onTextChange}
-            onSurfaceMouseDown={() => {
-              if (isFolded) onToggleFold(!readonly)
-            }}
+            onMultiLineChange={handleMultiLineChange}
+            onSurfaceMouseDown={
+              !readonly
+                ? () => {
+                    if (isFolded) onToggleFold(true)
+                  }
+                : undefined
+            }
             onKeyDown={e => {
               if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                 e.preventDefault()
