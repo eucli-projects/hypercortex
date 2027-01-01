@@ -39,6 +39,13 @@ export function resolveFaceTitle(snapshot: HyperCortexNoteVersionSnapshot | null
   return String(face.title || '').trim() || resolveFaceKindLabel(face.kind)
 }
 
+export type VersionDiffBaseline = {
+  beforeContent: string
+  caption: string
+  isInitialVersion: boolean
+  isFaceNewlyAdded: boolean
+}
+
 export function buildVersionTimelineItems(
   versions: readonly HyperCortexNoteVersionSummary[],
   selectedVersionId: string,
@@ -51,4 +58,47 @@ export function buildVersionTimelineItems(
     isLatest: index === 0,
     isSelected: item.versionId === selectedVersionId,
   }))
+}
+
+/** 按时间线降序列表找到当前所选版本的紧邻上一历史版本；首个版本无前驱则返回 null。 */
+export function findPreviousVersionSummary(
+  versions: readonly HyperCortexNoteVersionSummary[],
+  selectedVersionId: string,
+): HyperCortexNoteVersionSummary | null {
+  if (!selectedVersionId) return null
+  const idx = versions.findIndex(item => item.versionId === selectedVersionId)
+  if (idx < 0 || idx + 1 >= versions.length) return null
+  return versions[idx + 1] || null
+}
+
+/** 解析当前所选面在 Diff 视图中的对比基线源码与说明文案。 */
+export function resolveDiffBaseline(
+  previousVersion: HyperCortexNoteVersionSummary | null,
+  previousSnapshot: HyperCortexNoteVersionSnapshot | null,
+  faceId: string,
+): VersionDiffBaseline {
+  if (!previousVersion) {
+    return {
+      beforeContent: '',
+      caption: '首个历史版本 · 全部为新增源码',
+      isInitialVersion: true,
+      isFaceNewlyAdded: false,
+    }
+  }
+  const prevName = String(previousVersion.commitName || '').trim() || '未命名版本'
+  const prevFace = faceId ? previousSnapshot?.faces?.[faceId] : undefined
+  if (!prevFace) {
+    return {
+      beforeContent: '',
+      caption: `对比上一版本「${prevName}」· 此面为本版新增`,
+      isInitialVersion: false,
+      isFaceNewlyAdded: true,
+    }
+  }
+  return {
+    beforeContent: String(prevFace.content || ''),
+    caption: `对比上一版本「${prevName}」`,
+    isInitialVersion: false,
+    isFaceNewlyAdded: false,
+  }
 }

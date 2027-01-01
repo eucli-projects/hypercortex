@@ -693,10 +693,6 @@ export const MATERIAL_VIDEO_PLAYER_CSS = `
   background:rgba(0, 0, 0, 0.22);
   color:var(--hc-surface);
 }
-.hc-vp-keycap--empty{
-  opacity:0.55;
-  font-weight:600;
-}
 .hc-vp-preset-empty{
   padding:8px 6px;
   border-radius:10px;

@@ -12,6 +12,7 @@ export const markdownFaceViewPlugin: FaceViewPlugin = {
   ReadView: MarkdownReadView,
   EditView: MarkdownEditView,
   ContentPreview: MarkdownFaceContentPreview,
+  supportsTextDiff: true,
   createContentStore: ({ initialContent, savedContent }) => createTextContentStore(initialContent, savedContent ?? initialContent),
   extractRefs: extractMarkdownFaceRefs,
 }

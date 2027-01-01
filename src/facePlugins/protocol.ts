@@ -151,6 +151,8 @@ export type FaceViewPlugin = {
   createContentStore: (input: { faceId: string; initialContent: string; savedContent?: string }) => FaceContentStore
   /** 只读内容预览（版本历史等宿主场景）；缺省时宿主按纯文本展示内容。 */
   ContentPreview?: React.ComponentType<FaceContentPreviewProps>
+  /** 是否支持在版本历史中以纯源码 Diff 视图对比上一版本（文本、HTML 等源码面置 true）。 */
+  supportsTextDiff?: boolean
   /** 从面内容提取系统引用（面自己的语言规则，如代码区域屏蔽）；缺省表示该面不产出引用。 */
   extractRefs?: (content: string) => NoteRef[]
   /** 面专属快捷键声明清单：宿主按此自动渲染设置项与顶部提示，并把生效键位回传给视窗。 */

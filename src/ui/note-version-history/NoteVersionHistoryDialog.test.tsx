@@ -30,7 +30,9 @@ import { NoteVersionHistoryDialog } from './NoteVersionHistoryDialog'
 import {
   VERSION_HISTORY_MODAL_HEIGHT,
   buildVersionTimelineItems,
+  findPreviousVersionSummary,
   formatVersionTimestamp,
+  resolveDiffBaseline,
   resolveOrderedFaceIds,
 } from './versionHistoryModel'
 
@@ -68,6 +70,7 @@ function makeFaceManifest(id: string, kind: string, title: string, file: string)
 }
 
 const TEXT_FACE = makeFaceManifest('text', 'markdown', '正文', 'text.md')
+const HTML_FACE = makeFaceManifest('page', 'html', 'HTML 面', 'page.html')
 const NOTES_FACE = makeFaceManifest('notes', 'unknown', '原始备注', 'notes.txt')
 
 const SAMPLE_VERSIONS: HyperCortexNoteVersionSummary[] = [
@@ -108,14 +111,18 @@ const SAMPLE_SNAPSHOTS: Record<string, HyperCortexNoteVersionSnapshot> = {
       tags: ['设计'],
       createdAtMs: SAMPLE_VERSIONS[1].createdAtMs,
       updatedAtMs: SAMPLE_VERSIONS[0].createdAtMs,
-      faceOrder: ['text', 'notes'],
-      faces: { text: TEXT_FACE, notes: NOTES_FACE },
+      faceOrder: ['text', 'page', 'notes'],
+      faces: { text: TEXT_FACE, page: HTML_FACE, notes: NOTES_FACE },
       resources: [],
     },
     faces: {
       text: {
         manifest: TEXT_FACE,
         content: '# 第二版标题\n\n这是一段 **富文本预览** 内容，包含公式 $E = mc^2$ 与双向引用 [[note_id=n2|face=mindmap|title=关联导图]]。',
+      },
+      page: {
+        manifest: HTML_FACE,
+        content: '<section><h1>新版页面</h1></section>',
       },
       notes: {
         manifest: NOTES_FACE,
@@ -139,14 +146,18 @@ const SAMPLE_SNAPSHOTS: Record<string, HyperCortexNoteVersionSnapshot> = {
       tags: [],
       createdAtMs: SAMPLE_VERSIONS[1].createdAtMs,
       updatedAtMs: SAMPLE_VERSIONS[1].createdAtMs,
-      faceOrder: ['text'],
-      faces: { text: TEXT_FACE },
+      faceOrder: ['text', 'page'],
+      faces: { text: TEXT_FACE, page: HTML_FACE },
       resources: [],
     },
     faces: {
       text: {
         manifest: TEXT_FACE,
         content: '# 初稿\n\n第一版内容。',
+      },
+      page: {
+        manifest: HTML_FACE,
+        content: '<section><h1>初版页面</h1></section>',
       },
     },
   },
@@ -223,7 +234,19 @@ describe('versionHistoryModel 纯领域视图模型', () => {
     expect(VERSION_HISTORY_MODAL_HEIGHT).toBe('min(88vh, 840px)')
     expect(formatVersionTimestamp(0)).toBe('')
     expect(formatVersionTimestamp(new Date(2026, 11, 31, 9, 5).getTime())).toBe('2026/12/31 09:05')
-    expect(resolveOrderedFaceIds(SAMPLE_SNAPSHOTS.v2)).toEqual(['text', 'notes'])
+    expect(resolveOrderedFaceIds(SAMPLE_SNAPSHOTS.v2)).toEqual(['text', 'page', 'notes'])
+    expect(findPreviousVersionSummary(SAMPLE_VERSIONS, 'v2')?.versionId).toBe('v1')
+    expect(findPreviousVersionSummary(SAMPLE_VERSIONS, 'v1')).toBeNull()
+    expect(resolveDiffBaseline(SAMPLE_VERSIONS[1], SAMPLE_SNAPSHOTS.v1, 'text')).toMatchObject({
+      beforeContent: '# 初稿\n\n第一版内容。',
+      isInitialVersion: false,
+      isFaceNewlyAdded: false,
+    })
+    expect(resolveDiffBaseline(null, null, 'text')).toMatchObject({
+      beforeContent: '',
+      isInitialVersion: true,
+      isFaceNewlyAdded: false,
+    })
 
     const items = buildVersionTimelineItems(SAMPLE_VERSIONS, 'v1')
     expect(items[0]).toMatchObject({ versionId: 'v2', isLatest: true, isSelected: false })
@@ -310,9 +333,79 @@ describe('NoteVersionHistoryDialog 无线条单栏视野重构契约与交互', 
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it('文本面与 HTML 面支持切换统一代码 Diff 视图（对比上一版本），非源码面自动隐藏 Diff 开关', async () => {
+    const { gateway } = makeGateway()
+    renderDialog({ gateway })
+    await flush()
+    await flush()
+
+    // 文本面默认处于预览态，且顶部存在「预览 / Diff」切换开关
+    expect(document.querySelector('[data-version-view-mode-switch]')).not.toBeNull()
+    expect(document.querySelector('.hc-render')).not.toBeNull()
+
+    // 点击 Diff 切入统一代码源码差异视图：不再渲染富文本，展示增删源码与行号
+    const diffBtn = document.querySelector<HTMLElement>('[data-version-mode-diff]')!
+    act(() => {
+      diffBtn.click()
+    })
+    expect(document.querySelector('.hc-render')).toBeNull()
+    const diffView = document.querySelector('[data-version-diff-view]')
+    expect(diffView).not.toBeNull()
+    expect(diffView?.textContent).toContain('初稿立项')
+    expect(diffView?.querySelectorAll('[data-diff-line-kind="removed"]').length).toBeGreaterThan(0)
+    expect(diffView?.querySelectorAll('[data-diff-line-kind="added"]').length).toBeGreaterThan(0)
+    expect(diffView?.textContent).toContain('# 初稿')
+    expect(diffView?.textContent).toContain('# 第二版标题')
+
+    // 切换到 HTML 面：同样支持源码 Diff 视图
+    const htmlTab = Array.from(document.querySelectorAll<HTMLElement>('[data-version-face-tab]')).find(el =>
+      el.textContent?.includes('HTML 面'),
+    )!
+    act(() => {
+      htmlTab.click()
+    })
+    expect(document.querySelector('[data-version-view-mode-switch]')).not.toBeNull()
+    expect(document.querySelector('[data-version-diff-view]')?.textContent).toContain('初版页面')
+    expect(document.querySelector('[data-version-diff-view]')?.textContent).toContain('新版页面')
+
+    // 切换到非文字源码面（原始备注/导图/清单等）：自动隐藏 Diff 开关并回到正常内容展示
+    const nonDiffTab = Array.from(document.querySelectorAll<HTMLElement>('[data-version-face-tab]')).find(el =>
+      el.textContent?.includes('原始备注'),
+    )!
+    act(() => {
+      nonDiffTab.click()
+    })
+    expect(document.querySelector('[data-version-view-mode-switch]')).toBeNull()
+    expect(document.querySelector('[data-version-diff-view]')).toBeNull()
+    expect(document.body.textContent).toContain('plain text fallback note')
+
+    // 切回文本面并选中首个历史版本 v1：显示全部为新增源码
+    const textTab = Array.from(document.querySelectorAll<HTMLElement>('[data-version-face-tab]')).find(el =>
+      el.textContent?.includes('正文'),
+    )!
+    act(() => {
+      textTab.click()
+    })
+    const v1Card = document.querySelector<HTMLElement>('[data-version-card="v1"]')!
+    act(() => {
+      v1Card.click()
+    })
+    await flush()
+    await flush()
+    const initialDiff = document.querySelector('[data-version-diff-view]')
+    expect(initialDiff?.textContent).toContain('首个历史版本')
+    expect(initialDiff?.querySelectorAll('[data-diff-line-kind="removed"]').length).toBe(0)
+    expect(initialDiff?.querySelectorAll('[data-diff-line-kind="added"]').length).toBeGreaterThan(0)
+  })
+
   it('源码门禁：版本历史弹窗目录严禁引入 Divider、DialogActions、渐变或硬边框线', () => {
     const dir = path.resolve(__dirname)
-    const files = ['NoteVersionHistoryDialog.tsx', 'VersionTimelineList.tsx', 'VersionSnapshotStage.tsx']
+    const files = [
+      'NoteVersionHistoryDialog.tsx',
+      'VersionTimelineList.tsx',
+      'VersionSnapshotStage.tsx',
+      'VersionTextDiffView.tsx',
+    ]
     for (const file of files) {
       const code = fs.readFileSync(path.join(dir, file), 'utf8')
       expect(code).not.toMatch(/\bDivider\b/)

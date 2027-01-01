@@ -1,37 +1,65 @@
 import * as React from 'react'
+import DifferenceRoundedIcon from '@mui/icons-material/DifferenceRounded'
 import RestoreRoundedIcon from '@mui/icons-material/RestoreRounded'
 import AutoStoriesRoundedIcon from '@mui/icons-material/AutoStoriesRounded'
 import { Box, Button, Typography } from '@mui/material'
 
-import type { HyperCortexNoteVersionSnapshot } from '../../noteVersions'
+import type { HyperCortexNoteVersionSnapshot, HyperCortexNoteVersionSummary } from '../../noteVersions'
 import { getFaceViewPlugin } from '../../facePlugins'
-import { formatVersionTimestamp, resolveFaceTitle, resolveOrderedFaceIds } from './versionHistoryModel'
+import {
+  formatVersionTimestamp,
+  resolveDiffBaseline,
+  resolveFaceTitle,
+  resolveOrderedFaceIds,
+} from './versionHistoryModel'
+import { VersionTextDiffView } from './VersionTextDiffView'
+
+export type VersionSnapshotViewMode = 'preview' | 'diff'
 
 type VersionSnapshotStageProps = {
   snapshot: HyperCortexNoteVersionSnapshot | null
+  previousVersion: HyperCortexNoteVersionSummary | null
+  previousSnapshot: HyperCortexNoteVersionSnapshot | null
   selectedFaceId: string
+  viewMode: VersionSnapshotViewMode
   loading: boolean
+  loadingPrevious: boolean
   restoring: boolean
   publishing: boolean
   onSelectFace: (faceId: string) => void
+  onChangeViewMode: (mode: VersionSnapshotViewMode) => void
   onRequestRestore: () => void
 }
 
-/** 右侧无线条快照阅读纸面：顶区承载快照标题、回溯动作与分段式面切换胶囊，下方大视野展示富内容。 */
+/** 右侧无线条快照阅读纸面：顶区承载快照标题、源码 Diff 切换、回溯动作与面切换胶囊，下方大视野展示富内容或统一源码差异。 */
 export function VersionSnapshotStage({
   snapshot,
+  previousVersion,
+  previousSnapshot,
   selectedFaceId,
+  viewMode,
   loading,
+  loadingPrevious,
   restoring,
   publishing,
   onSelectFace,
+  onChangeViewMode,
   onRequestRestore,
 }: VersionSnapshotStageProps): React.ReactNode {
   const faceIds = resolveOrderedFaceIds(snapshot)
   const selectedFace = selectedFaceId ? snapshot?.faces?.[selectedFaceId] : null
-  const FaceContentPreview = selectedFace ? getFaceViewPlugin(selectedFace.manifest.kind)?.ContentPreview : undefined
-  const isCanvasPreview = Boolean(selectedFace && FaceContentPreview && selectedFace.manifest.kind !== 'markdown')
+  const facePlugin = selectedFace ? getFaceViewPlugin(selectedFace.manifest.kind) : null
+  const FaceContentPreview = facePlugin?.ContentPreview
+  const supportsTextDiff = Boolean(facePlugin?.supportsTextDiff)
+  const effectiveViewMode: VersionSnapshotViewMode = supportsTextDiff ? viewMode : 'preview'
+  const isCanvasPreview = Boolean(
+    effectiveViewMode === 'preview' && selectedFace && FaceContentPreview && selectedFace.manifest.kind !== 'markdown',
+  )
   const singleFaceTitle = snapshot && faceIds.length === 1 ? resolveFaceTitle(snapshot, faceIds[0]) : ''
+  const diffBaseline = React.useMemo(
+    () => resolveDiffBaseline(previousVersion, previousSnapshot, selectedFaceId),
+    [previousSnapshot, previousVersion, selectedFaceId],
+  )
 
   return (
     <Box
@@ -137,35 +165,118 @@ export function VersionSnapshotStage({
                 ) : null}
               </Box>
 
-              <Button
-                data-version-restore-btn
-                size="small"
-                startIcon={<RestoreRoundedIcon sx={{ fontSize: '16px !important' }} />}
-                onClick={onRequestRestore}
-                disabled={restoring || publishing}
-                sx={{
-                  flex: '0 0 auto',
-                  px: 2,
-                  py: 0.75,
-                  borderRadius: 999,
-                  fontSize: 12.5,
-                  fontWeight: 800,
-                  textTransform: 'none',
-                  bgcolor: 'var(--hc-primary-soft)',
-                  color: 'var(--hc-primary)',
-                  transition:
-                    'background-color 180ms cubic-bezier(0.32, 0.72, 0, 1), color 180ms ease, transform 160ms cubic-bezier(0.32, 0.72, 0, 1)',
-                  '&:hover': {
-                    bgcolor: 'var(--hc-primary)',
-                    color: 'var(--hc-surface)',
-                  },
-                  '&:active': {
-                    transform: 'scale(0.97)',
-                  },
-                }}
-              >
-                {restoring ? '恢复中…' : '恢复此版本'}
-              </Button>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: '0 0 auto' }}>
+                {supportsTextDiff ? (
+                  <Box
+                    data-version-view-mode-switch="1"
+                    role="tablist"
+                    aria-label="版本视图模式"
+                    sx={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 0.35,
+                      p: '3px',
+                      borderRadius: 999,
+                      bgcolor: 'var(--hc-surface-soft)',
+                    }}
+                  >
+                    <Box
+                      data-version-mode-preview="1"
+                      role="tab"
+                      aria-selected={effectiveViewMode === 'preview'}
+                      tabIndex={0}
+                      onClick={() => onChangeViewMode('preview')}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault()
+                          onChangeViewMode('preview')
+                        }
+                      }}
+                      sx={{
+                        px: 1.45,
+                        py: 0.55,
+                        borderRadius: 999,
+                        fontSize: 12,
+                        fontWeight: effectiveViewMode === 'preview' ? 800 : 600,
+                        lineHeight: 1.2,
+                        cursor: 'pointer',
+                        color: effectiveViewMode === 'preview' ? 'var(--hc-text)' : 'var(--hc-text-muted)',
+                        bgcolor: effectiveViewMode === 'preview' ? 'var(--hc-surface)' : 'transparent',
+                        boxShadow: effectiveViewMode === 'preview' ? '0 4px 12px var(--hc-shadow)' : 'none',
+                        transition:
+                          'background-color 180ms cubic-bezier(0.32, 0.72, 0, 1), color 160ms ease, box-shadow 200ms ease',
+                        '&:hover': { color: 'var(--hc-text)' },
+                      }}
+                    >
+                      预览
+                    </Box>
+                    <Box
+                      data-version-mode-diff="1"
+                      role="tab"
+                      aria-selected={effectiveViewMode === 'diff'}
+                      tabIndex={0}
+                      onClick={() => onChangeViewMode('diff')}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault()
+                          onChangeViewMode('diff')
+                        }
+                      }}
+                      sx={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 0.45,
+                        px: 1.45,
+                        py: 0.55,
+                        borderRadius: 999,
+                        fontSize: 12,
+                        fontWeight: effectiveViewMode === 'diff' ? 800 : 600,
+                        lineHeight: 1.2,
+                        cursor: 'pointer',
+                        color: effectiveViewMode === 'diff' ? 'var(--hc-primary)' : 'var(--hc-text-muted)',
+                        bgcolor: effectiveViewMode === 'diff' ? 'var(--hc-surface)' : 'transparent',
+                        boxShadow: effectiveViewMode === 'diff' ? '0 4px 12px var(--hc-shadow)' : 'none',
+                        transition:
+                          'background-color 180ms cubic-bezier(0.32, 0.72, 0, 1), color 160ms ease, box-shadow 200ms ease',
+                        '&:hover': { color: effectiveViewMode === 'diff' ? 'var(--hc-primary)' : 'var(--hc-text)' },
+                      }}
+                    >
+                      <DifferenceRoundedIcon sx={{ fontSize: 14 }} />
+                      Diff
+                    </Box>
+                  </Box>
+                ) : null}
+
+                <Button
+                  data-version-restore-btn
+                  size="small"
+                  startIcon={<RestoreRoundedIcon sx={{ fontSize: '16px !important' }} />}
+                  onClick={onRequestRestore}
+                  disabled={restoring || publishing}
+                  sx={{
+                    flex: '0 0 auto',
+                    px: 2,
+                    py: 0.75,
+                    borderRadius: 999,
+                    fontSize: 12.5,
+                    fontWeight: 800,
+                    textTransform: 'none',
+                    bgcolor: 'var(--hc-primary-soft)',
+                    color: 'var(--hc-primary)',
+                    transition:
+                      'background-color 180ms cubic-bezier(0.32, 0.72, 0, 1), color 180ms ease, transform 160ms cubic-bezier(0.32, 0.72, 0, 1)',
+                    '&:hover': {
+                      bgcolor: 'var(--hc-primary)',
+                      color: 'var(--hc-surface)',
+                    },
+                    '&:active': {
+                      transform: 'scale(0.97)',
+                    },
+                  }}
+                >
+                  {restoring ? '恢复中…' : '恢复此版本'}
+                </Button>
+              </Box>
             </Box>
 
             {faceIds.length > 1 ? (
@@ -238,7 +349,13 @@ export function VersionSnapshotStage({
             }}
           >
             {selectedFace ? (
-              FaceContentPreview ? (
+              effectiveViewMode === 'diff' ? (
+                <VersionTextDiffView
+                  baseline={diffBaseline}
+                  afterContent={selectedFace.content}
+                  loadingBaseline={loadingPrevious}
+                />
+              ) : FaceContentPreview ? (
                 isCanvasPreview ? (
                   <Box
                     sx={{
