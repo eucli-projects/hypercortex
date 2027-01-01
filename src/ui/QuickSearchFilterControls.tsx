@@ -27,6 +27,17 @@ export function FilterChip(props: { label: string; active: boolean; onClick: () 
   )
 }
 
+export function FilterPanelBox(props: { children: React.ReactNode }): React.ReactNode {
+  return (
+    <Box
+      data-quick-search-filter-panel="1"
+      sx={{ px: 1.25, py: 1, display: 'flex', flexDirection: 'column', gap: 0.75 }}
+    >
+      {props.children}
+    </Box>
+  )
+}
+
 export function FilterRow(props: { label: string; children: React.ReactNode }): React.ReactNode {
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0, flexWrap: 'wrap' }}>

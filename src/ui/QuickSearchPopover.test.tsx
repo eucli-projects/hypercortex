@@ -8,6 +8,7 @@ vi.hoisted(() => {
   ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 })
 
+import type { HyperCortexFavoritesDocV1 } from '../favorites'
 import type { HyperCortexGateway } from '../gateway'
 import { QuickSearchPopover } from './QuickSearchPopover'
 
@@ -33,8 +34,8 @@ function makeGateway(): HyperCortexGateway {
     search: {
       loadOptions: vi.fn(async () => ({
         noteFields: [],
+        noteFaceKinds: [],
         assetFields: [],
-        faceKinds: [],
         assetKinds: [],
       })),
       queryNotes: vi.fn(async () => ({ items: [], total: 0 })),
@@ -44,7 +45,62 @@ function makeGateway(): HyperCortexGateway {
   } as unknown as HyperCortexGateway
 }
 
-function Harness(props: { onCloseSpy?: () => void }) {
+function makeSampleFavoritesDoc(): HyperCortexFavoritesDocV1 {
+  const layout = { x: 0, y: 0, w: 2, h: 2 }
+  return {
+    version: 1,
+    rootFolderId: 'root',
+    folders: {
+      root: { id: 'root', title: '根目录', description: '', createdAtMs: 1000, updatedAtMs: 1000 },
+      work: {
+        id: 'work',
+        title: '研发项目',
+        description: '核心架构与设计稿',
+        createdAtMs: 2000,
+        updatedAtMs: 6000,
+      },
+      frontend: {
+        id: 'frontend',
+        title: '前端组件',
+        description: 'Material 3 控件体系',
+        createdAtMs: 3000,
+        updatedAtMs: 9000,
+      },
+      life: {
+        id: 'life',
+        title: '日常清单',
+        description: '购物与旅行计划',
+        createdAtMs: 4000,
+        updatedAtMs: 7000,
+      },
+    },
+    refsByFolderId: {
+      root: [
+        { id: 'r1', folderId: 'root', kind: 'folder', targetId: 'work', layout, createdAtMs: 2000, updatedAtMs: 2000 },
+        { id: 'r2', folderId: 'root', kind: 'folder', targetId: 'life', layout, createdAtMs: 4000, updatedAtMs: 4000 },
+      ],
+      work: [
+        { id: 'r3', folderId: 'work', kind: 'folder', targetId: 'frontend', layout, createdAtMs: 3000, updatedAtMs: 3000 },
+        { id: 'r4', folderId: 'work', kind: 'note', targetId: 'n1', layout, createdAtMs: 3100, updatedAtMs: 3100 },
+      ],
+      frontend: [],
+      life: [],
+    },
+  }
+}
+
+function setNativeInputValue(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+  setter?.call(input, value)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+function Harness(props: {
+  onCloseSpy?: () => void
+  favoritesDoc?: HyperCortexFavoritesDocV1 | null
+  onOpenFolder?: (folderId: string) => void
+  onOpenFolderInPage?: (folderId: string) => void
+}) {
   const [open, setOpen] = React.useState(false)
   const triggerRef = React.useRef<HTMLButtonElement | null>(null)
   const gateway = React.useMemo(() => makeGateway(), [])
@@ -66,7 +122,7 @@ function Harness(props: { onCloseSpy?: () => void }) {
         open={open}
         triggerEl={triggerRef.current}
         allNotesLayout="list"
-        favoritesDoc={null}
+        favoritesDoc={props.favoritesDoc ?? null}
         onToggleAllNotesLayout={() => {}}
         onClose={() => {
           props.onCloseSpy?.()
@@ -74,6 +130,8 @@ function Harness(props: { onCloseSpy?: () => void }) {
         }}
         onOpenNote={() => {}}
         onOpenAsset={() => {}}
+        onOpenFolder={props.onOpenFolder}
+        onOpenFolderInPage={props.onOpenFolderInPage}
       />
     </div>
   )
@@ -173,5 +231,107 @@ describe('QuickSearchPopover 多入口打开与外部收口契约', () => {
       outsideBtn.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
     })
     expect(input.closest('.MuiPopper-root')?.getAttribute('style')).toContain('display: none')
+  })
+
+  it('新增「收藏夹」标签页：支持名称/简介搜索、点击行在右侧栏定位、行尾按钮在收藏夹页打开、Enter 打开首项以及多维度筛选', async () => {
+    const onOpenFolder = vi.fn()
+    const onOpenFolderInPage = vi.fn()
+    const onCloseSpy = vi.fn()
+
+    activeHost = document.createElement('div')
+    document.body.appendChild(activeHost)
+    activeRoot = createRoot(activeHost)
+    act(() => {
+      activeRoot!.render(
+        <Harness
+          favoritesDoc={makeSampleFavoritesDoc()}
+          onOpenFolder={onOpenFolder}
+          onOpenFolderInPage={onOpenFolderInPage}
+          onCloseSpy={onCloseSpy}
+        />,
+      )
+    })
+
+    // 打开快速搜索并切换到「收藏夹」标签页
+    const topBtn = document.querySelector<HTMLButtonElement>('[data-test-top-trigger]')!
+    simulateRealButtonClick(topBtn)
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    const tabs = Array.from(document.querySelectorAll<HTMLElement>('[role="tab"]'))
+    expect(tabs.map(t => (t.textContent || '').trim())).toEqual(['笔记', '附件', '收藏夹'])
+
+    act(() => tabs[2].click())
+
+    const input = document.querySelector<HTMLInputElement>('input[placeholder*="搜索收藏夹"]')
+    expect(input).not.toBeNull()
+
+    // 1) 输入简介关键词「Material」命中「前端组件」，展示面包屑路径与「简介命中」标记
+    act(() => setNativeInputValue(input!, 'Material'))
+    const folderRows = document.querySelectorAll<HTMLElement>('[data-quick-search-folder-row="1"]')
+    expect(folderRows).toHaveLength(1)
+    expect(folderRows[0].textContent).toContain('前端组件')
+    expect(folderRows[0].textContent).toContain('根目录')
+    expect(folderRows[0].textContent).toContain('研发项目')
+    expect(folderRows[0].textContent).toContain('简介命中')
+
+    // 2) 点击行尾「在收藏夹页面打开」按钮：只触发 onOpenFolderInPage 并关闭浮层，绝不冒泡触发 onOpenFolder
+    const openPageBtn = folderRows[0].querySelector<HTMLButtonElement>('button[aria-label="在收藏夹页面打开"]')!
+    expect(openPageBtn).not.toBeNull()
+    act(() => openPageBtn.click())
+    expect(onOpenFolderInPage).toHaveBeenCalledTimes(1)
+    expect(onOpenFolderInPage).toHaveBeenCalledWith('frontend')
+    expect(onOpenFolder).not.toHaveBeenCalled()
+    expect(isPopperHidden()).toBe(true)
+
+    // 3) 重新打开并点击整行：在右侧收藏夹栏定位并关闭浮层
+    simulateRealButtonClick(topBtn)
+    const rowAgain = document.querySelector<HTMLElement>('[data-quick-search-folder-row="1"]')!
+    act(() => rowAgain.click())
+    expect(onOpenFolder).toHaveBeenCalledTimes(1)
+    expect(onOpenFolder).toHaveBeenCalledWith('frontend')
+    expect(isPopperHidden()).toBe(true)
+
+    // 4) 重新打开，直接按 Enter 打开第一条命中结果到右侧收藏夹栏
+    simulateRealButtonClick(topBtn)
+    const inputAgain = document.querySelector<HTMLInputElement>('input[placeholder*="搜索收藏夹"]')!
+    act(() => {
+      inputAgain.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(onOpenFolder).toHaveBeenCalledTimes(2)
+    expect(onOpenFolder).toHaveBeenLastCalledWith('frontend')
+
+    // 5) 清空关键词，打开「筛选」面板：按「上级 = 研发项目」筛选即使无关键词也能立即命中「前端组件」
+    simulateRealButtonClick(topBtn)
+    const inputForFilter = document.querySelector<HTMLInputElement>('input[placeholder*="搜索收藏夹"]')!
+    act(() => setNativeInputValue(inputForFilter, ''))
+    expect(document.querySelectorAll('[data-quick-search-folder-row="1"]')).toHaveLength(0)
+
+    const filterBtn = document.querySelector<HTMLButtonElement>('button[aria-label="筛选"]')!
+    act(() => filterBtn.click())
+
+    // 三个标签页的筛选面板共用统一容器与背景色，避免切换页签时底色跳变
+    const folderFilterPanel = document.querySelector<HTMLElement>('[data-quick-search-filter-panel="1"]')
+    expect(folderFilterPanel).not.toBeNull()
+    const folderFilterBg = getComputedStyle(folderFilterPanel!).backgroundColor
+    act(() => tabs[0].click())
+    const noteFilterPanel = document.querySelector<HTMLElement>('[data-quick-search-filter-panel="1"]')
+    expect(noteFilterPanel).not.toBeNull()
+    expect(getComputedStyle(noteFilterPanel!).backgroundColor).toBe(folderFilterBg)
+    act(() => tabs[2].click())
+
+    const parentSelect = document.querySelector<HTMLSelectElement>('select[aria-label="按所属上级收藏夹筛选"]')
+    expect(parentSelect).not.toBeNull()
+    act(() => {
+      parentSelect!.value = 'work'
+      parentSelect!.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+
+    const filteredRows = document.querySelectorAll<HTMLElement>('[data-quick-search-folder-row="1"]')
+    expect(filteredRows).toHaveLength(1)
+    expect(filteredRows[0].textContent).toContain('前端组件')
+    // 筛选按钮显示激活计数角标 1
+    expect(filterBtn.textContent).toContain('1')
   })
 })

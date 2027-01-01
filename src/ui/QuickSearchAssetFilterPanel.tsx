@@ -1,8 +1,7 @@
 import * as React from 'react'
-import { Box } from '@mui/material'
 import type { SearchCatalog, SearchFieldOption, SearchKindOption } from '../gateway/types'
 import { toggleInList, type AssetSearchFilters } from './quickSearchFilters'
-import { DateRangeInputs, FilterChip, FilterRow, SizeRangeInputs } from './QuickSearchFilterControls'
+import { DateRangeInputs, FilterChip, FilterPanelBox, FilterRow, SizeRangeInputs } from './QuickSearchFilterControls'
 
 export function AssetFilterPanel(props: {
   catalog: SearchCatalog
@@ -11,7 +10,7 @@ export function AssetFilterPanel(props: {
 }): React.ReactNode {
   const { catalog, filters, onChange } = props
   return (
-    <Box sx={{ px: 1.25, py: 1, display: 'flex', flexDirection: 'column', gap: 0.75, borderTop: '1px solid rgba(0,0,0,.06)' }}>
+    <FilterPanelBox>
       <FilterRow label="维度">
         {catalog.assetFields.map((field: SearchFieldOption) => (
           <FilterChip
@@ -47,6 +46,6 @@ export function AssetFilterPanel(props: {
           onChange={(from, to) => onChange({ ...filters, updatedFromMs: from, updatedToMs: to })}
         />
       </FilterRow>
-    </Box>
+    </FilterPanelBox>
   )
 }

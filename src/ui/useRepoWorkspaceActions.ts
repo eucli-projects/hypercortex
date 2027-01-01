@@ -201,6 +201,7 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     handleTabsSidebarResizeEnd,
     handleFavoritesSidebarResizeEnd,
     toggleFavoritesSidebarCollapsed,
+    expandFavoritesSidebar,
     toggleFavoritesSidebarMode,
   } = useAppSettingsWritebacks({
     settings,
@@ -438,6 +439,32 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     requestDeleteAssetEntity,
   })
 
+  // 快速搜索命中收藏夹：默认在右侧收藏夹栏定位，若右侧栏处于收起/悬停态则自动展开呈现。
+  const handleOpenFolderInFavoritesSidebar = React.useCallback(
+    (folderId: string) => {
+      const fid = String(folderId || '').trim()
+      if (!fid) return
+      handleFavoritesSidebarNavigate(fid)
+      if (favoritesSidebarMode === 'hover') {
+        setFavoritesHoverOpen(true)
+      } else {
+        expandFavoritesSidebar()
+      }
+    },
+    [expandFavoritesSidebar, favoritesSidebarMode, handleFavoritesSidebarNavigate, setFavoritesHoverOpen],
+  )
+
+  // 快速搜索行尾快捷按钮：在收藏夹页面（按页面显示模式走独立页或浮层）定位到目标收藏夹。
+  const handleOpenFolderInFavoritesPage = React.useCallback(
+    (folderId: string) => {
+      const fid = String(folderId || '').trim()
+      if (!fid) return
+      handleNavigateFolder(fid)
+      navigatePage('index')
+    },
+    [handleNavigateFolder, navigatePage],
+  )
+
   // 笔记详情「收藏于」标签：把右侧收藏夹栏切到该收藏夹，并把该笔记条目滚入视野并闪烁数次。
   // 导航复用右侧栏统一入口；同时原地同步全局导航的当前归属为该右侧收藏夹，离开后后退可精准还原。
   const handleRevealNoteInFavorites = React.useCallback(
@@ -545,6 +572,7 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     handleTabsSidebarResizeEnd,
     handleFavoritesSidebarResizeEnd,
     toggleFavoritesSidebarCollapsed,
+    expandFavoritesSidebar,
     toggleFavoritesSidebarMode,
 
     draftIdentity,
@@ -608,6 +636,8 @@ export function useRepoWorkspaceActions(state: RepoWorkspaceState) {
     handleWorkspaceAssetContextMenu,
     handleCrossColumnDrop,
     handleAddExisting,
+    handleOpenFolderInFavoritesSidebar,
+    handleOpenFolderInFavoritesPage,
     handleRevealNoteInFavorites,
     navStackSizes,
     favoritesAddExistingNode,
