@@ -11,10 +11,14 @@ export type CustomScrollFieldProps = {
   onFocus?: () => void
   onKeyDown?: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void
   onSurfaceMouseDown?: () => void
+  /** 当自然高度跨越单行折叠阈值时通知外层，支持无换行符但自动折行的长段落。 */
+  onMultiLineChange?: (multiLine: boolean) => void
   /** 二级子项折叠动画外层容器引用：同步测量真实高度写入 --hc-fold-open-h，避免零闪白收放时硬编码像素。 */
   foldWrapRef?: React.RefObject<HTMLDivElement | null>
   ariaLabel?: string
 }
+
+const SINGLE_LINE_FOLD_THRESHOLD_PX = 32
 
 /**
  * 带自定义悬浮细胶囊滚动条的自增高输入 / 阅读字段（零 useEffect、零原生定时器）：
@@ -34,6 +38,7 @@ export function CustomScrollField(props: CustomScrollFieldProps): React.ReactNod
     onFocus,
     onKeyDown,
     onSurfaceMouseDown,
+    onMultiLineChange,
     foldWrapRef,
     ariaLabel,
   } = props
@@ -44,6 +49,10 @@ export function CustomScrollField(props: CustomScrollFieldProps): React.ReactNod
   const thumbRef = React.useRef<HTMLDivElement | null>(null)
   const resizeObserverRef = React.useRef<ResizeObserver | null>(null)
   const dragCleanupRef = React.useRef<(() => void) | null>(null)
+  const mouseDownInScrollbarRef = React.useRef(false)
+  const lastMultiLineRef = React.useRef<boolean | null>(null)
+  const onMultiLineChangeRef = React.useRef(onMultiLineChange)
+  onMultiLineChangeRef.current = onMultiLineChange
   const maxHeightRef = React.useRef(maxHeightPx)
   maxHeightRef.current = maxHeightPx
 
@@ -68,6 +77,13 @@ export function CustomScrollField(props: CustomScrollFieldProps): React.ReactNod
 
     if (foldWrapRef?.current) {
       foldWrapRef.current.style.setProperty('--hc-fold-open-h', `${Math.min(naturalPx, limitPx)}px`)
+    }
+    if (onMultiLineChangeRef.current) {
+      const isMultiLine = naturalPx > SINGLE_LINE_FOLD_THRESHOLD_PX
+      if (lastMultiLineRef.current !== isMultiLine) {
+        lastMultiLineRef.current = isMultiLine
+        onMultiLineChangeRef.current(isMultiLine)
+      }
     }
 
     if (!track || !thumb) return
@@ -179,10 +195,23 @@ export function CustomScrollField(props: CustomScrollFieldProps): React.ReactNod
     [syncLayout],
   )
 
+  const handleHostMouseDownCapture = React.useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as Element | null
+    mouseDownInScrollbarRef.current = Boolean(target?.closest('.hc-custom-scrollbar'))
+  }, [])
+
+  const handleHostClickCapture = React.useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    if (!mouseDownInScrollbarRef.current) return
+    mouseDownInScrollbarRef.current = false
+    e.stopPropagation()
+  }, [])
+
   return (
     <div
       ref={handleHostRef}
       className="hc-scroll-host"
+      onMouseDownCapture={handleHostMouseDownCapture}
+      onClickCapture={handleHostClickCapture}
       onMouseDown={onSurfaceMouseDown}
     >
       {readonly ? (
@@ -220,6 +249,7 @@ export function CustomScrollField(props: CustomScrollFieldProps): React.ReactNod
         className="hc-custom-scrollbar"
         aria-hidden="true"
         onMouseDown={handleTrackMouseDown}
+        onClick={e => e.stopPropagation()}
       >
         <div
           ref={thumbRef}

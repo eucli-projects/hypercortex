@@ -19,6 +19,7 @@ import {
   type ListTone,
 } from './listDocument'
 import { AppendRowIcon, ChevronIcon, DotsIcon, FoldAllIcon, PlusIcon, PrependRowIcon } from './listIcons'
+import { shouldHandleReadToggleClick } from './listReadToggle'
 import { ListRowMenu } from './ListRowMenu'
 import { DEFAULT_LIST_MAX_VISIBLE_LINES, resolveListLineMaxHeightPx } from './listSettings'
 import { LIST_FACE_SCOPED_CSS } from './listStyles'
@@ -84,6 +85,17 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
   const [pendingFocusId, setPendingFocusId] = React.useState<string | null>(null)
   const [justAddedId, setJustAddedId] = React.useState<string | null>(null)
   const [openMenu, setOpenMenu] = React.useState<OpenMenuTarget | null>(null)
+  const [wrappedChildIds, setWrappedChildIds] = React.useState<ReadonlySet<string>>(() => new Set())
+
+  const handleChildWrappedChange = React.useCallback((childId: string, wrapped: boolean) => {
+    setWrappedChildIds(prev => {
+      if (prev.has(childId) === wrapped) return prev
+      const next = new Set(prev)
+      if (wrapped) next.add(childId)
+      else next.delete(childId)
+      return next
+    })
+  }, [])
 
   // 纯内存临时展开状态：接入宿主 faceViewState 时由宿主跨阅读/编辑模式共享缓存，独立挂载时回退本地态（初始全收起）。
   const [internalFoldState, setInternalFoldState] = React.useState<ListViewStateSnapshot>(EMPTY_LIST_VIEW_STATE)
@@ -442,8 +454,11 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
             const nonEmptyChildCount = row.children.filter(c => c.text.trim().length > 0).length
             const showCountPill = !isExpanded && nonEmptyChildCount > 0
             const hasExpandedChild = row.children.some(
-              child => expandedChildIds.has(child.id) && (!readonly || child.text.includes('\n')),
+              child =>
+                expandedChildIds.has(child.id) &&
+                (!readonly || child.text.includes('\n') || wrappedChildIds.has(child.id)),
             )
+            const isReadToggleable = readonly && row.children.length > 0
             const isRowMenuOpen = openMenu?.level === 1 && openMenu.rowId === row.id
             const isRowDragging = pointerDnd.dragging?.level === 1 && pointerDnd.dragging.id === row.id
             const rowDragOverPos =
@@ -482,7 +497,17 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
                 className={rowClasses}
                 {...rowPointerHandlers}
               >
-                <div className="hc-list-row-head">
+                <div
+                  className={`hc-list-row-head${isReadToggleable ? ' is-read-toggleable' : ''}`}
+                  onClick={
+                    isReadToggleable
+                      ? e => {
+                          if (!shouldHandleReadToggleClick(e)) return
+                          handleToggleRowExpand(row.id)
+                        }
+                      : undefined
+                  }
+                >
                   <div
                     className="hc-list-row-index"
                     data-list-row-index={rowNumStr}
@@ -682,6 +707,7 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
                               }
                               onFocusText={history.resetTypingSession}
                               onToggleFold={focusAfterExpand => handleToggleChildFold(child.id, focusAfterExpand)}
+                              onWrappedMultiLineChange={handleChildWrappedChange}
                               onInsertBelow={() => handleInsertChildAt(row.id, cIdx + 1)}
                               onOpenMenu={anchor =>
                                 setOpenMenu({ level: 2, parentId: row.id, childId: child.id, anchorEl: anchor })

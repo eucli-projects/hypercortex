@@ -386,6 +386,13 @@ export const LIST_FACE_SCOPED_CSS = `
   padding: 12px 12px 12px 16px;
 }
 
+.hc-list-row-head.is-read-toggleable,
+.hc-list-row-head.is-read-toggleable .hc-list-read-text,
+.hc-list-sub-row.is-read-toggleable,
+.hc-list-sub-row.is-read-toggleable .hc-list-read-text {
+  cursor: pointer;
+}
+
 .hc-list-row-index {
   min-width: 28px;
   padding: 3px 4px;
@@ -529,8 +536,7 @@ export const LIST_FACE_SCOPED_CSS = `
   height: 24px;
 }
 
-.hc-list-sub-row.is-folded .hc-list-input,
-.hc-list-sub-row.is-folded .hc-list-read-text {
+.hc-list-sub-row.is-folded .hc-list-input {
   cursor: pointer;
 }
 
