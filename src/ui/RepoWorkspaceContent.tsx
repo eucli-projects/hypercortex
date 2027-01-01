@@ -336,6 +336,8 @@ function RepoWorkspaceSettingsPage(props: { orchestration: RepoWorkspaceOrchestr
       onShortcutBindingsChange={o.handleShortcutBindingsChange}
       facePluginShortcuts={o.facePluginShortcuts}
       onFacePluginShortcutChange={o.handleFacePluginShortcutChange}
+      videoSpeedPresets={o.videoSpeedPresets}
+      onVideoSpeedPresetsChange={o.handleVideoSpeedPresetsChange}
       onShortcutRecordingChange={o.handleShortcutRecordingChange}
       sidebarSortMode={o.sidebarSortMode}
       onSidebarSortModeChange={o.handleSidebarSortModeChange}

@@ -6,6 +6,18 @@ import {
 } from './playerController'
 
 export type { EnhanceVideoOptions, VideoPlayerCleanup, VideoPlayerDownloads } from './playerController'
+export type { VideoSpeedPresetV1 } from './speedPresets'
+export {
+  DEFAULT_VIDEO_SPEED_PRESETS,
+  normalizeVideoSpeedPresets,
+} from './speedPresets'
+export {
+  bindVideoSpeedPresetsWriter,
+  getVideoSpeedPresets,
+  saveVideoSpeedPresets,
+  subscribeVideoSpeedPresets,
+  syncVideoSpeedPresetsFromSettings,
+} from './speedPresetsStore'
 
 export function createVideoElement(src: string, title?: string): HTMLVideoElement {
   const video = document.createElement('video')
