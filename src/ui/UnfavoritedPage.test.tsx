@@ -197,8 +197,11 @@ describe('UnfavoritedPage 未收藏清单页（笔记 / 附件 / 收藏夹）', 
     expect(confirmBtn).toBeDefined()
     act(() => confirmBtn!.click())
 
-    // 归档后笔记分类变为 0 项，展示友好空态
+    // 归档后笔记分类变为 0 项，展示撑满并居中对齐的友好空态
     expect(activeHost.querySelectorAll('[data-unfavorited-card="note"]')).toHaveLength(0)
+    const emptyBox = activeHost.querySelector<HTMLElement>('[data-unfavorited-empty="1"]')
+    expect(emptyBox).not.toBeNull()
+    expect(getComputedStyle(emptyBox!).justifyContent).toBe('center')
     expect(activeHost.textContent).toContain('所有笔记都已收入收藏夹')
     expect(toast).toHaveBeenCalledWith('收藏成功')
   })

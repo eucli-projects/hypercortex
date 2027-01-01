@@ -5,6 +5,7 @@ import CheckCircleOutlineRoundedIcon from '@mui/icons-material/CheckCircleOutlin
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded'
 import DescriptionRoundedIcon from '@mui/icons-material/DescriptionRounded'
 import FolderRoundedIcon from '@mui/icons-material/FolderRounded'
+import SearchOffRoundedIcon from '@mui/icons-material/SearchOffRounded'
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded'
 import { assetRefKey, type AssetEntry } from '../assetTypes'
 import type { NoteMeta } from '../core'
@@ -131,7 +132,7 @@ export function UnfavoritedPage(props: UnfavoritedPageProps): React.ReactNode {
         : filteredFolders.length
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+    <Box data-unfavorited-page="1" sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Box
         sx={{
           display: 'flex',
@@ -291,38 +292,78 @@ export function UnfavoritedPage(props: UnfavoritedPageProps): React.ReactNode {
 
       {activeTotal === 0 ? (
         <Box
+          data-unfavorited-empty="1"
           sx={{
-            px: 2.5,
-            py: 6,
-            borderRadius: '20px',
-            bgcolor: 'var(--hc-surface-soft)',
+            flex: 1,
+            minHeight: 280,
+            px: 3,
+            pb: 6,
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
+            justifyContent: 'center',
             textAlign: 'center',
-            gap: 0.75,
+            gap: 1.1,
           }}
         >
-          <CheckCircleOutlineRoundedIcon sx={{ fontSize: 32, color: 'var(--hc-primary)', opacity: 0.85 }} />
-          <Typography sx={{ fontSize: 15, fontWeight: 900, color: 'var(--hc-text)' }}>
+          <Box
+            sx={{
+              width: 56,
+              height: 56,
+              borderRadius: '18px',
+              bgcolor: 'var(--hc-primary-soft)',
+              color: 'var(--hc-primary)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              mb: 0.4,
+            }}
+          >
+            <CheckCircleOutlineRoundedIcon sx={{ fontSize: 28 }} />
+          </Box>
+          <Typography sx={{ fontSize: 16, fontWeight: 900, color: 'var(--hc-text)' }}>
             {activeTabMeta.emptyTitle}
           </Typography>
-          <Typography sx={{ fontSize: 12.5, color: 'var(--hc-text-muted)' }}>
+          <Typography sx={{ fontSize: 13, color: 'var(--hc-text-muted)', maxWidth: 360, lineHeight: 1.6 }}>
             {activeTabMeta.emptySubtitle}
           </Typography>
         </Box>
       ) : activeVisibleCount === 0 ? (
         <Box
+          data-unfavorited-empty="1"
           sx={{
-            px: 2.5,
-            py: 5,
-            borderRadius: '20px',
-            bgcolor: 'var(--hc-surface-soft)',
+            flex: 1,
+            minHeight: 280,
+            px: 3,
+            pb: 6,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
             textAlign: 'center',
+            gap: 1,
           }}
         >
-          <Typography sx={{ fontSize: 14, fontWeight: 800, color: 'var(--hc-text-muted)' }}>
+          <Box
+            sx={{
+              width: 52,
+              height: 52,
+              borderRadius: '16px',
+              bgcolor: 'var(--hc-surface-soft)',
+              color: 'var(--hc-text-subtle)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              mb: 0.25,
+            }}
+          >
+            <SearchOffRoundedIcon sx={{ fontSize: 26 }} />
+          </Box>
+          <Typography sx={{ fontSize: 15, fontWeight: 900, color: 'var(--hc-text)' }}>
             没有匹配的未收藏条目
+          </Typography>
+          <Typography sx={{ fontSize: 12.5, color: 'var(--hc-text-muted)' }}>
+            试试更换关键词或清空搜索条件
           </Typography>
         </Box>
       ) : (
