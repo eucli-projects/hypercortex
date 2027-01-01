@@ -6,7 +6,7 @@ import {
   type FolderSearchField,
   type FolderSearchFilters,
 } from './quickSearchFolders'
-import { DateRangeInputs, FilterChip, FilterRow, filterInputSx } from './QuickSearchFilterControls'
+import { DateRangeInputs, FilterChip, FilterPanelBox, FilterRow, filterInputSx } from './QuickSearchFilterControls'
 
 /** 快速搜索「收藏夹」标签页专属筛选面板：维度（名称/简介）、所属上级收藏夹与更新时间区间。 */
 export function FolderFilterPanel(props: {
@@ -17,16 +17,7 @@ export function FolderFilterPanel(props: {
   const { filters, folders, onChange } = props
 
   return (
-    <Box
-      sx={{
-        px: 1.25,
-        py: 1,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 0.75,
-        bgcolor: 'var(--hc-surface-soft)',
-      }}
-    >
+    <FilterPanelBox>
       <FilterRow label="维度">
         {FOLDER_SEARCH_FIELD_OPTIONS.map(option => (
           <FilterChip
@@ -67,6 +58,6 @@ export function FolderFilterPanel(props: {
           onChange={(from, to) => onChange({ ...filters, updatedFromMs: from, updatedToMs: to })}
         />
       </FilterRow>
-    </Box>
+    </FilterPanelBox>
   )
 }

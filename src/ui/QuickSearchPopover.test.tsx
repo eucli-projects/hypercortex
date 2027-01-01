@@ -34,8 +34,8 @@ function makeGateway(): HyperCortexGateway {
     search: {
       loadOptions: vi.fn(async () => ({
         noteFields: [],
+        noteFaceKinds: [],
         assetFields: [],
-        faceKinds: [],
         assetKinds: [],
       })),
       queryNotes: vi.fn(async () => ({ items: [], total: 0 })),
@@ -310,6 +310,16 @@ describe('QuickSearchPopover 多入口打开与外部收口契约', () => {
 
     const filterBtn = document.querySelector<HTMLButtonElement>('button[aria-label="筛选"]')!
     act(() => filterBtn.click())
+
+    // 三个标签页的筛选面板共用统一容器与背景色，避免切换页签时底色跳变
+    const folderFilterPanel = document.querySelector<HTMLElement>('[data-quick-search-filter-panel="1"]')
+    expect(folderFilterPanel).not.toBeNull()
+    const folderFilterBg = getComputedStyle(folderFilterPanel!).backgroundColor
+    act(() => tabs[0].click())
+    const noteFilterPanel = document.querySelector<HTMLElement>('[data-quick-search-filter-panel="1"]')
+    expect(noteFilterPanel).not.toBeNull()
+    expect(getComputedStyle(noteFilterPanel!).backgroundColor).toBe(folderFilterBg)
+    act(() => tabs[2].click())
 
     const parentSelect = document.querySelector<HTMLSelectElement>('select[aria-label="按所属上级收藏夹筛选"]')
     expect(parentSelect).not.toBeNull()

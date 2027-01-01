@@ -2,7 +2,7 @@ import * as React from 'react'
 import { Box } from '@mui/material'
 import type { NoteSearchFaceKind, SearchCatalog, SearchFieldOption } from '../gateway/types'
 import { toggleInList, type NoteSearchFilters } from './quickSearchFilters'
-import { DateRangeInputs, FilterChip, FilterRow, filterInputSx } from './QuickSearchFilterControls'
+import { DateRangeInputs, FilterChip, FilterPanelBox, FilterRow, filterInputSx } from './QuickSearchFilterControls'
 
 export function NoteFilterPanel(props: {
   catalog: SearchCatalog
@@ -12,7 +12,7 @@ export function NoteFilterPanel(props: {
 }): React.ReactNode {
   const { catalog, filters, folders, onChange } = props
   return (
-    <Box sx={{ px: 1.25, py: 1, display: 'flex', flexDirection: 'column', gap: 0.75, borderTop: '1px solid rgba(0,0,0,.06)' }}>
+    <FilterPanelBox>
       <FilterRow label="维度">
         {catalog.noteFields.map((field: SearchFieldOption) => (
           <FilterChip
@@ -57,6 +57,6 @@ export function NoteFilterPanel(props: {
           onChange={(from, to) => onChange({ ...filters, updatedFromMs: from, updatedToMs: to })}
         />
       </FilterRow>
-    </Box>
+    </FilterPanelBox>
   )
 }
