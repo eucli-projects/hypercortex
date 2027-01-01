@@ -9,6 +9,7 @@ import {
 const PAGE_DISPLAY_LABELS: Record<ModalCapablePageId, string> = {
   home: '主页',
   index: '收藏夹',
+  unfavorited: '未收藏',
   attachments: '附件',
   'all-notes': '全部笔记',
   graph: '全局关系图',

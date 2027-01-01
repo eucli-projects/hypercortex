@@ -7,6 +7,7 @@ import HomeRoundedIcon from '@mui/icons-material/HomeRounded'
 import AttachFileRoundedIcon from '@mui/icons-material/AttachFileRounded'
 import NotesRoundedIcon from '@mui/icons-material/NotesRounded'
 import StarRoundedIcon from '@mui/icons-material/StarRounded'
+import InboxRoundedIcon from '@mui/icons-material/InboxRounded'
 import HubRoundedIcon from '@mui/icons-material/HubRounded'
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded'
 import HelpOutlineRoundedIcon from '@mui/icons-material/HelpOutlineRounded'
@@ -142,6 +143,9 @@ export function RepoWorkspaceToolbar(props: RepoWorkspaceToolbarProps) {
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
       <NavIconButton ariaLabel="收藏夹" active={navigation.page === 'index'} onClick={() => navigation.onGoTo('index')}>
         <StarRoundedIcon fontSize="small" />
+      </NavIconButton>
+      <NavIconButton ariaLabel="未收藏" active={navigation.page === 'unfavorited'} onClick={() => navigation.onGoTo('unfavorited')}>
+        <InboxRoundedIcon fontSize="small" />
       </NavIconButton>
       <NavIconButton ariaLabel="全局关系图" active={navigation.page === 'graph'} onClick={() => navigation.onGoTo('graph')}>
         <HubRoundedIcon fontSize="small" />

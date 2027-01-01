@@ -132,7 +132,7 @@ export function useNoteSessionHandles(params: Params) {
 
   React.useEffect(() => {
     if (!visible) return
-    if (visiblePage !== 'all-notes') return
+    if (visiblePage !== 'all-notes' && visiblePage !== 'unfavorited') return
     const ctl = startPrefetchNoteCardInfo({
       notes: allNotes,
       getInfoById: id => noteCardInfoByIdRef.current[id],

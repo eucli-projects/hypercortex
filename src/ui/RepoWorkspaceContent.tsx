@@ -3,6 +3,7 @@ import { buildNotePlaceholderForCopy } from '../notePlaceholder'
 import { AssetPoolPanel } from './AssetPoolPanel'
 import { HomePage } from './HomePage'
 import { IndexPage } from './IndexPage'
+import { UnfavoritedPage } from './UnfavoritedPage'
 import { AllNotesPage } from './AllNotesPage'
 import { GlobalRelationGraphPage } from './GlobalRelationGraphPage'
 import { NoteDetailSession } from './NoteDetailSession'
@@ -177,6 +178,19 @@ export function RepoWorkspacePageContent(props: { orchestration: RepoWorkspaceOr
             onUpdateAssetIcon={o.handleUpdateAssetIcon}
           />
         ) : null}
+        {o.page === 'unfavorited' ? (
+          <UnfavoritedPage
+            notes={o.allNotes}
+            assetIndex={o.assetPoolIndex?.assets}
+            favoritesDoc={o.favoritesDoc}
+            noteCardInfoById={o.noteCardInfoById}
+            onOpenNote={note => void o.handleOpenNote(note)}
+            onOpenAsset={o.handleOpenAssetTab}
+            onOpenFolder={o.handleOpenFolderInFavoritesSidebar}
+            onDocChange={o.handleFavoritesDocChange}
+            toast={message => void o.gateway.host.toast(message)}
+          />
+        ) : null}
         {o.page === 'trash' ? (
           <TrashPanel
             gateway={o.gateway}
@@ -279,6 +293,29 @@ export function RepoWorkspaceModalBody(props: { orchestration: RepoWorkspaceOrch
         />
       )
     }
+    case 'unfavorited':
+      return (
+        <UnfavoritedPage
+          notes={o.allNotes}
+          assetIndex={o.assetPoolIndex?.assets}
+          favoritesDoc={o.favoritesDoc}
+          noteCardInfoById={o.noteCardInfoById}
+          onOpenNote={note => {
+            o.setOpenModalPage(null)
+            void o.handleOpenNote(note)
+          }}
+          onOpenAsset={asset => {
+            o.setOpenModalPage(null)
+            void o.handleOpenAssetTab(asset)
+          }}
+          onOpenFolder={folderId => {
+            o.setOpenModalPage(null)
+            o.handleOpenFolderInFavoritesSidebar(folderId)
+          }}
+          onDocChange={o.handleFavoritesDocChange}
+          toast={message => void o.gateway.host.toast(message)}
+        />
+      )
     case 'attachments':
       return (
         <AssetPoolPanel
