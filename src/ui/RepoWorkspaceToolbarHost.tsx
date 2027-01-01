@@ -38,7 +38,25 @@ export function RepoWorkspaceToolbarHost(props: { orchestration: RepoWorkspaceOr
       o.setQuickSearchOpen(false)
       o.handleOpenAssetTab(asset)
     },
-  }), [o.allNotesLayout, o.favoritesDoc, o.gateway, o.handleOpenAssetTab, o.handleOpenNote, o.quickSearchOpen, o.toggleAllNotesLayout])
+    onOpenFolder: (folderId: string) => {
+      o.setQuickSearchOpen(false)
+      o.handleOpenFolderInFavoritesSidebar(folderId)
+    },
+    onOpenFolderInPage: (folderId: string) => {
+      o.setQuickSearchOpen(false)
+      o.handleOpenFolderInFavoritesPage(folderId)
+    },
+  }), [
+    o.allNotesLayout,
+    o.favoritesDoc,
+    o.gateway,
+    o.handleOpenAssetTab,
+    o.handleOpenFolderInFavoritesPage,
+    o.handleOpenFolderInFavoritesSidebar,
+    o.handleOpenNote,
+    o.quickSearchOpen,
+    o.toggleAllNotesLayout,
+  ])
 
   const toolbarShortcutHints = React.useMemo(() => ({
     enabled: o.shortcutHintsEnabled,

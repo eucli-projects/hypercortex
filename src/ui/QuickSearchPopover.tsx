@@ -12,6 +12,7 @@ import {
 import SearchRoundedIcon from '@mui/icons-material/SearchRounded'
 import DescriptionRoundedIcon from '@mui/icons-material/DescriptionRounded'
 import AttachFileRoundedIcon from '@mui/icons-material/AttachFileRounded'
+import FolderRoundedIcon from '@mui/icons-material/FolderRounded'
 import TuneRoundedIcon from '@mui/icons-material/TuneRounded'
 import { type NoteMeta, type VaultScope } from '../core'
 import { pickAssetDisplayName } from '../assetDisplayName'
@@ -41,8 +42,17 @@ import {
 import { HighlightText, SearchNoteResultRow } from './QuickSearchResultRow'
 import { NoteFilterPanel } from './QuickSearchNoteFilterPanel'
 import { AssetFilterPanel } from './QuickSearchAssetFilterPanel'
+import { FolderFilterPanel } from './QuickSearchFolderFilterPanel'
+import { SearchFolderResultRow } from './QuickSearchFolderResultRow'
+import {
+  EMPTY_FOLDER_FILTERS,
+  countFolderFilters,
+  hasFolderFilters,
+  queryFavoriteFolders,
+  type FolderSearchFilters,
+} from './quickSearchFolders'
 
-type Mode = 'notes' | 'assets'
+type Mode = 'notes' | 'assets' | 'folders'
 
 // SEARCH_PAGE_SIZE 是搜索每次请求的条数：首次加载与下滑懒加载共用。
 const SEARCH_PAGE_SIZE = 48
@@ -58,6 +68,8 @@ type Props = {
   onClose: () => void
   onOpenNote: (note: NoteMeta, faceId?: string) => void
   onOpenAsset: (asset: AssetEntry) => void
+  onOpenFolder?: (folderId: string) => void
+  onOpenFolderInPage?: (folderId: string) => void
 }
 
 function normalizeQuery(q: string): string[] {
@@ -80,7 +92,20 @@ function searchHitToMeta(hit: NoteSearchHit): NoteMeta {
 }
 
 export function QuickSearchPopover(props: Props) {
-  const { gateway, scope, open, triggerEl, allNotesLayout, favoritesDoc, onToggleAllNotesLayout, onClose, onOpenNote, onOpenAsset } = props
+  const {
+    gateway,
+    scope,
+    open,
+    triggerEl,
+    allNotesLayout,
+    favoritesDoc,
+    onToggleAllNotesLayout,
+    onClose,
+    onOpenNote,
+    onOpenAsset,
+    onOpenFolder,
+    onOpenFolderInPage,
+  } = props
 
   const inputRef = React.useRef<HTMLInputElement | null>(null)
   const popperRootRef = React.useRef<HTMLDivElement | null>(null)
@@ -92,6 +117,7 @@ export function QuickSearchPopover(props: Props) {
   const [catalog, setCatalog] = React.useState<SearchCatalog | null>(null)
   const [noteFilters, setNoteFilters] = React.useState<NoteSearchFilters>(EMPTY_NOTE_FILTERS)
   const [assetFilters, setAssetFilters] = React.useState<AssetSearchFilters>(EMPTY_ASSET_FILTERS)
+  const [folderFilters, setFolderFilters] = React.useState<FolderSearchFilters>(EMPTY_FOLDER_FILTERS)
 
   const [viewportTick, setViewportTick] = React.useState(0)
   React.useEffect(() => {
@@ -135,6 +161,12 @@ export function QuickSearchPopover(props: Props) {
 
   const notesEnabled = open && mode === 'notes' && (!!query.trim() || hasNoteFilters(noteFilters))
   const assetsEnabled = open && mode === 'assets' && (!!query.trim() || hasAssetFilters(assetFilters))
+  const foldersEnabled = open && mode === 'folders' && (!!query.trim() || hasFolderFilters(folderFilters))
+
+  const folderHits = React.useMemo(
+    () => (foldersEnabled ? queryFavoriteFolders(favoritesDoc, query, folderFilters) : []),
+    [favoritesDoc, folderFilters, foldersEnabled, query],
+  )
 
   const noteSession = useSearchSession<NoteSearchHit>({
     enabled: notesEnabled,
@@ -158,7 +190,7 @@ export function QuickSearchPopover(props: Props) {
       const el = event.currentTarget
       if (el.scrollHeight - el.scrollTop - el.clientHeight > 120) return
       if (mode === 'notes') noteSession.loadMore()
-      else assetSession.loadMore()
+      else if (mode === 'assets') assetSession.loadMore()
     },
     [assetSession, mode, noteSession],
   )
@@ -221,19 +253,50 @@ export function QuickSearchPopover(props: Props) {
     onClose()
   }
 
-  const activeFilterCount = mode === 'notes'
-    ? noteFilters.fields.length + noteFilters.faceKinds.length + (noteFilters.folderId ? 1 : 0) + (noteFilters.updatedFromMs || noteFilters.updatedToMs ? 1 : 0)
-    : assetFilters.fields.length + (assetFilters.kind ? 1 : 0) + (assetFilters.sizeFrom || assetFilters.sizeTo ? 1 : 0) + (assetFilters.updatedFromMs || assetFilters.updatedToMs ? 1 : 0)
+  const activeFilterCount =
+    mode === 'notes'
+      ? noteFilters.fields.length +
+        noteFilters.faceKinds.length +
+        (noteFilters.folderId ? 1 : 0) +
+        (noteFilters.updatedFromMs || noteFilters.updatedToMs ? 1 : 0)
+      : mode === 'assets'
+        ? assetFilters.fields.length +
+          (assetFilters.kind ? 1 : 0) +
+          (assetFilters.sizeFrom || assetFilters.sizeTo ? 1 : 0) +
+          (assetFilters.updatedFromMs || assetFilters.updatedToMs ? 1 : 0)
+        : countFolderFilters(folderFilters)
 
-  const session = mode === 'notes' ? noteSession : assetSession
+  const asyncSession = mode === 'notes' ? noteSession : assetSession
+  const totalCount = mode === 'folders' ? folderHits.length : asyncSession.total
+  const isLoading = mode !== 'folders' && asyncSession.loading
+  const errorText = mode !== 'folders' ? asyncSession.error : null
+  const isLoadingMore = mode !== 'folders' && asyncSession.loadingMore
+  const hasItems = mode === 'folders' ? folderHits.length > 0 : asyncSession.items.length > 0
   const hasQuery = !!query.trim()
   const showEmptyHint = !hasQuery && activeFilterCount === 0
-  const showNoMatch = !session.loading && !session.error && !session.items.length && !showEmptyHint
+  const showNoMatch = !isLoading && !errorText && !hasItems && !showEmptyHint
 
   const openAsset = (asset: AssetEntry) => {
     onOpenAsset(asset)
     onClose()
   }
+
+  const openFolderInSidebar = (folderId: string) => {
+    onOpenFolder?.(folderId)
+    onClose()
+  }
+
+  const openFolderInPage = (folderId: string) => {
+    onOpenFolderInPage?.(folderId)
+    onClose()
+  }
+
+  const placeholderText =
+    mode === 'assets'
+      ? '搜索附件（名称 / 备注 / 标签）'
+      : mode === 'folders'
+        ? '搜索收藏夹（名称 / 简介）'
+        : '搜索笔记（标题 / 简介 / 标签 / 正文）'
 
   return (
     <Popper
@@ -260,7 +323,7 @@ export function QuickSearchPopover(props: Props) {
               <InputBase
                 inputRef={inputRef}
                 value={query}
-                placeholder={mode === 'assets' ? '搜索附件（名称 / 备注 / 标签）' : '搜索笔记（标题 / 简介 / 标签 / 正文）'}
+                placeholder={placeholderText}
                 onChange={e => setQuery(e.target.value)}
                 onKeyDown={e => {
                   if (e.key !== 'Enter') return
@@ -271,9 +334,16 @@ export function QuickSearchPopover(props: Props) {
                     }
                     return
                   }
-                  if (mode === 'assets' && assetSession.items[0]) {
+                  if (mode === 'assets') {
+                    if (assetSession.items[0]) {
+                      e.preventDefault()
+                      openAsset(assetSession.items[0])
+                    }
+                    return
+                  }
+                  if (mode === 'folders' && folderHits[0]) {
                     e.preventDefault()
-                    openAsset(assetSession.items[0])
+                    openFolderInSidebar(folderHits[0].folder.id)
                   }
                 }}
                 sx={{ flex: 1, fontSize: 13 }}
@@ -345,7 +415,7 @@ export function QuickSearchPopover(props: Props) {
                 </Box>
               ) : null}
               <Typography sx={{ fontSize: 11, color: 'rgba(0,0,0,.38)', whiteSpace: 'nowrap' }}>
-                {session.total ? `命中 ${session.total}` : hasQuery ? 'Enter 打开第一条' : ''}
+                {totalCount ? `命中 ${totalCount}` : hasQuery ? 'Enter 打开第一条' : ''}
               </Typography>
             </Box>
 
@@ -357,14 +427,19 @@ export function QuickSearchPopover(props: Props) {
             >
               <Tab icon={<DescriptionRoundedIcon sx={{ fontSize: 16 }} />} iconPosition="start" label="笔记" value="notes" />
               <Tab icon={<AttachFileRoundedIcon sx={{ fontSize: 16 }} />} iconPosition="start" label="附件" value="assets" />
+              <Tab icon={<FolderRoundedIcon sx={{ fontSize: 16 }} />} iconPosition="start" label="收藏夹" value="folders" />
             </Tabs>
 
-            {filtersOpen && catalog ? (
-              mode === 'notes' ? (
-                <NoteFilterPanel catalog={catalog} filters={noteFilters} folders={folders} onChange={setNoteFilters} />
-              ) : (
-                <AssetFilterPanel catalog={catalog} filters={assetFilters} onChange={setAssetFilters} />
-              )
+            {filtersOpen ? (
+              mode === 'folders' ? (
+                <FolderFilterPanel filters={folderFilters} folders={folders} onChange={setFolderFilters} />
+              ) : catalog ? (
+                mode === 'notes' ? (
+                  <NoteFilterPanel catalog={catalog} filters={noteFilters} folders={folders} onChange={setNoteFilters} />
+                ) : (
+                  <AssetFilterPanel catalog={catalog} filters={assetFilters} onChange={setAssetFilters} />
+                )
+              ) : null
             ) : null}
 
             <Box onScroll={handleScroll} sx={{ maxHeight: 360, overflowY: 'auto' }}>
@@ -377,16 +452,16 @@ export function QuickSearchPopover(props: Props) {
                 </Box>
               ) : null}
 
-              {session.loading ? (
+              {isLoading ? (
                 <Box sx={{ px: 1.5, py: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
                   <CircularProgress size={16} />
                   <Typography sx={{ fontSize: 12, color: 'rgba(0,0,0,.55)' }}>正在搜索…</Typography>
                 </Box>
               ) : null}
 
-              {session.error ? (
+              {errorText ? (
                 <Box sx={{ px: 1.5, py: 1.5 }}>
-                  <Typography sx={{ fontSize: 12, color: 'var(--hc-danger)', fontWeight: 900 }}>{session.error}</Typography>
+                  <Typography sx={{ fontSize: 12, color: 'var(--hc-danger)', fontWeight: 900 }}>{errorText}</Typography>
                 </Box>
               ) : null}
 
@@ -500,7 +575,21 @@ export function QuickSearchPopover(props: Props) {
                 </Box>
               ) : null}
 
-              {session.loadingMore ? (
+              {mode === 'folders' && folderHits.length ? (
+                <Box sx={{ p: 0.75, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+                  {folderHits.map(hit => (
+                    <SearchFolderResultRow
+                      key={hit.folder.id}
+                      hit={hit}
+                      tokens={tokens}
+                      onOpenInSidebar={openFolderInSidebar}
+                      onOpenInPage={onOpenFolderInPage ? openFolderInPage : undefined}
+                    />
+                  ))}
+                </Box>
+              ) : null}
+
+              {isLoadingMore ? (
                 <Box sx={{ px: 1.5, py: 1.25, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1 }}>
                   <CircularProgress size={14} />
                   <Typography sx={{ fontSize: 11, color: 'rgba(0,0,0,.45)' }}>正在加载更多…</Typography>

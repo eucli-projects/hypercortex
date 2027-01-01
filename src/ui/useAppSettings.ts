@@ -330,6 +330,12 @@ export function useAppSettingsWritebacks(opts: {
     patchAppSettings({ favoritesSidebarCollapsed: !favoritesSidebarCollapsed })
   }, [favoritesSidebarCollapsed, patchAppSettings])
 
+  const expandFavoritesSidebar = React.useCallback(() => {
+    if (favoritesSidebarCollapsed) {
+      patchAppSettings({ favoritesSidebarCollapsed: false })
+    }
+  }, [favoritesSidebarCollapsed, patchAppSettings])
+
   const toggleFavoritesSidebarMode = React.useCallback(() => {
     setFavoritesHoverOpen(false)
     patchAppSettings({ favoritesSidebarMode: favoritesSidebarMode === 'manual' ? 'hover' : 'manual' })
@@ -357,6 +363,7 @@ export function useAppSettingsWritebacks(opts: {
     handleTabsSidebarResizeEnd,
     handleFavoritesSidebarResizeEnd,
     toggleFavoritesSidebarCollapsed,
+    expandFavoritesSidebar,
     toggleFavoritesSidebarMode,
   }
 }

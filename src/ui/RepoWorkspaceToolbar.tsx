@@ -97,6 +97,8 @@ export type RepoWorkspaceToolbarQuickSearch = {
   onClose: () => void
   onOpenNote: (note: NoteMeta, faceId?: string) => void
   onOpenAsset: (asset: AssetEntry) => void
+  onOpenFolder?: (folderId: string) => void
+  onOpenFolderInPage?: (folderId: string) => void
 }
 
 export type RepoWorkspaceToolbarShortcutHints = {
@@ -201,6 +203,8 @@ export function RepoWorkspaceToolbar(props: RepoWorkspaceToolbarProps) {
         onClose={quickSearch.onClose}
         onOpenNote={quickSearch.onOpenNote}
         onOpenAsset={quickSearch.onOpenAsset}
+        onOpenFolder={quickSearch.onOpenFolder}
+        onOpenFolderInPage={quickSearch.onOpenFolderInPage}
       />
 
       <Popper open={shortcutHints.open} anchorEl={shortcutHintsAnchorRef.current} placement="bottom-end" disablePortal={false} sx={{ zIndex: 2000 }}>
