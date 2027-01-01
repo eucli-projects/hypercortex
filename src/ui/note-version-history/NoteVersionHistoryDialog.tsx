@@ -10,9 +10,10 @@ import { useWorkspaceVisible } from '../workspaceVisibility'
 import {
   VERSION_HISTORY_MODAL_HEIGHT,
   buildVersionTimelineItems,
+  findPreviousVersionSummary,
   resolveOrderedFaceIds,
 } from './versionHistoryModel'
-import { VersionSnapshotStage } from './VersionSnapshotStage'
+import { VersionSnapshotStage, type VersionSnapshotViewMode } from './VersionSnapshotStage'
 import { VersionTimelineList } from './VersionTimelineList'
 
 type Props = {
@@ -37,14 +38,24 @@ export function NoteVersionHistoryDialog(props: Props): React.ReactNode {
   const [versions, setVersions] = React.useState<HyperCortexNoteVersionSummary[]>([])
   const [selectedVersionId, setSelectedVersionId] = React.useState('')
   const [snapshot, setSnapshot] = React.useState<HyperCortexNoteVersionSnapshot | null>(null)
+  const [previousSnapshot, setPreviousSnapshot] = React.useState<HyperCortexNoteVersionSnapshot | null>(null)
   const [selectedFaceId, setSelectedFaceId] = React.useState('')
+  const [viewMode, setViewMode] = React.useState<VersionSnapshotViewMode>('preview')
   const [commitName, setCommitName] = React.useState('')
   const [loadingList, setLoadingList] = React.useState(false)
   const [loadingSnapshot, setLoadingSnapshot] = React.useState(false)
+  const [loadingPrevious, setLoadingPrevious] = React.useState(false)
   const [publishing, setPublishing] = React.useState(false)
   const [restoring, setRestoring] = React.useState(false)
   const [restoreConfirmOpen, setRestoreConfirmOpen] = React.useState(false)
   const [error, setError] = React.useState('')
+  const snapshotCacheRef = React.useRef<Map<string, HyperCortexNoteVersionSnapshot>>(new Map())
+
+  const previousVersion = React.useMemo(
+    () => findPreviousVersionSummary(versions, selectedVersionId),
+    [versions, selectedVersionId],
+  )
+  const previousVersionId = previousVersion?.versionId || ''
 
   const refreshVersions = React.useCallback(async () => {
     const dir = String(packageDir || '').trim()
@@ -68,23 +79,86 @@ export function NoteVersionHistoryDialog(props: Props): React.ReactNode {
   }, [open, refreshVersions])
 
   React.useEffect(() => {
-    if (!open || !selectedVersionId || !String(packageDir || '').trim()) {
+    const dir = String(packageDir || '').trim()
+    if (!open || !selectedVersionId || !dir) {
       setSnapshot(null)
+      setPreviousSnapshot(null)
       setSelectedFaceId('')
+      setLoadingPrevious(false)
       return
     }
-    setLoadingSnapshot(true)
+    let cancelled = false
+    const cache = snapshotCacheRef.current
+    const loadCached = async (versionId: string): Promise<HyperCortexNoteVersionSnapshot> => {
+      const key = `${scope}:${dir}:${versionId}`
+      const hit = cache.get(key)
+      if (hit) return hit
+      const loaded = await gateway.notes.loadNoteVersion(scope, dir, versionId)
+      cache.set(key, loaded)
+      return loaded
+    }
+
+    const currentKey = `${scope}:${dir}:${selectedVersionId}`
+    const cachedCurrent = cache.get(currentKey)
+    if (cachedCurrent) {
+      setSnapshot(cachedCurrent)
+      const faceIds = resolveOrderedFaceIds(cachedCurrent)
+      setSelectedFaceId(prev => (faceIds.includes(prev) ? prev : faceIds[0] || ''))
+      setLoadingSnapshot(false)
+    } else {
+      setLoadingSnapshot(true)
+    }
     setError('')
-    gateway.notes
-      .loadNoteVersion(scope, packageDir, selectedVersionId)
-      .then(next => {
-        setSnapshot(next)
-        const faceIds = resolveOrderedFaceIds(next)
-        setSelectedFaceId(prev => (faceIds.includes(prev) ? prev : faceIds[0] || ''))
-      })
-      .catch((err: any) => setError(String(err?.message || err || '加载版本快照失败')))
-      .finally(() => setLoadingSnapshot(false))
-  }, [gateway, open, packageDir, scope, selectedVersionId])
+
+    const loadCurrentPromise = cachedCurrent
+      ? Promise.resolve()
+      : loadCached(selectedVersionId)
+          .then(next => {
+            if (cancelled) return
+            setSnapshot(next)
+            const faceIds = resolveOrderedFaceIds(next)
+            setSelectedFaceId(prev => (faceIds.includes(prev) ? prev : faceIds[0] || ''))
+          })
+          .catch((err: any) => {
+            if (cancelled) return
+            setError(String(err?.message || err || '加载版本快照失败'))
+          })
+          .finally(() => {
+            if (!cancelled) setLoadingSnapshot(false)
+          })
+
+    if (!previousVersionId) {
+      setPreviousSnapshot(null)
+      setLoadingPrevious(false)
+    } else {
+      const prevKey = `${scope}:${dir}:${previousVersionId}`
+      const cachedPrev = cache.get(prevKey)
+      if (cachedPrev) {
+        setPreviousSnapshot(cachedPrev)
+        setLoadingPrevious(false)
+      } else {
+        setPreviousSnapshot(null)
+        setLoadingPrevious(true)
+        void loadCached(previousVersionId)
+          .then(prevSnap => {
+            if (cancelled) return
+            setPreviousSnapshot(prevSnap)
+          })
+          .catch(() => {
+            if (cancelled) return
+            setPreviousSnapshot(null)
+          })
+          .finally(() => {
+            if (!cancelled) setLoadingPrevious(false)
+          })
+      }
+    }
+
+    void loadCurrentPromise
+    return () => {
+      cancelled = true
+    }
+  }, [gateway, open, packageDir, previousVersionId, scope, selectedVersionId])
 
   const publish = React.useCallback(async () => {
     const name = String(commitName || '').trim()
@@ -338,11 +412,16 @@ export function NoteVersionHistoryDialog(props: Props): React.ReactNode {
         <VersionTimelineList items={timelineItems} loading={loadingList} onSelect={setSelectedVersionId} />
         <VersionSnapshotStage
           snapshot={snapshot}
+          previousVersion={previousVersion}
+          previousSnapshot={previousSnapshot}
           selectedFaceId={selectedFaceId}
+          viewMode={viewMode}
           loading={loadingSnapshot}
+          loadingPrevious={loadingPrevious}
           restoring={restoring}
           publishing={publishing}
           onSelectFace={setSelectedFaceId}
+          onChangeViewMode={setViewMode}
           onRequestRestore={() => {
             if (dirty) {
               setRestoreConfirmOpen(true)

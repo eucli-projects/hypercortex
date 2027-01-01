@@ -13,5 +13,6 @@ export const htmlFaceViewPlugin: FaceViewPlugin = {
   EditView: HtmlFaceEditView,
   createContentStore: ({ initialContent, savedContent }) => createTextContentStore(initialContent, savedContent ?? initialContent),
   ContentPreview: HtmlFaceContentPreview,
+  supportsTextDiff: true,
   extractRefs: extractHtmlFaceRefs,
 }
