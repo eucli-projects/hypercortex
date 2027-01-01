@@ -31,6 +31,12 @@ export const LIST_FACE_SCOPED_CSS = `
   outline: none;
 }
 
+.hc-list-root.is-readonly,
+.hc-list-root.is-readonly .hc-list-read-text {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 .hc-list-root.is-pointer-dragging,
 .hc-list-root.is-pointer-dragging * {
   cursor: grabbing !important;
@@ -386,11 +392,16 @@ export const LIST_FACE_SCOPED_CSS = `
   padding: 12px 12px 12px 16px;
 }
 
-.hc-list-row-head.is-read-toggleable,
-.hc-list-row-head.is-read-toggleable .hc-list-read-text,
+.hc-list-row.is-read-toggleable,
+.hc-list-row.is-read-toggleable > .hc-list-row-head .hc-list-read-text,
 .hc-list-sub-row.is-read-toggleable,
 .hc-list-sub-row.is-read-toggleable .hc-list-read-text {
   cursor: pointer;
+}
+
+.hc-list-root.is-readonly .hc-list-sub-row:not(.is-read-toggleable),
+.hc-list-root.is-readonly .hc-list-sub-row:not(.is-read-toggleable) .hc-list-read-text {
+  cursor: default;
 }
 
 .hc-list-row-index {

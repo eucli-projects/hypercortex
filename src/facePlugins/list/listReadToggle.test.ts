@@ -1,13 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
 
-import {
-  hasActiveTextSelection,
-  isReadToggleIgnoredTarget,
-  shouldHandleReadToggleClick,
-} from './listReadToggle'
+import { isReadToggleIgnoredTarget, shouldHandleReadToggleClick } from './listReadToggle'
 
-describe('listReadToggle 阅读态点击展开/收起判定守卫', () => {
+describe('listReadToggle 阅读态全表面点击展开/收起判定守卫', () => {
   it('命中按钮、链接、输入控件、菜单项或自定义滚动条时忽略整行切换', () => {
     const root = document.createElement('div')
     root.innerHTML = `
@@ -33,40 +29,13 @@ describe('listReadToggle 阅读态点击展开/收起判定守卫', () => {
     expect(isReadToggleIgnoredTarget(root.querySelector('[role="button"] span'))).toBe(true)
   })
 
-  it('仅当存在非空且未折叠的文本选区时判定为正在划词选择', () => {
-    const collapsedWin = {
-      getSelection: () => ({ isCollapsed: true, toString: () => '不应算选中' }),
-    } as unknown as Window
-    const whitespaceWin = {
-      getSelection: () => ({ isCollapsed: false, toString: () => '   \n\t ' }),
-    } as unknown as Window
-    const selectedWin = {
-      getSelection: () => ({ isCollapsed: false, toString: () => '已选文本' }),
-    } as unknown as Window
-
-    expect(hasActiveTextSelection(null)).toBe(false)
-    expect(hasActiveTextSelection(collapsedWin)).toBe(false)
-    expect(hasActiveTextSelection(whitespaceWin)).toBe(false)
-    expect(hasActiveTextSelection(selectedWin)).toBe(true)
-  })
-
-  it('综合拦截 defaultPrevented、修饰键点击、忽略目标与活跃文本选区，放行普通空白/正文单击', () => {
+  it('拦截 defaultPrevented 与交互控件目标，放行条目任意非控件表面点击', () => {
     const surface = document.createElement('div')
     const button = document.createElement('button')
-    const noSelectionWin = {
-      getSelection: () => ({ isCollapsed: true, toString: () => '' }),
-    } as unknown as Window
-    const activeSelectionWin = {
-      getSelection: () => ({ isCollapsed: false, toString: () => '复制片段' }),
-    } as unknown as Window
 
-    expect(shouldHandleReadToggleClick({ target: surface }, { win: noSelectionWin })).toBe(true)
-    expect(shouldHandleReadToggleClick({ target: surface, defaultPrevented: true }, { win: noSelectionWin })).toBe(false)
-    expect(shouldHandleReadToggleClick({ target: surface, shiftKey: true }, { win: noSelectionWin })).toBe(false)
-    expect(shouldHandleReadToggleClick({ target: surface, ctrlKey: true }, { win: noSelectionWin })).toBe(false)
-    expect(shouldHandleReadToggleClick({ target: surface, metaKey: true }, { win: noSelectionWin })).toBe(false)
-    expect(shouldHandleReadToggleClick({ target: surface, altKey: true }, { win: noSelectionWin })).toBe(false)
-    expect(shouldHandleReadToggleClick({ target: button }, { win: noSelectionWin })).toBe(false)
-    expect(shouldHandleReadToggleClick({ target: surface }, { win: activeSelectionWin })).toBe(false)
+    expect(shouldHandleReadToggleClick({ target: surface })).toBe(true)
+    expect(shouldHandleReadToggleClick({ target: surface, shiftKey: true })).toBe(true)
+    expect(shouldHandleReadToggleClick({ target: surface, defaultPrevented: true })).toBe(false)
+    expect(shouldHandleReadToggleClick({ target: button })).toBe(false)
   })
 })

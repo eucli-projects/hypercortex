@@ -99,9 +99,10 @@ export function ListSubRow(props: ListSubRowProps): React.ReactNode {
       data-folded={isFolded ? '1' : '0'}
       className={classNames}
       onClick={
-        isReadToggleable
+        readonly
           ? e => {
               e.stopPropagation()
+              if (!isReadToggleable) return
               if (!shouldHandleReadToggleClick(e)) return
               onToggleFold(false)
             }

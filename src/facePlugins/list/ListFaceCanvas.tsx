@@ -400,7 +400,7 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
   return (
     <div
       ref={rootRef}
-      className={`hc-list-root${pointerDnd.isDraggingAny ? ' is-pointer-dragging' : ''}`}
+      className={`hc-list-root${readonly ? ' is-readonly' : ''}${pointerDnd.isDraggingAny ? ' is-pointer-dragging' : ''}`}
       onKeyDown={handleRootKeyDown}
     >
       <style data-hc-list-styles="1">{LIST_FACE_SCOPED_CSS}</style>
@@ -469,6 +469,7 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
             const rowClasses = [
               'hc-list-row',
               !readonly ? 'is-editing-drag' : '',
+              isReadToggleable ? 'is-read-toggleable' : '',
               justAddedId === row.id ? 'hc-list-row-enter' : '',
               isRowMenuOpen ? 'is-menu-open' : '',
               isRowDragging ? 'is-dragging' : '',
@@ -495,19 +496,18 @@ export function ListFaceCanvas(props: ListFaceCanvasProps): React.ReactNode {
                 data-list-row-id={row.id}
                 data-tone={row.tone}
                 className={rowClasses}
+                onClick={
+                  isReadToggleable
+                    ? e => {
+                        if (e.target instanceof Element && e.target.closest('[data-list-sub-row="1"]')) return
+                        if (!shouldHandleReadToggleClick(e)) return
+                        handleToggleRowExpand(row.id)
+                      }
+                    : undefined
+                }
                 {...rowPointerHandlers}
               >
-                <div
-                  className={`hc-list-row-head${isReadToggleable ? ' is-read-toggleable' : ''}`}
-                  onClick={
-                    isReadToggleable
-                      ? e => {
-                          if (!shouldHandleReadToggleClick(e)) return
-                          handleToggleRowExpand(row.id)
-                        }
-                      : undefined
-                  }
-                >
+                <div className="hc-list-row-head">
                   <div
                     className="hc-list-row-index"
                     data-list-row-index={rowNumStr}

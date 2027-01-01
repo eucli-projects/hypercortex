@@ -506,7 +506,7 @@ describe('ListFaceCanvas 列表面交互、方案 A 视觉、临时展开态与�
     expect(parseInt(scroller!.style.maxHeight, 10)).toBeLessThan(120)
   })
 
-  it('阅读态一级条带点击顶部/序号/正文空白区可双向展开与收起，无子项的一级不可切换且绝不改动数据', () => {
+  it('阅读态禁止文字选中，且一级条带任意非控件位置（头部、序号、正文与卡片外侧空白边距）均可双向展开与收起', () => {
     const initial = JSON.stringify({
       version: 1,
       items: [
@@ -526,28 +526,41 @@ describe('ListFaceCanvas 列表面交互、方案 A 视觉、临时展开态与�
     })
     const { onChangeSpy } = mountControlled({ initialContent: initial, readonly: true })
 
+    // 阅读态挂载 .is-readonly 且样式表对阅读态文字施加 user-select: none
+    const rootEl = container.querySelector<HTMLElement>('.hc-list-root')!
+    expect(rootEl.classList.contains('is-readonly')).toBe(true)
+    const css = container.querySelector<HTMLStyleElement>('style[data-hc-list-styles="1"]')?.textContent || ''
+    expect(css).toContain('.hc-list-root.is-readonly')
+    expect(css).toContain('user-select: none')
+
+    const rows = container.querySelectorAll<HTMLElement>('[data-list-row="1"]')
     const rowHeads = container.querySelectorAll<HTMLElement>('[data-list-row="1"] > .hc-list-row-head')
     expect(rowHeads).toHaveLength(2)
-    expect(rowHeads[0].classList.contains('is-read-toggleable')).toBe(true)
-    expect(rowHeads[1].classList.contains('is-read-toggleable')).toBe(false)
+    expect(rows[0].classList.contains('is-read-toggleable')).toBe(true)
+    expect(rows[1].classList.contains('is-read-toggleable')).toBe(false)
 
     const expandBtn = container.querySelector<HTMLButtonElement>('[data-list-row-id="r1"] button[data-list-expand-btn="1"]')!
     expect(expandBtn.getAttribute('aria-expanded')).toBe('false')
 
-    // 1) 点击一级头部空白边缘（.hc-list-row-head）-> 展开
+    // 1) 点击一级头部任意位置 -> 展开；再次点击 -> 收起
     act(() => rowHeads[0].click())
     expect(expandBtn.getAttribute('aria-expanded')).toBe('true')
-
-    // 2) 再次点击一级头部空白边缘 -> 收起
     act(() => rowHeads[0].click())
     expect(expandBtn.getAttribute('aria-expanded')).toBe('false')
 
-    // 3) 点击一级序号（01）-> 展开；再点正文只读区域 -> 收起
+    // 2) 点击一级序号（01）-> 展开；点一级正文 -> 收起
     const rowIndex = rowHeads[0].querySelector<HTMLElement>('.hc-list-row-index')!
     const rowReadText = rowHeads[0].querySelector<HTMLElement>('.hc-list-read-text')!
     act(() => rowIndex.click())
     expect(expandBtn.getAttribute('aria-expanded')).toBe('true')
     act(() => rowReadText.click())
+    expect(expandBtn.getAttribute('aria-expanded')).toBe('false')
+
+    // 3) 展开后点击一级卡片左侧/外侧留白区域（.hc-list-sub-list 容器空白处）-> 同样可收起一级
+    act(() => rowHeads[0].click())
+    expect(expandBtn.getAttribute('aria-expanded')).toBe('true')
+    const subListBlank = rows[0].querySelector<HTMLElement>('.hc-list-sub-list')!
+    act(() => subListBlank.click())
     expect(expandBtn.getAttribute('aria-expanded')).toBe('false')
 
     // 4) 点击右侧按钮仍只触发单次切换，不会因冒泡二次抵消
@@ -557,12 +570,12 @@ describe('ListFaceCanvas 列表面交互、方案 A 视觉、临时展开态与�
     expect(expandBtn.getAttribute('aria-expanded')).toBe('false')
 
     // 5) 无子项的一级点击无副作用
-    act(() => rowHeads[1].click())
+    act(() => rows[1].click())
     expect(container.querySelectorAll('[data-list-row-id="r2"] .hc-list-sub-wrap')).toHaveLength(0)
     expect(onChangeSpy).not.toHaveBeenCalled()
   })
 
-  it('阅读态多行二级子项点击顶部/序号/正文空白区可双向展开与收起，绝不误收起母项且单行子项不响应', () => {
+  it('阅读态多行二级子项任意非控件位置均可双向展开与收起，绝不误收起母项且单行子项不响应', () => {
     const initial = JSON.stringify({
       version: 1,
       items: [
@@ -618,14 +631,14 @@ describe('ListFaceCanvas 列表面交互、方案 A 视觉、临时展开态与�
     act(() => subFoldBtn.click())
     expect(subRows[0].dataset.folded).toBe('1')
 
-    // 6) 点击单行子项不改变折叠态也不收起母项
+    // 6) 点击单行子项既不改变自身折叠态也不冒泡误收起母项
     act(() => subRows[1].click())
     expect(subRows[1].dataset.folded).toBe('1')
     expect(expandBtn.getAttribute('aria-expanded')).toBe('true')
     expect(onChangeSpy).not.toHaveBeenCalled()
   })
 
-  it('阅读态划词选择文本、修饰键点击与自定义滚动条操作不会误触发收起，编辑态保持点击展开且不误收起', () => {
+  it('阅读态不受外部页面选区阻挡且自定义滚动条不误触发收起，编辑态保持文字可选与点击展开不误收起', () => {
     const initial = JSON.stringify({
       version: 1,
       items: [
@@ -647,25 +660,19 @@ describe('ListFaceCanvas 列表面交互、方案 A 视觉、临时展开态与�
     expect(expandBtn.getAttribute('aria-expanded')).toBe('true')
     expect(subRow.dataset.folded).toBe('0')
 
-    // 1) 存在活跃文本选区时，点击一级与二级正文均不得误收起
+    // 1) 即使页面其他位置存在文本选区，阅读态点击二级/一级正文依然流畅双向收起与展开
     const getSelectionSpy = vi.spyOn(window, 'getSelection').mockReturnValue({
       isCollapsed: false,
-      toString: () => '选中复制内容',
+      toString: () => '页面别处选中的文字',
     } as unknown as Selection)
 
     act(() => subRow.querySelector<HTMLElement>('.hc-list-read-text')!.click())
-    act(() => rowHead.querySelector<HTMLElement>('.hc-list-read-text')!.click())
+    expect(subRow.dataset.folded).toBe('1')
+    act(() => subRow.querySelector<HTMLElement>('.hc-list-read-text')!.click())
     expect(subRow.dataset.folded).toBe('0')
-    expect(expandBtn.getAttribute('aria-expanded')).toBe('true')
     getSelectionSpy.mockRestore()
 
-    // 2) Shift+点击不误收起
-    act(() => {
-      subRow.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))
-    })
-    expect(subRow.dataset.folded).toBe('0')
-
-    // 3) 自定义滚动条点击及滑块按下后在容器内松开触发的 click 均不得误收起
+    // 2) 自定义滚动条点击及滑块按下后在容器内松开触发的 click 均不得误收起
     const scrollbar = subRow.querySelector<HTMLElement>('.hc-custom-scrollbar')!
     const thumb = subRow.querySelector<HTMLElement>('.hc-custom-scrollbar-thumb')!
     const scrollHost = subRow.querySelector<HTMLElement>('.hc-scroll-host')!
@@ -682,14 +689,16 @@ describe('ListFaceCanvas 列表面交互、方案 A 视觉、临时展开态与�
     })
     expect(subRow.dataset.folded).toBe('0')
 
-    // 4) 验证编辑态不回归：点折叠二级文本区仍按 mousedown 展开聚焦，已展开状态下点击文本区与母项头部绝不误收起
+    // 3) 验证编辑态不回归：无 .is-readonly（可自由选字），点折叠二级文本区按 mousedown 展开，已展开点击不误收起
     act(() => root.unmount())
     root = createRoot(container)
     mountControlled({ initialContent: initial, readonly: false })
 
+    expect(container.querySelector<HTMLElement>('.hc-list-root')!.classList.contains('is-readonly')).toBe(false)
+    const editRow = container.querySelector<HTMLElement>('[data-list-row-id="r1"]')!
     const editRowHead = container.querySelector<HTMLElement>('[data-list-row-id="r1"] > .hc-list-row-head')!
     const editExpandBtn = container.querySelector<HTMLButtonElement>('[data-list-row-id="r1"] button[data-list-expand-btn="1"]')!
-    expect(editRowHead.classList.contains('is-read-toggleable')).toBe(false)
+    expect(editRow.classList.contains('is-read-toggleable')).toBe(false)
 
     // 编辑态点击一级头部不触发展开/收起
     act(() => editRowHead.click())
