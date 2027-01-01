@@ -333,6 +333,72 @@ describe('Material 3 Expressive 悬浮岛播放器 DOM 交互与契约', () => {
     }
   })
 
+  it('暂停状态下鼠标离开视频区域后同样隐藏全部控制层，移回即恢复；菜单展开或悬停静止时不误隐藏', () => {
+    const wrap = buildVideoPlayer('blob:paused-autohide', '暂停自动隐藏测试', 760)
+    document.body.appendChild(wrap)
+    const video = wrap.querySelector('video')!
+    mockVideoMedia(video, { duration: 120, currentTime: 15, paused: false })
+    video.dispatchEvent(new Event('play'))
+
+    const root = wrap.querySelector<HTMLElement>('.hc-vp-root')!
+    const playBtn = root.querySelector<HTMLButtonElement>('[data-vp-act="play"]')!
+    const idleClock = root.querySelector<HTMLElement>('[data-vp-idle-clock]')!
+
+    // 播放中点击暂停 -> 暂停瞬间显示控制层
+    playBtn.click()
+    expect(root.getAttribute('data-playing')).toBe('0')
+    expect(root.getAttribute('data-idle')).toBe('0')
+
+    // 暂停且鼠标仍在视频内静止超时 -> 不主动隐藏控制层
+    idleClock.dispatchEvent(new Event('animationend'))
+    expect(root.getAttribute('data-idle')).toBe('0')
+
+    // 暂停后鼠标离开视频区域 -> 进入空闲隐藏态（隐藏顶栏、贴底栏与中央播放按钮）
+    root.dispatchEvent(new Event('pointerleave'))
+    expect(root.getAttribute('data-idle')).toBe('1')
+
+    // 鼠标移回视频区域 -> 立刻唤醒控制层
+    root.dispatchEvent(new Event('pointerenter'))
+    expect(root.getAttribute('data-idle')).toBe('0')
+
+    // 展开倍速菜单时鼠标移出 -> 不隐藏，防止菜单突然消失
+    root.querySelector<HTMLButtonElement>('[data-vp-act="speed-menu"]')!.click()
+    expect(root.getAttribute('data-menu-open')).toBe('1')
+    root.dispatchEvent(new Event('pointerleave'))
+    expect(root.getAttribute('data-idle')).toBe('0')
+  })
+
+  it('控制层已隐藏时，任意视频快捷键（含空格暂停/播放、快进退、静音、旋转等）均不主动显现 UI', () => {
+    const wrap = buildVideoPlayer('blob:shortcut-silent-ui', '快捷键静默测试', 760)
+    document.body.appendChild(wrap)
+    const video = wrap.querySelector('video')!
+    mockVideoMedia(video, { duration: 120, currentTime: 30, paused: false })
+    video.dispatchEvent(new Event('play'))
+
+    const root = wrap.querySelector<HTMLElement>('.hc-vp-root')!
+    // 鼠标离开 -> 控制层隐藏
+    root.dispatchEvent(new Event('pointerleave'))
+    expect(root.getAttribute('data-idle')).toBe('1')
+
+    // 播放中按快进、静音、旋转、空格暂停、再按空格恢复播放 -> 全程保持 data-idle="1"，绝不弹出 UI
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    expect(root.getAttribute('data-idle')).toBe('1')
+
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true }))
+    expect(root.getAttribute('data-idle')).toBe('1')
+
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }))
+    expect(root.getAttribute('data-idle')).toBe('1')
+
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))
+    expect(root.getAttribute('data-playing')).toBe('0')
+    expect(root.getAttribute('data-idle')).toBe('1')
+
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))
+    expect(root.getAttribute('data-playing')).toBe('1')
+    expect(root.getAttribute('data-idle')).toBe('1')
+  })
+
   it('播放器样式零渐变、采用应用主题变量与容器查询自适应，且与编辑器排版及命中层级隔离', () => {
     expect(MATERIAL_VIDEO_PLAYER_CSS).not.toMatch(/linear-gradient|radial-gradient|conic-gradient/i)
     expect(MATERIAL_VIDEO_PLAYER_CSS).toContain('var(--hc-primary)')
@@ -342,5 +408,9 @@ describe('Material 3 Expressive 悬浮岛播放器 DOM 交互与契约', () => {
     expect(MATERIAL_VIDEO_PLAYER_CSS).toMatch(/\.hc-vp-track\{[^}]*pointer-events:none;/)
     expect(MATERIAL_VIDEO_PLAYER_CSS).toMatch(/\.hc-vp-row\{[^}]*z-index:2;/)
     expect(MATERIAL_VIDEO_PLAYER_CSS).toMatch(/\.hc-vp-island\{[^}]*left:0;[^}]*right:0;[^}]*bottom:0;/)
+    // 回归防线：暂停态离开鼠标也能通过 data-idle="1" 隐藏顶栏、底栏与中央播放按钮（不绑死 data-playing="1"）
+    expect(MATERIAL_VIDEO_PLAYER_CSS).toContain('.hc-vp-root[data-idle="1"][data-menu-open="0"][data-scrubbing="0"] .hc-vp-top')
+    expect(MATERIAL_VIDEO_PLAYER_CSS).toContain('.hc-vp-root[data-idle="1"][data-menu-open="0"][data-scrubbing="0"] .hc-vp-island')
+    expect(MATERIAL_VIDEO_PLAYER_CSS).toContain('.hc-vp-root[data-idle="1"][data-menu-open="0"][data-scrubbing="0"] .hc-vp-center-play')
   })
 })
