@@ -1,16 +1,17 @@
 export type PageDisplayMode = 'page' | 'modal'
 
 // 允许以模态窗呈现的页面。其他页面始终作为独立页面打开。
-export const MODAL_CAPABLE_PAGE_IDS = ['home', 'index', 'attachments', 'all-notes', 'graph', 'settings'] as const
+export const MODAL_CAPABLE_PAGE_IDS = ['home', 'index', 'unfavorited', 'attachments', 'all-notes', 'graph', 'settings'] as const
 
 export type ModalCapablePageId = (typeof MODAL_CAPABLE_PAGE_IDS)[number]
 
 export type PageDisplayModesV1 = Partial<Record<ModalCapablePageId, PageDisplayMode>>
 
-// 除主页外，其余可接入页面默认以模态窗打开。
+// 除主页与全局关系图外，其余可接入页面默认以模态窗打开。
 export const DEFAULT_PAGE_DISPLAY_MODES: Readonly<Record<ModalCapablePageId, PageDisplayMode>> = {
   home: 'page',
   index: 'modal',
+  unfavorited: 'modal',
   attachments: 'modal',
   'all-notes': 'modal',
   graph: 'page',

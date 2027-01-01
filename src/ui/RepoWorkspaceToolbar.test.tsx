@@ -115,6 +115,7 @@ describe('RepoWorkspaceToolbar 顶部栏按钮布局与图标呈现', () => {
     expect(getButtonLabels(rightLeading)).toEqual(['后退', '前进'])
     expect(getButtonLabels(right)).toEqual([
       '收藏夹',
+      '未收藏',
       '全局关系图',
       '主页',
       '附件',
@@ -125,27 +126,34 @@ describe('RepoWorkspaceToolbar 顶部栏按钮布局与图标呈现', () => {
     ])
 
     const favoritesBtn = right.querySelector<HTMLButtonElement>('button[aria-label="收藏夹"]')
+    const unfavoritedBtn = right.querySelector<HTMLButtonElement>('button[aria-label="未收藏"]')
     const graphBtn = right.querySelector<HTMLButtonElement>('button[aria-label="全局关系图"]')
     expect(favoritesBtn).not.toBeNull()
+    expect(unfavoritedBtn).not.toBeNull()
     expect(graphBtn).not.toBeNull()
     expect(favoritesBtn?.textContent?.trim()).toBe('')
+    expect(unfavoritedBtn?.textContent?.trim()).toBe('')
     expect(graphBtn?.textContent?.trim()).toBe('')
     expect(favoritesBtn?.querySelector('svg')).not.toBeNull()
+    expect(unfavoritedBtn?.querySelector('svg')).not.toBeNull()
     expect(graphBtn?.querySelector('svg')).not.toBeNull()
   })
 
-  it('点击右侧的收藏夹与全局关系图图标按钮仍正确触发页面跳转', () => {
+  it('点击右侧的收藏夹、未收藏与全局关系图图标按钮仍正确触发页面跳转', () => {
     const { rightSlot: right, onGoTo } = renderToolbar()
 
     const favoritesBtn = right.querySelector<HTMLButtonElement>('button[aria-label="收藏夹"]')
+    const unfavoritedBtn = right.querySelector<HTMLButtonElement>('button[aria-label="未收藏"]')
     const graphBtn = right.querySelector<HTMLButtonElement>('button[aria-label="全局关系图"]')
 
     act(() => {
       favoritesBtn?.click()
+      unfavoritedBtn?.click()
       graphBtn?.click()
     })
 
     expect(onGoTo).toHaveBeenNthCalledWith(1, 'index')
-    expect(onGoTo).toHaveBeenNthCalledWith(2, 'graph')
+    expect(onGoTo).toHaveBeenNthCalledWith(2, 'unfavorited')
+    expect(onGoTo).toHaveBeenNthCalledWith(3, 'graph')
   })
 })
