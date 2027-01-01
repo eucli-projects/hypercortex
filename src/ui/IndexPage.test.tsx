@@ -156,6 +156,41 @@ describe('IndexPage 简明三视角与拖拽重排重构契约', () => {
     expect(onOpenAsset).toHaveBeenCalledWith(expect.objectContaining({ assetId: 'a1', relPath: 'Assets/a1.mp4' }))
   })
 
+  it('非根目录不在一级顶栏直接暴露删除按钮，统一收纳进「⋯」更多菜单并走二次确认', () => {
+    const onDeleteFolderEntity = vi.fn()
+    renderIndexPage({
+      currentFolderId: 'f_sub',
+      onDeleteFolderEntity,
+    })
+
+    // 一级页面绝不直接暴露「删除当前收藏夹实体」按钮
+    expect(document.body.textContent).not.toContain('删除当前收藏夹实体')
+
+    // 点击「⋯」更多菜单后才出现删除项
+    const moreBtn = document.querySelector<HTMLButtonElement>('[data-index-folder-more-btn]')!
+    expect(moreBtn).not.toBeNull()
+    act(() => {
+      moreBtn.click()
+    })
+
+    const deleteMenuItem = document.querySelector<HTMLElement>('[data-index-folder-delete-item]')!
+    expect(deleteMenuItem).not.toBeNull()
+    expect(deleteMenuItem.textContent).toContain('删除当前收藏夹实体')
+
+    // 点击菜单项不会立刻删除，而是弹出二次确认弹窗
+    act(() => {
+      deleteMenuItem.click()
+    })
+    expect(onDeleteFolderEntity).not.toHaveBeenCalled()
+
+    const confirmBtn = document.querySelector<HTMLButtonElement>('[data-index-delete-confirm-btn]')!
+    expect(confirmBtn).not.toBeNull()
+    act(() => {
+      confirmBtn.click()
+    })
+    expect(onDeleteFolderEntity).toHaveBeenCalledWith('f_sub')
+  })
+
   it('源码门禁：彻底退场 Muuri 与自由网格坐标编辑，且遵守无线条无渐变视觉规范', () => {
     const uiDir = path.resolve(__dirname)
     const indexDir = path.join(uiDir, 'index-page')
@@ -170,6 +205,7 @@ describe('IndexPage 简明三视角与拖拽重排重构契约', () => {
     const checkedFiles = [
       path.join(uiDir, 'IndexPage.tsx'),
       path.join(indexDir, 'IndexPageToolbar.tsx'),
+      path.join(indexDir, 'IndexPageDialogs.tsx'),
       path.join(indexDir, 'FavoritesSortableBoard.tsx'),
       path.join(indexDir, 'FavoriteSortableItem.tsx'),
     ]
