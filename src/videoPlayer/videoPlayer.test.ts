@@ -368,6 +368,37 @@ describe('Material 3 Expressive 悬浮岛播放器 DOM 交互与契约', () => {
     expect(root.getAttribute('data-idle')).toBe('0')
   })
 
+  it('控制层已隐藏时，任意视频快捷键（含空格暂停/播放、快进退、静音、旋转等）均不主动显现 UI', () => {
+    const wrap = buildVideoPlayer('blob:shortcut-silent-ui', '快捷键静默测试', 760)
+    document.body.appendChild(wrap)
+    const video = wrap.querySelector('video')!
+    mockVideoMedia(video, { duration: 120, currentTime: 30, paused: false })
+    video.dispatchEvent(new Event('play'))
+
+    const root = wrap.querySelector<HTMLElement>('.hc-vp-root')!
+    // 鼠标离开 -> 控制层隐藏
+    root.dispatchEvent(new Event('pointerleave'))
+    expect(root.getAttribute('data-idle')).toBe('1')
+
+    // 播放中按快进、静音、旋转、空格暂停、再按空格恢复播放 -> 全程保持 data-idle="1"，绝不弹出 UI
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    expect(root.getAttribute('data-idle')).toBe('1')
+
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true }))
+    expect(root.getAttribute('data-idle')).toBe('1')
+
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true }))
+    expect(root.getAttribute('data-idle')).toBe('1')
+
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))
+    expect(root.getAttribute('data-playing')).toBe('0')
+    expect(root.getAttribute('data-idle')).toBe('1')
+
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }))
+    expect(root.getAttribute('data-playing')).toBe('1')
+    expect(root.getAttribute('data-idle')).toBe('1')
+  })
+
   it('播放器样式零渐变、采用应用主题变量与容器查询自适应，且与编辑器排版及命中层级隔离', () => {
     expect(MATERIAL_VIDEO_PLAYER_CSS).not.toMatch(/linear-gradient|radial-gradient|conic-gradient/i)
     expect(MATERIAL_VIDEO_PLAYER_CSS).toContain('var(--hc-primary)')

@@ -370,8 +370,9 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
     root.setAttribute('data-playing', playing ? '1' : '0')
     playBtn.innerHTML = playing ? VP_ICONS.pause(19) : VP_ICONS.play(19)
     playBtn.setAttribute('aria-label', playing ? '暂停' : '播放')
-    if (!playing) root.setAttribute('data-idle', '0')
-    else restartIdleClock()
+    if (playing && root.getAttribute('data-idle') === '0') {
+      restartIdleClock()
+    }
   }
 
   const syncAbVisual = () => {
@@ -652,6 +653,7 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
         suppressNextStageClick = false
         return
       }
+      restartIdleClock()
       const rect = stage.getBoundingClientRect()
       const relX = rect.width > 0 ? (event.clientX - rect.left) / rect.width : 0.5
       const side: 'left' | 'right' | 'center' = relX < 0.34 ? 'left' : relX > 0.66 ? 'right' : 'center'
@@ -729,7 +731,6 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
     if (matchedPreset) {
       event.preventDefault()
       event.stopPropagation()
-      restartIdleClock()
       triggerSpeedPreset(matchedPreset)
       return
     }
@@ -739,7 +740,6 @@ export function mountMaterialVideoPlayer(video: HTMLVideoElement, opts?: Enhance
     if (!action) return
     event.preventDefault()
     event.stopPropagation()
-    restartIdleClock()
     switch (action.type) {
       case 'toggle-play':
         togglePlay()

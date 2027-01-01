@@ -227,6 +227,16 @@ describe('播放器 DOM 快捷键与倍速预设管理浮层集成', () => {
     expect(mock.getRate()).toBe(1)
     expect(speedTrigger.textContent?.trim()).toBe('1x')
 
+    // 控制层已隐藏时，通过倍速预设快捷键切入/切换/还原原速均不主动唤醒视频 UI
+    root.dispatchEvent(new Event('pointerleave'))
+    expect(root.getAttribute('data-idle')).toBe('1')
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', bubbles: true }))
+    expect(mock.getRate()).toBe(1.5)
+    expect(root.getAttribute('data-idle')).toBe('1')
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', bubbles: true }))
+    expect(mock.getRate()).toBe(1)
+    expect(root.getAttribute('data-idle')).toBe('1')
+
     // 外部输入框内按 Z 绝不触发倍速切换
     const input = document.createElement('input')
     document.body.appendChild(input)
