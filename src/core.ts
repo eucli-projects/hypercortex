@@ -96,6 +96,7 @@ export type HyperCortexFavoritesNavV1 = {
 export type HyperCortexAppSettingsV1 = {
   version: 1
   allNotesLayout?: 'list' | 'grid' | 'icon'
+  indexPageLayout?: 'list' | 'grid' | 'icon'
   tabsCollapsed?: boolean
   tabsMode?: 'manual' | 'hover'
   // 左侧「已打开笔记」栏的展开宽度（可拖拽调整，左右各自独立）。
