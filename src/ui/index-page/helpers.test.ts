@@ -1,17 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import {
-  entityDeleteHelperText,
-  folderDeleteHelperText,
-  folderTitle,
-  getRefFrame,
-  getRefGridSpan,
-  getRefPixelRect,
-} from './helpers'
-import type { FavoriteItemRef, HyperCortexFavoritesDocV1 } from '../../favorites'
-
-function ref(id: string, x: number, y: number, w: number, h: number): FavoriteItemRef {
-  return { id, folderId: 'root', kind: 'note', targetId: `t_${id}`, layout: { x, y, w, h }, createdAtMs: 1, updatedAtMs: 1 }
-}
+import type { HyperCortexFavoritesDocV1 } from '../../favorites'
+import { entityDeleteHelperText, folderDeleteHelperText, folderTitle } from './helpers'
 
 function doc(overrides: Partial<HyperCortexFavoritesDocV1> = {}): HyperCortexFavoritesDocV1 {
   return {
@@ -32,49 +21,6 @@ describe('folderTitle', () => {
 
   it('returns 未命名文件夹 for a missing folder', () => {
     expect(folderTitle(doc(), 'nope')).toBe('未命名文件夹')
-  })
-
-})
-
-describe('getRefGridSpan', () => {
-  it('maps a normalized layout to 1-based grid spans', () => {
-    expect(getRefGridSpan(ref('a', 0, 0, 2, 2))).toEqual({ gridColumn: '1 / span 2', gridRow: '1 / span 2' })
-  })
-
-  it('clamps the span when the layout overflows the grid', () => {
-    expect(getRefGridSpan(ref('a', 11, 3, 5, 9))).toEqual({ gridColumn: '12 / span 1', gridRow: '4 / span 9' })
-  })
-})
-
-describe('getRefFrame', () => {
-  it.each([
-    [0, { width: 8, height: 152 }],
-    [100, { width: 10, height: 152 }],
-    [-50, { width: 8, height: 152 }],
-  ])('computes the frame for grid width %s', (gridWidth, expected) => {
-    expect(getRefFrame({ x: 0, y: 0, w: 2, h: 2 }, gridWidth)).toEqual(expected)
-  })
-
-  it('computes a fractional column width', () => {
-    const frame = getRefFrame({ x: 0, y: 0, w: 2, h: 2 }, 1200)
-    expect(frame.width).toBeCloseTo(193.33333333333334, 10)
-    expect(frame.height).toBe(152)
-  })
-})
-
-describe('getRefPixelRect', () => {
-  it.each([
-    [0, { left: 24, top: 160, width: 8, height: 152 }],
-    [100, { left: 27, top: 160, width: 10, height: 152 }],
-    [-50, { left: 24, top: 160, width: 8, height: 152 }],
-  ])('computes the pixel rect for grid width %s', (gridWidth, expected) => {
-    expect(getRefPixelRect({ x: 3, y: 2, w: 2, h: 2 }, gridWidth)).toEqual(expected)
-  })
-
-  it('computes a fractional left offset', () => {
-    const rect = getRefPixelRect({ x: 3, y: 2, w: 2, h: 2 }, 1200)
-    expect(rect.left).toBeCloseTo(302, 10)
-    expect(rect.width).toBeCloseTo(193.33333333333334, 10)
   })
 })
 

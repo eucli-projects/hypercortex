@@ -1,38 +1,38 @@
 import * as React from 'react'
 import { Box, Typography } from '@mui/material'
 
+import type { IndexPageLayout } from '../appSettingsModel'
+import { buildAssetLookup } from '../assetLookup'
 import type { AssetEntry } from '../assetTypes'
-import { type NoteMeta } from '../core'
+import type { NoteMeta } from '../core'
 import type { EntityIcon } from '../entityIcon'
-import type { HyperCortexNoteManifestV1 } from '../noteSchema'
-import { buildAssetLookup, resolveAssetRef } from '../assetLookup'
-import type { HyperCortexGateway } from '../gateway'
 import {
-  getFolderById,
-  getRefsByFolderId,
+  reorderRefsInFolder,
   type FavoriteItemRef,
   type HyperCortexFavoritesDocV1,
 } from '../favorites'
-import { AssetCard } from './index-cards/AssetCard'
-import { FolderCard } from './index-cards/FolderCard'
-import { NoteCard } from './index-cards/NoteCard'
-import { StaleRefCard } from './index-cards/StaleRefCard'
-import { IndexCardShell } from './index-page/IndexCardShell'
-import { IndexPageDialogs } from './index-page/IndexPageDialogs'
+import type { HyperCortexGateway } from '../gateway'
+import type { HyperCortexNoteManifestV1 } from '../noteSchema'
 import { ContextMenu } from './ContextMenu'
-import { MuuriGrid } from './index-page/MuuriGrid'
-import { IndexPageToolbar } from './index-page/IndexPageToolbar'
+import { FavoritesSortableBoard } from './index-page/FavoritesSortableBoard'
+import {
+  reorderVisibleFavoriteRefIds,
+  resolveVisibleFavoriteItems,
+  type ResolvedFavoriteItem,
+} from './index-page/favoritesViewModel'
 import { IndexPageAddMenus } from './index-page/IndexPageAddMenus'
-import type { ResizeHandleDirection } from './index-page/types'
-import { useIndexLayoutEditor } from './index-page/useIndexLayoutEditor'
-import { useIndexPageActions } from './index-page/useIndexPageActions'
+import { IndexPageDialogs } from './index-page/IndexPageDialogs'
+import { IndexPageToolbar } from './index-page/IndexPageToolbar'
 import { useAddExistingRefs } from './index-page/useAddExistingRefs'
+import { useIndexPageActions } from './index-page/useIndexPageActions'
 
 type Props = {
   gateway: HyperCortexGateway
   activeRepoId: string
   doc: HyperCortexFavoritesDocV1
   currentFolderId: string
+  layout?: IndexPageLayout
+  onLayoutChange?: (next: IndexPageLayout) => void
   noteIndex?: Record<string, NoteMeta>
   assetIndex?: Record<string, any>
   onNavigateFolder: (folderId: string) => void
@@ -50,12 +50,15 @@ type Props = {
   onUpdateAssetIcon?: (asset: AssetEntry, icon: EntityIcon | undefined) => void
 }
 
+/** 收藏夹独立页：卡片 / 列表 / 紧凑三视角自由切换与统一线性拖拽排序，顺序与右侧收藏夹栏严格同源。 */
 export function IndexPage(props: Props): React.ReactNode {
   const {
     gateway,
     activeRepoId,
     doc,
     currentFolderId,
+    layout = 'grid',
+    onLayoutChange,
     noteIndex,
     assetIndex,
     onNavigateFolder,
@@ -72,6 +75,19 @@ export function IndexPage(props: Props): React.ReactNode {
     onUpdateNoteIcon,
     onUpdateAssetIcon,
   } = props
+
+  const [fallbackLayout, setFallbackLayout] = React.useState<IndexPageLayout>(layout)
+  const effectiveLayout = onLayoutChange ? layout : fallbackLayout
+  const handleLayoutChange = React.useCallback(
+    (next: IndexPageLayout) => {
+      if (onLayoutChange) {
+        onLayoutChange(next)
+        return
+      }
+      setFallbackLayout(next)
+    },
+    [onLayoutChange],
+  )
 
   const addExisting = useAddExistingRefs({
     gateway,
@@ -130,139 +146,51 @@ export function IndexPage(props: Props): React.ReactNode {
 
   const assetLookup = React.useMemo(() => buildAssetLookup(assetIndex), [assetIndex])
 
-  // 界面不显示没有对应本体的引用：目标缺失的已丢失条目不再出现。
-  const visibleRefs = React.useMemo(
-    () =>
-      refs.filter(ref => {
-        if (ref.kind === 'folder') return !!getFolderById(doc, ref.targetId)
-        if (ref.kind === 'note') return !!noteIndex?.[ref.targetId]
-        if (ref.kind === 'asset') return !!resolveAssetRef(assetLookup, ref.targetId)
-        return false
-      }),
-    [refs, doc, noteIndex, assetLookup],
+  const visibleItems = React.useMemo(
+    () => resolveVisibleFavoriteItems({ doc, refs, noteIndex, assetLookup }),
+    [assetLookup, doc, noteIndex, refs],
   )
 
-  const { gridRef, draggingRefId, dropIndicatorLayout, getPreviewLayout, beginResize, previewDragLayout, commitDragPreview, cancelDragPreview, handleDragStateChange, isResizingRef } = useIndexLayoutEditor({
-    refs,
-    doc,
-    onDocChange,
-  })
+  const visibleRefs = React.useMemo(() => visibleItems.map(item => item.ref), [visibleItems])
 
-  const renderRef = React.useCallback(
-    (
-      ref: FavoriteItemRef,
-      options?: { dragging: boolean },
-    ): React.ReactNode => {
-      const onStartResize = (direction: ResizeHandleDirection, e: React.PointerEvent) => beginResize(ref, direction, e)
-
-      if (ref.kind === 'folder') {
-        const folder = getFolderById(doc, ref.targetId)
-        if (!folder) {
-          const compact = getPreviewLayout(ref).h <= 1
-          return (
-            <IndexCardShell
-              dragging={options?.dragging}
-              resizing={isResizingRef(ref.id)}
-              onContextMenu={e => favoritesEntity.openMenu(e, { kind: 'stale', refId: ref.id })}
-              onStartResize={onStartResize}
-            >
-              <StaleRefCard itemRef={ref} compact={compact} />
-            </IndexCardShell>
-          )
-        }
-        const refCount = getRefsByFolderId(doc, folder.id).length
-        const compact = getPreviewLayout(ref).h <= 1
-        return (
-          <IndexCardShell
-            dragging={options?.dragging}
-            resizing={isResizingRef(ref.id)}
-            onContextMenu={e => favoritesEntity.openMenu(e, { kind: 'folder', refId: ref.id, folderId: folder.id })}
-            onStartResize={onStartResize}
-          >
-            <FolderCard folderId={folder.id} title={folder.title} description={folder.description} refCount={refCount} icon={folder.icon} compact={compact} onClick={fid => onNavigateFolder(fid)} />
-          </IndexCardShell>
-        )
+  const handleOpenItem = React.useCallback(
+    (item: ResolvedFavoriteItem) => {
+      if (item.kind === 'folder') {
+        onNavigateFolder(item.folderId)
+        return
       }
-
-      if (ref.kind === 'note') {
-        const note = noteIndex?.[ref.targetId]
-        if (!note) {
-          const compact = getPreviewLayout(ref).h <= 1
-          return (
-            <IndexCardShell
-              dragging={options?.dragging}
-              resizing={isResizingRef(ref.id)}
-              onContextMenu={e => favoritesEntity.openMenu(e, { kind: 'stale', refId: ref.id })}
-              onStartResize={onStartResize}
-            >
-              <StaleRefCard itemRef={ref} compact={compact} />
-            </IndexCardShell>
-          )
-        }
-        const compact = getPreviewLayout(ref).h <= 1
-        return (
-          <IndexCardShell
-            dragging={options?.dragging}
-            resizing={isResizingRef(ref.id)}
-            onContextMenu={e => favoritesEntity.openMenu(e, { kind: 'note', refId: ref.id, note })}
-            onStartResize={onStartResize}
-          >
-            <NoteCard note={note} compact={compact} onClick={onOpenNote} />
-          </IndexCardShell>
-        )
+      if (item.kind === 'note') {
+        onOpenNote(item.note)
+        return
       }
-
-      if (ref.kind === 'asset') {
-        const asset = resolveAssetRef(assetLookup, ref.targetId)
-        if (!asset) {
-          const compact = getPreviewLayout(ref).h <= 1
-          return (
-            <IndexCardShell
-              dragging={options?.dragging}
-              resizing={isResizingRef(ref.id)}
-              onContextMenu={e => favoritesEntity.openMenu(e, { kind: 'stale', refId: ref.id })}
-              onStartResize={onStartResize}
-            >
-              <StaleRefCard itemRef={ref} compact={compact} />
-            </IndexCardShell>
-          )
-        }
-        const compact = getPreviewLayout(ref).h <= 1
-        return (
-          <IndexCardShell
-            dragging={options?.dragging}
-            resizing={isResizingRef(ref.id)}
-            onContextMenu={e => favoritesEntity.openMenu(e, { kind: 'asset', refId: ref.id, asset })}
-            onStartResize={onStartResize}
-          >
-            <AssetCard asset={asset} compact={compact} onClick={onOpenAsset} />
-          </IndexCardShell>
-        )
-      }
-
-      return (
-        <IndexCardShell
-          dragging={options?.dragging}
-          resizing={isResizingRef(ref.id)}
-          onContextMenu={e => favoritesEntity.openMenu(e, { kind: 'stale', refId: ref.id })}
-          onStartResize={onStartResize}
-        >
-          <StaleRefCard itemRef={ref} compact={getPreviewLayout(ref).h <= 1} />
-        </IndexCardShell>
-      )
+      onOpenAsset(item.asset)
     },
-    [
-      assetLookup,
-      beginResize,
-      doc,
-      favoritesEntity,
-      getPreviewLayout,
-      isResizingRef,
-      noteIndex,
-      onNavigateFolder,
-      onOpenAsset,
-      onOpenNote,
-    ],
+    [onNavigateFolder, onOpenAsset, onOpenNote],
+  )
+
+  const handleContextMenuItem = React.useCallback(
+    (event: React.MouseEvent, item: ResolvedFavoriteItem) => {
+      if (item.kind === 'folder') {
+        favoritesEntity.openMenu(event, { kind: 'folder', refId: item.ref.id, folderId: item.folderId })
+        return
+      }
+      if (item.kind === 'note') {
+        favoritesEntity.openMenu(event, { kind: 'note', refId: item.ref.id, note: item.note })
+        return
+      }
+      favoritesEntity.openMenu(event, { kind: 'asset', refId: item.ref.id, asset: item.asset })
+    },
+    [favoritesEntity],
+  )
+
+  const handleReorderIds = React.useCallback(
+    (activeId: string, overId: string) => {
+      const nextOrder = reorderVisibleFavoriteRefIds(refs, visibleRefs, activeId, overId)
+      if (!nextOrder) return
+      const nextDoc = reorderRefsInFolder(doc, currentFolderId, nextOrder)
+      if (nextDoc !== doc) onDocChange(nextDoc)
+    },
+    [currentFolderId, doc, onDocChange, refs, visibleRefs],
   )
 
   return (
@@ -271,8 +199,10 @@ export function IndexPage(props: Props): React.ReactNode {
         breadcrumb={breadcrumbItems}
         canGoBack={canGoBack}
         currentTitle={currentTitle}
-        refsCount={visibleRefs.length}
+        refsCount={visibleItems.length}
         currentFolderId={currentFolderId}
+        layout={effectiveLayout}
+        onLayoutChange={handleLayoutChange}
         onGoBack={handleGoBack}
         onNavigateFolder={onNavigateFolder}
         onOpenAddExistingMenu={openAddExistingMenu}
@@ -280,24 +210,21 @@ export function IndexPage(props: Props): React.ReactNode {
         onDeleteCurrentFolder={openDeleteCurrentFolderConfirm}
       />
 
-      <Box onContextMenu={e => openContextMenu(e, buildVoidMenuEntries())} sx={{ minHeight: 0 }}>
-        {visibleRefs.length === 0 ? (
-          <Box sx={{ px: 1, py: 4, borderRadius: 4, bgcolor: 'rgba(0,0,0,.02)', textAlign: 'center' }}>
-            <Typography sx={{ fontSize: 14, fontWeight: 800, color: 'rgba(0,0,0,.70)' }}>这个收藏夹还是空的</Typography>
-            <Typography sx={{ fontSize: 12, color: 'rgba(0,0,0,.45)', pt: 0.75 }}>点击右上角添加卡片</Typography>
+      <Box onContextMenu={e => openContextMenu(e, buildVoidMenuEntries())} sx={{ minHeight: 240 }}>
+        {visibleItems.length === 0 ? (
+          <Box sx={{ px: 2, py: 6, borderRadius: '20px', bgcolor: 'var(--hc-surface-soft)', textAlign: 'center' }}>
+            <Typography sx={{ fontSize: 14.5, fontWeight: 800, color: 'var(--hc-text)' }}>这个收藏夹还是空的</Typography>
+            <Typography sx={{ fontSize: 12.5, color: 'var(--hc-text-muted)', pt: 0.75 }}>
+              点击右上角「添加已有」或「创建新的」加入收藏项，支持拖拽自由调整顺序
+            </Typography>
           </Box>
         ) : (
-          <MuuriGrid
-            refs={visibleRefs}
-            gridRef={gridRef}
-            getLayout={getPreviewLayout}
-            draggingRefId={draggingRefId}
-            dropIndicatorLayout={dropIndicatorLayout}
-            onPreviewDragLayout={previewDragLayout}
-            onCommitDrag={commitDragPreview}
-            onCancelPreview={cancelDragPreview}
-            onDragStateChange={handleDragStateChange}
-            renderItem={(ref, isDragging) => renderRef(ref, { dragging: isDragging })}
+          <FavoritesSortableBoard
+            items={visibleItems}
+            layout={effectiveLayout}
+            onOpenItem={handleOpenItem}
+            onContextMenuItem={handleContextMenuItem}
+            onReorderIds={handleReorderIds}
           />
         )}
       </Box>

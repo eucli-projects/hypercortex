@@ -9,11 +9,3 @@ export type DeleteEntityTarget =
   | { kind: 'folder'; title: string; folderId: string }
   | { kind: 'note'; title: string; note: NoteMeta }
   | { kind: 'asset'; title: string; asset: AssetEntry }
-
-export type ResizeDraft = {
-  refId: string
-  w: number
-  h: number
-}
-
-export type ResizeHandleDirection = 'n' | 'e' | 's' | 'w' | 'nw' | 'ne' | 'sw' | 'se'

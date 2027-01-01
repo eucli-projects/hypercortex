@@ -12,12 +12,17 @@ import { normalizeVideoSpeedPresets } from './videoPlayer/speedPresets'
 // 应用设置的读取归一化与落库收敛共用同一解析，保证设置形态单一事实源。
 
 export type AllNotesLayout = NonNullable<HyperCortexAppSettingsV1['allNotesLayout']>
+export type IndexPageLayout = NonNullable<HyperCortexAppSettingsV1['indexPageLayout']>
 // 边栏展开形态：手动展开挤压 / 悬停展开覆盖。左侧「已打开笔记」栏与右侧「收藏夹导航」栏共用。
 export type SidebarDisplayMode = 'manual' | 'hover'
 export type TabsMode = SidebarDisplayMode
 
 export function normalizeAllNotesLayout(value: unknown): AllNotesLayout {
   return value === 'grid' || value === 'icon' ? value : 'list'
+}
+
+export function normalizeIndexPageLayout(value: unknown): IndexPageLayout {
+  return value === 'list' || value === 'icon' ? value : 'grid'
 }
 
 export function normalizeBoolean(value: unknown): boolean {
@@ -65,6 +70,7 @@ export function sanitizeAppSettingsForSave(settings: HyperCortexAppSettingsV1): 
   next.graphSettings = normalizeGraphSettings(next.graphSettings)
   next.repoCacheLimit = normalizeRepoCacheLimit(next.repoCacheLimit)
   next.mindmapCustomSkins = normalizeCustomMindmapSkins(next.mindmapCustomSkins)
+  next.indexPageLayout = normalizeIndexPageLayout(next.indexPageLayout)
   next.videoSpeedPresets = normalizeVideoSpeedPresets(next.videoSpeedPresets)
   return next
 }

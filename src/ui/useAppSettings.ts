@@ -4,10 +4,12 @@ import {
   normalizeAllNotesLayout,
   normalizeBoolean,
   normalizeFavoritesSidebarMode,
+  normalizeIndexPageLayout,
   normalizeSidebarSortMode,
   normalizeTabsMode,
   normalizeTrashAutoDeleteDays,
   normalizeTrashEnabled,
+  type IndexPageLayout,
 } from '../appSettingsModel'
 import { normalizeGraphSettings, type HyperCortexGraphSettingsV1 } from '../graphSettings'
 import { normalizeRepoCacheLimit } from '../repoCacheLimit'
@@ -43,6 +45,7 @@ export function useAppSettings(appSettings: HyperCortexAppSettingsV1) {
   const pageDisplayModes = React.useMemo(() => normalizePageDisplayModes(appSettings.pageDisplayModes), [appSettings.pageDisplayModes])
   const graphSettings = React.useMemo(() => normalizeGraphSettings(appSettings.graphSettings), [appSettings.graphSettings])
   const allNotesLayout = normalizeAllNotesLayout(appSettings.allNotesLayout)
+  const indexPageLayout = normalizeIndexPageLayout(appSettings.indexPageLayout)
   const tabsCollapsed = normalizeBoolean(appSettings.tabsCollapsed)
   const tabsMode = normalizeTabsMode(appSettings.tabsMode)
   const tabsSidebarWidth = normalizeSidebarExpandedWidth(appSettings.tabsSidebarWidth)
@@ -98,6 +101,7 @@ export function useAppSettings(appSettings: HyperCortexAppSettingsV1) {
     pageDisplayModes,
     graphSettings,
     allNotesLayout,
+    indexPageLayout,
     tabsCollapsed,
     tabsMode,
     tabsSidebarWidth,
@@ -298,6 +302,13 @@ export function useAppSettingsWritebacks(opts: {
     patchAppSettings({ allNotesLayout: next })
   }, [allNotesLayout, patchAppSettings])
 
+  const handleIndexPageLayoutChange = React.useCallback(
+    (next: IndexPageLayout) => {
+      patchAppSettings({ indexPageLayout: normalizeIndexPageLayout(next) })
+    },
+    [patchAppSettings],
+  )
+
   const toggleTabsCollapsed = React.useCallback(() => {
     patchAppSettings({ tabsCollapsed: !tabsCollapsed })
   }, [patchAppSettings, tabsCollapsed])
@@ -340,6 +351,7 @@ export function useAppSettingsWritebacks(opts: {
     handleDefaultFaceKindsChange,
     handleVideoSpeedPresetsChange,
     toggleAllNotesLayout,
+    handleIndexPageLayoutChange,
     toggleTabsCollapsed,
     toggleTabsMode,
     handleTabsSidebarResizeEnd,

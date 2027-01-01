@@ -151,6 +151,8 @@ export function RepoWorkspacePageContent(props: { orchestration: RepoWorkspaceOr
             activeRepoId={o.repoId}
             doc={o.favoritesDoc}
             currentFolderId={o.currentFolderId}
+            layout={o.indexPageLayout}
+            onLayoutChange={o.handleIndexPageLayoutChange}
             noteIndex={o.resolvedNoteIndex}
             assetIndex={o.assetPoolIndex?.assets}
             onNavigateFolder={o.handleNavigateFolder}
@@ -232,7 +234,10 @@ export function RepoWorkspaceModalBody(props: { orchestration: RepoWorkspaceOrch
           onOpenIndex={() => o.navigatePage('index')}
           onOpenAttachments={() => o.navigatePage('attachments')}
           onOpenAllNotes={() => o.navigatePage('all-notes')}
-          onOpenSearch={() => o.setQuickSearchOpen(true)}
+          onOpenSearch={() => {
+            o.setOpenModalPage(null)
+            o.setQuickSearchOpen(true)
+          }}
           onOpenNote={note => void o.handleOpenNote(note)}
         />
       )
@@ -244,6 +249,8 @@ export function RepoWorkspaceModalBody(props: { orchestration: RepoWorkspaceOrch
           activeRepoId={o.repoId}
           doc={o.favoritesDoc}
           currentFolderId={o.currentFolderId}
+          layout={o.indexPageLayout}
+          onLayoutChange={o.handleIndexPageLayoutChange}
           noteIndex={o.resolvedNoteIndex}
           assetIndex={o.assetPoolIndex?.assets}
           onNavigateFolder={o.handleNavigateFolder}
