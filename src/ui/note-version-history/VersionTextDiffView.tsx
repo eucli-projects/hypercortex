@@ -166,22 +166,23 @@ export function VersionTextDiffView({
                   data-diff-line-kind={line.kind}
                   sx={{
                     display: 'grid',
-                    gridTemplateColumns: '3px 40px 40px 22px minmax(0, 1fr)',
+                    gridTemplateColumns: '44px 40px 22px minmax(0, 1fr)',
                     alignItems: 'stretch',
                     bgcolor: rowBg,
+                    boxShadow: isAdded || isRemoved ? `inset 3px 0 0 ${accentColor}` : 'none',
                     minHeight: '24px',
                     pt: isFirst ? 0.85 : 0.1,
                     pb: isLast ? 0.85 : 0.1,
                     pr: 2,
                   }}
                 >
-                <Box sx={{ bgcolor: accentColor }} />
                 <Box
                   component="span"
                   aria-hidden="true"
                   sx={{
                     userSelect: 'none',
                     textAlign: 'right',
+                    pl: 0.75,
                     pr: 1,
                     fontSize: 11.5,
                     fontVariantNumeric: 'tabular-nums',
