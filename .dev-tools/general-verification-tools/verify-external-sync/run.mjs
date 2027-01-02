@@ -244,8 +244,8 @@ function readDirtyConflictStateExpression() {
     ${IS_VISIBLE_FN}
     const dirtyNodes = Array.from(document.querySelectorAll('[aria-label="有未保存改动"]'))
     const conflictNodes = Array.from(document.querySelectorAll('[aria-label="外部改动冲突"]'))
-    const conflictDialog = Array.from(document.querySelectorAll('[role="dialog"]'))
-      .some(el => isVisible(el) && (el.textContent || '').includes('外部改动与本地未保存改动冲突'))
+    const conflictDialog = Array.from(document.querySelectorAll('[data-conflict-dialog="1"]'))
+      .some(isVisible)
     return {
       dirtyDomCount: dirtyNodes.length,
       dirtyVisibleCount: dirtyNodes.filter(isVisible).length,
@@ -750,29 +750,44 @@ async function runVerification(options) {
     )
     await clickVisibleSelector(connection, 'button[aria-label="外部改动冲突"]', '打开外部改动冲突弹窗')
     await waitForCondition(
-      '冲突三栏对照窗打开',
+      '双栏冲突 Diff 窗打开',
       async () => (await evaluate(connection, readDirtyConflictStateExpression())).conflictDialogOpen,
       { timeoutMs: 15_000, intervalMs: 100 },
     )
-    check('真实冲突正常唤出三栏对照选择窗', true)
-
-    const resolved = await evaluate(
+    const dualPaneReady = await evaluate(
       connection,
       `(() => {
         ${IS_VISIBLE_FN}
-        const dlg = Array.from(document.querySelectorAll('[role="dialog"]'))
-          .find(el => isVisible(el) && (el.textContent || '').includes('外部改动与本地未保存改动冲突'))
+        const dlg = Array.from(document.querySelectorAll('[data-conflict-dialog="1"]')).find(isVisible)
         if (!dlg) return false
-        const externalRadio = dlg.querySelector('input[type="radio"][value="external"]')
-        if (!externalRadio) return false
-        externalRadio.click()
-        const acceptBtn = Array.from(dlg.querySelectorAll('button')).find(b => (b.textContent || '').trim() === '接受')
-        if (!acceptBtn) return false
-        acceptBtn.click()
-        return true
+        const minePane = dlg.querySelector('[data-conflict-pane="mine"]')
+        const extPane = dlg.querySelector('[data-conflict-pane="external"]')
+        return Boolean(
+          isVisible(minePane) &&
+          isVisible(extPane) &&
+          minePane.querySelector('[data-face-diff-view]') &&
+          extPane.querySelector('[data-face-diff-view]'),
+        )
       })()`,
     )
-    check('在冲突窗选择采用外部修改并接受', resolved === true)
+    check('真实冲突正常唤出双栏插件化 Diff 对照窗', dualPaneReady === true)
+
+    await clickVisibleSelector(connection, '[data-conflict-select="external"]', '选择采用外部修改')
+    await waitForCondition(
+      '冲突窗已切换到外部修改方案',
+      () =>
+        evaluate(
+          connection,
+          `(() => {
+            ${IS_VISIBLE_FN}
+            const extPane = Array.from(document.querySelectorAll('[data-conflict-pane="external"]')).find(isVisible)
+            return extPane?.getAttribute('data-conflict-selected') === '1'
+          })()`,
+        ),
+      { timeoutMs: 5_000, intervalMs: 80 },
+    )
+    await clickVisibleSelector(connection, '[data-conflict-accept-btn="1"]', '接受外部修改')
+    check('在冲突窗选择采用外部修改并接受', true)
 
     await waitForCondition(
       '采用外部修改后弹窗关闭且清除全部脏标与冲突',

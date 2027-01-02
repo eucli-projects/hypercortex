@@ -692,6 +692,7 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
     const manifest = faceManifests[face]
     return String(manifest?.title || manifest?.kind || face || '当前面')
   }, [face, faceManifests])
+  const conflictFaceKind = String(faceManifests[face]?.kind || '')
   const conflictMine = conflict ? faceStoresRef.current[face]?.getContent() ?? '' : ''
   const conflictBase = conflict ? faceSavedContentsRef.current[face] ?? '' : ''
   const conflictExternal = conflict ? conflict.contents[face] ?? '' : ''
@@ -958,6 +959,7 @@ export const NoteDetailSession = React.forwardRef<NoteDetailSessionHandle, NoteD
         open={visible && conflictOpen && !!conflict}
         noteTitle={noteTitleForPrompt}
         faceLabel={conflictFaceLabel}
+        faceKind={conflictFaceKind}
         mine={conflictMine}
         base={conflictBase}
         external={conflictExternal}

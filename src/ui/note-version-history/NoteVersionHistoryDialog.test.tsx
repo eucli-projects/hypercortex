@@ -8,6 +8,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.hoisted(() => {
   ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  if (typeof globalThis.ResizeObserver === 'undefined') {
+    ;(globalThis as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  }
   if (typeof window !== 'undefined' && !window.matchMedia) {
     window.matchMedia = ((query: string) => ({
       matches: false,
@@ -71,6 +78,8 @@ function makeFaceManifest(id: string, kind: string, title: string, file: string)
 
 const TEXT_FACE = makeFaceManifest('text', 'markdown', '正文', 'text.md')
 const HTML_FACE = makeFaceManifest('page', 'html', 'HTML 面', 'page.html')
+const LIST_FACE = makeFaceManifest('checklist', 'list', '任务清单', 'checklist.list.json')
+const MINDMAP_FACE = makeFaceManifest('map', 'mindmap', '思维导图', 'map.mindmap.json')
 const NOTES_FACE = makeFaceManifest('notes', 'unknown', '原始备注', 'notes.txt')
 
 const SAMPLE_VERSIONS: HyperCortexNoteVersionSummary[] = [
@@ -111,8 +120,8 @@ const SAMPLE_SNAPSHOTS: Record<string, HyperCortexNoteVersionSnapshot> = {
       tags: ['设计'],
       createdAtMs: SAMPLE_VERSIONS[1].createdAtMs,
       updatedAtMs: SAMPLE_VERSIONS[0].createdAtMs,
-      faceOrder: ['text', 'page', 'notes'],
-      faces: { text: TEXT_FACE, page: HTML_FACE, notes: NOTES_FACE },
+      faceOrder: ['text', 'page', 'checklist', 'map', 'notes'],
+      faces: { text: TEXT_FACE, page: HTML_FACE, checklist: LIST_FACE, map: MINDMAP_FACE, notes: NOTES_FACE },
       resources: [],
     },
     faces: {
@@ -123,6 +132,26 @@ const SAMPLE_SNAPSHOTS: Record<string, HyperCortexNoteVersionSnapshot> = {
       page: {
         manifest: HTML_FACE,
         content: '<section><h1>新版页面</h1></section>',
+      },
+      checklist: {
+        manifest: LIST_FACE,
+        content: JSON.stringify({
+          version: 1,
+          items: [
+            { id: 'li_1', text: '升级面插件 Diff 协议', tone: 'sage', children: [] },
+            { id: 'li_2', text: '新增列表差分项', tone: 'none', children: [] },
+          ],
+        }),
+      },
+      map: {
+        manifest: MINDMAP_FACE,
+        content: JSON.stringify({
+          data: { text: '导图根', uid: 'r' },
+          children: [
+            { data: { text: '新版节点', uid: 'c1' }, children: [] },
+            { data: { text: '新增分支', uid: 'c2' }, children: [] },
+          ],
+        }),
       },
       notes: {
         manifest: NOTES_FACE,
@@ -146,8 +175,8 @@ const SAMPLE_SNAPSHOTS: Record<string, HyperCortexNoteVersionSnapshot> = {
       tags: [],
       createdAtMs: SAMPLE_VERSIONS[1].createdAtMs,
       updatedAtMs: SAMPLE_VERSIONS[1].createdAtMs,
-      faceOrder: ['text', 'page'],
-      faces: { text: TEXT_FACE, page: HTML_FACE },
+      faceOrder: ['text', 'page', 'checklist', 'map'],
+      faces: { text: TEXT_FACE, page: HTML_FACE, checklist: LIST_FACE, map: MINDMAP_FACE },
       resources: [],
     },
     faces: {
@@ -158,6 +187,20 @@ const SAMPLE_SNAPSHOTS: Record<string, HyperCortexNoteVersionSnapshot> = {
       page: {
         manifest: HTML_FACE,
         content: '<section><h1>初版页面</h1></section>',
+      },
+      checklist: {
+        manifest: LIST_FACE,
+        content: JSON.stringify({
+          version: 1,
+          items: [{ id: 'li_1', text: '旧版面插件协议', tone: 'none', children: [] }],
+        }),
+      },
+      map: {
+        manifest: MINDMAP_FACE,
+        content: JSON.stringify({
+          data: { text: '导图根', uid: 'r' },
+          children: [{ data: { text: '旧版节点', uid: 'c1' }, children: [] }],
+        }),
       },
     },
   },
@@ -234,7 +277,7 @@ describe('versionHistoryModel 纯领域视图模型', () => {
     expect(VERSION_HISTORY_MODAL_HEIGHT).toBe('min(88vh, 840px)')
     expect(formatVersionTimestamp(0)).toBe('')
     expect(formatVersionTimestamp(new Date(2026, 11, 31, 9, 5).getTime())).toBe('2026/12/31 09:05')
-    expect(resolveOrderedFaceIds(SAMPLE_SNAPSHOTS.v2)).toEqual(['text', 'page', 'notes'])
+    expect(resolveOrderedFaceIds(SAMPLE_SNAPSHOTS.v2)).toEqual(['text', 'page', 'checklist', 'map', 'notes'])
     expect(findPreviousVersionSummary(SAMPLE_VERSIONS, 'v2')?.versionId).toBe('v1')
     expect(findPreviousVersionSummary(SAMPLE_VERSIONS, 'v1')).toBeNull()
     expect(resolveDiffBaseline(SAMPLE_VERSIONS[1], SAMPLE_SNAPSHOTS.v1, 'text')).toMatchObject({
@@ -368,7 +411,28 @@ describe('NoteVersionHistoryDialog 无线条单栏视野重构契约与交互', 
     expect(document.querySelector('[data-version-diff-view]')?.textContent).toContain('初版页面')
     expect(document.querySelector('[data-version-diff-view]')?.textContent).toContain('新版页面')
 
-    // 切换到非文字源码面（原始备注/导图/清单等）：自动隐藏 Diff 开关并回到正常内容展示
+    // 切换到列表面：由列表面插件提供结构化 Diff（含条目内嵌代码 Diff）
+    const listTab = Array.from(document.querySelectorAll<HTMLElement>('[data-version-face-tab]')).find(el =>
+      el.textContent?.includes('任务清单'),
+    )!
+    act(() => {
+      listTab.click()
+    })
+    expect(document.querySelector('[data-version-view-mode-switch]')).not.toBeNull()
+    expect(document.querySelector('[data-face-diff-view="list"]')).not.toBeNull()
+    expect(document.querySelector('[data-list-diff-item="added"]')?.textContent).toContain('新增列表差分项')
+
+    // 切换到思维导图面：由导图面插件提供染色导图 Diff 视图
+    const mapTab = Array.from(document.querySelectorAll<HTMLElement>('[data-version-face-tab]')).find(el =>
+      el.textContent?.includes('思维导图'),
+    )!
+    act(() => {
+      mapTab.click()
+    })
+    expect(document.querySelector('[data-version-view-mode-switch]')).not.toBeNull()
+    expect(document.querySelector('[data-face-diff-view="mindmap"]')).not.toBeNull()
+
+    // 切换到未注册 DiffView 的未知扩展面：自动隐藏 Diff 开关并回到正常内容展示
     const nonDiffTab = Array.from(document.querySelectorAll<HTMLElement>('[data-version-face-tab]')).find(el =>
       el.textContent?.includes('原始备注'),
     )!
@@ -398,16 +462,18 @@ describe('NoteVersionHistoryDialog 无线条单栏视野重构契约与交互', 
     expect(initialDiff?.querySelectorAll('[data-diff-line-kind="added"]').length).toBeGreaterThan(0)
   })
 
-  it('源码门禁：版本历史弹窗目录严禁引入 Divider、DialogActions、渐变或硬边框线', () => {
+  it('源码门禁：版本历史弹窗与公共/插件 Diff 视图严禁引入 Divider、DialogActions、渐变或硬边框线', () => {
     const dir = path.resolve(__dirname)
     const files = [
-      'NoteVersionHistoryDialog.tsx',
-      'VersionTimelineList.tsx',
-      'VersionSnapshotStage.tsx',
-      'VersionTextDiffView.tsx',
+      path.join(dir, 'NoteVersionHistoryDialog.tsx'),
+      path.join(dir, 'VersionTimelineList.tsx'),
+      path.join(dir, 'VersionSnapshotStage.tsx'),
+      path.resolve(dir, '../../facePlugins/diff/TextDiffView.tsx'),
+      path.resolve(dir, '../../facePlugins/list/ListDiffView.tsx'),
+      path.resolve(dir, '../../facePlugins/mindmap/MindmapDiffView.tsx'),
     ]
     for (const file of files) {
-      const code = fs.readFileSync(path.join(dir, file), 'utf8')
+      const code = fs.readFileSync(file, 'utf8')
       expect(code).not.toMatch(/\bDivider\b/)
       expect(code).not.toMatch(/\bDialogActions\b/)
       expect(code).not.toMatch(/border(Top|Right|Bottom|Left)?\s*:\s*['"`]\d+px\s+solid/i)

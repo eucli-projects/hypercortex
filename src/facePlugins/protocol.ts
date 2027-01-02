@@ -124,6 +124,18 @@ export type FaceContentPreviewProps = {
   content: string
 }
 
+/** 差异对比视窗输入：供外部冲突解决与版本历史对比等宿主场景统一挂载。 */
+export type FaceDiffViewProps = {
+  beforeContent: string
+  afterContent: string
+  /** 顶部对比摘要说明（如「相对改前原文」或「较上一版本」）。 */
+  caption?: string
+  /** 两者内容无差异时的状态标签。 */
+  unchangedLabel?: string
+  /** 紧凑内嵌呈现（例如嵌套在条目卡片内）。 */
+  compact?: boolean
+}
+
 /**
  * 面内容存储：面内容的唯一持有者（由插件实现）。
  * 可编辑面用它承载未保存草稿，只读面用它承载静态内容；宿主只取内容与脏标记，不持久化内容本身。
@@ -151,8 +163,10 @@ export type FaceViewPlugin = {
   createContentStore: (input: { faceId: string; initialContent: string; savedContent?: string }) => FaceContentStore
   /** 只读内容预览（版本历史等宿主场景）；缺省时宿主按纯文本展示内容。 */
   ContentPreview?: React.ComponentType<FaceContentPreviewProps>
-  /** 是否支持在版本历史中以纯源码 Diff 视图对比上一版本（文本、HTML 等源码面置 true）。 */
-  supportsTextDiff?: boolean
+  /** 差异对比视窗（外部冲突双栏对比与版本历史 Diff 共用）；源码类面可直接复用平台 TextDiffView。 */
+  DiffView?: React.ComponentType<FaceDiffViewProps>
+  /** Diff 视窗布局形态：document 为自然纵向文档流（默认），canvas 为占满容器的交互画布（如思维导图）。 */
+  diffLayout?: 'document' | 'canvas'
   /** 从面内容提取系统引用（面自己的语言规则，如代码区域屏蔽）；缺省表示该面不产出引用。 */
   extractRefs?: (content: string) => NoteRef[]
   /** 面专属快捷键声明清单：宿主按此自动渲染设置项与顶部提示，并把生效键位回传给视窗。 */
