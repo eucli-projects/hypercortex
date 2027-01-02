@@ -5,8 +5,7 @@ import CompareArrowsRoundedIcon from '@mui/icons-material/CompareArrowsRounded'
 import RadioButtonUncheckedRoundedIcon from '@mui/icons-material/RadioButtonUncheckedRounded'
 import { Box, Button, Dialog, IconButton, Typography } from '@mui/material'
 
-import { getFaceViewPlugin } from '../../facePlugins'
-import { TextDiffView } from '../../facePlugins/diff/TextDiffView'
+import { getFaceViewPlugin, TextDiffView } from '../../facePlugins'
 
 export type NoteConflictChoice = 'mine' | 'external'
 

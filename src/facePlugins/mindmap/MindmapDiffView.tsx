@@ -52,7 +52,6 @@ export function MindmapDiffView({
   return (
     <Box
       data-face-diff-view="mindmap"
-      data-version-diff-view="1"
       sx={{
         display: 'flex',
         flexDirection: 'column',

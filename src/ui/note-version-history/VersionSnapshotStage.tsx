@@ -363,6 +363,7 @@ export function VersionSnapshotStage({
                   </Box>
                 ) : isCanvasDiff ? (
                   <Box
+                    data-version-diff-view="1"
                     sx={{
                       flex: 1,
                       minHeight: 420,
@@ -379,12 +380,14 @@ export function VersionSnapshotStage({
                     />
                   </Box>
                 ) : (
-                  <FaceDiffView
-                    beforeContent={diffBaseline.beforeContent}
-                    afterContent={selectedFace.content}
-                    caption={diffBaseline.caption}
-                    unchangedLabel="较上一版本无改动"
-                  />
+                  <Box data-version-diff-view="1">
+                    <FaceDiffView
+                      beforeContent={diffBaseline.beforeContent}
+                      afterContent={selectedFace.content}
+                      caption={diffBaseline.caption}
+                      unchangedLabel="较上一版本无改动"
+                    />
+                  </Box>
                 )
               ) : FaceContentPreview ? (
                 isCanvasPreview ? (

@@ -18,6 +18,7 @@ export function assembleFaceViewPlugins(): void {
 assembleFaceViewPlugins()
 
 export { getFaceViewPlugin, listFaceViewPlugins, validateFaceViewPluginsAgainstDeclarations } from './protocol'
+export { TextDiffView } from './diff/TextDiffView'
 export { useFaceContent } from './content'
 export {
   faceManifestFromDeclaration,

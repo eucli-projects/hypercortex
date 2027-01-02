@@ -235,7 +235,6 @@ export function ListDiffView({
   return (
     <Box
       data-face-diff-view="list"
-      data-version-diff-view="1"
       sx={{
         display: 'flex',
         flexDirection: 'column',

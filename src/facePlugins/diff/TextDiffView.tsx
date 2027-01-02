@@ -53,7 +53,6 @@ export function TextDiffView({
   return (
     <Box
       data-face-diff-view="text"
-      data-version-diff-view="1"
       sx={{
         display: 'flex',
         flexDirection: 'column',
