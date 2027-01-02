@@ -31,6 +31,12 @@ const SETTINGS_CATEGORIES: { id: SettingsCategoryId; label: string }[] = [
   { id: 'access', label: '外部访问管理' },
 ]
 
+const SETTINGS_TAB_PANEL_SX = {
+  pt: 0.5,
+  width: '100%',
+  minWidth: 0,
+} as const
+
 export type SettingsPageProps = {
   dataDirStatus: DataDirStatus | null
   onRefreshDataDirStatus: () => Promise<DataDirStatus | void> | DataDirStatus | void
@@ -92,6 +98,7 @@ export function SettingsPage(props: SettingsPageProps) {
         gap: 2,
         width: '100%',
         maxWidth: 760,
+        minWidth: 0,
         mx: 'auto',
         alignSelf: 'center',
       }}
@@ -154,7 +161,7 @@ export function SettingsPage(props: SettingsPageProps) {
         hidden={category !== 'data'}
         id="hypercortex-settings-tabpanel-data"
         aria-labelledby="hypercortex-settings-tab-data"
-        sx={{ pt: 0.5 }}
+        sx={SETTINGS_TAB_PANEL_SX}
       >
         {category === 'data' ? (
           <SettingsPanelStack>
@@ -186,7 +193,7 @@ export function SettingsPage(props: SettingsPageProps) {
         hidden={category !== 'actions'}
         id="hypercortex-settings-tabpanel-actions"
         aria-labelledby="hypercortex-settings-tab-actions"
-        sx={{ pt: 0.5 }}
+        sx={SETTINGS_TAB_PANEL_SX}
       >
         {category === 'actions' ? (
           <SettingsPanelStack>
@@ -217,7 +224,7 @@ export function SettingsPage(props: SettingsPageProps) {
         hidden={category !== 'display'}
         id="hypercortex-settings-tabpanel-display"
         aria-labelledby="hypercortex-settings-tab-display"
-        sx={{ pt: 0.5 }}
+        sx={SETTINGS_TAB_PANEL_SX}
       >
         {category === 'display' ? (
           <SettingsPanelStack>
@@ -262,7 +269,7 @@ export function SettingsPage(props: SettingsPageProps) {
         hidden={category !== 'repos'}
         id="hypercortex-settings-tabpanel-repos"
         aria-labelledby="hypercortex-settings-tab-repos"
-        sx={{ pt: 0.5 }}
+        sx={SETTINGS_TAB_PANEL_SX}
       >
         {category === 'repos' ? (
           <SettingsPanelStack>
@@ -282,7 +289,7 @@ export function SettingsPage(props: SettingsPageProps) {
         hidden={category !== 'access'}
         id="hypercortex-settings-tabpanel-access"
         aria-labelledby="hypercortex-settings-tab-access"
-        sx={{ pt: 0.5 }}
+        sx={SETTINGS_TAB_PANEL_SX}
       >
         {category === 'access' ? (
           <SettingsPanelStack>
