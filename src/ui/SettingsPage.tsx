@@ -84,34 +84,70 @@ export function SettingsPage(props: SettingsPageProps) {
   }, [props.onRefreshDataDirStatus])
 
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 760 }}>
-      <Tabs
-        value={category}
-        onChange={(_, nextCategory: SettingsCategoryId) => setCategory(nextCategory)}
-        variant="scrollable"
-        scrollButtons="auto"
-        aria-label="HyperCortex 设置分类"
+    <Box
+      data-settings-page-root="1"
+      sx={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 2,
+        width: '100%',
+        maxWidth: 760,
+        mx: 'auto',
+        alignSelf: 'center',
+      }}
+    >
+      <Box
+        data-settings-tabs-shell="1"
         sx={{
-          minHeight: 42,
-          bgcolor: 'var(--hc-surface-soft)',
-          borderRadius: 3,
-          px: 0.5,
-          '& .MuiTabs-indicator': { height: 0 },
-          '& .MuiTab-root': { minHeight: 42, fontSize: 13, fontWeight: 800, color: 'var(--hc-text-muted)' },
-          '& .MuiTab-root.Mui-selected': { color: 'var(--hc-text)', borderRadius: 2.5, boxShadow: '0 8px 20px var(--hc-shadow)' },
+          display: 'flex',
+          justifyContent: 'center',
+          width: '100%',
         }}
       >
-        {SETTINGS_CATEGORIES.map(item => (
-          <Tab
-            key={item.id}
-            value={item.id}
-            label={item.label}
-            sx={settingsTabSx()}
-            id={`hypercortex-settings-tab-${item.id}`}
-            aria-controls={`hypercortex-settings-tabpanel-${item.id}`}
-          />
-        ))}
-      </Tabs>
+        <Tabs
+          data-settings-category-tabs="1"
+          value={category}
+          onChange={(_, nextCategory: SettingsCategoryId) => setCategory(nextCategory)}
+          variant="scrollable"
+          scrollButtons="auto"
+          aria-label="HyperCortex 设置分类"
+          sx={{
+            width: 'fit-content',
+            maxWidth: '100%',
+            minHeight: 42,
+            bgcolor: 'var(--hc-surface-soft)',
+            borderRadius: 3,
+            p: 0.5,
+            '& .MuiTabs-scroller': { flex: '0 1 auto', width: 'auto' },
+            '& .MuiTabs-indicator': { height: 0 },
+            '& .MuiTab-root': {
+              minHeight: 38,
+              minWidth: 'auto',
+              px: 2.25,
+              py: 0.75,
+              fontSize: 13,
+              fontWeight: 800,
+              color: 'var(--hc-text-muted)',
+            },
+            '& .MuiTab-root.Mui-selected': {
+              color: 'var(--hc-text)',
+              borderRadius: 2.5,
+              boxShadow: '0 8px 20px var(--hc-shadow)',
+            },
+          }}
+        >
+          {SETTINGS_CATEGORIES.map(item => (
+            <Tab
+              key={item.id}
+              value={item.id}
+              label={item.label}
+              sx={settingsTabSx()}
+              id={`hypercortex-settings-tab-${item.id}`}
+              aria-controls={`hypercortex-settings-tabpanel-${item.id}`}
+            />
+          ))}
+        </Tabs>
+      </Box>
 
       <Box
         role="tabpanel"
