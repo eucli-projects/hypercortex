@@ -112,6 +112,15 @@ describe('SettingsPage 居中布局与自适应顶部切换栏契约', () => {
     expect(rootStyle.marginRight).toBe('auto')
     expect(rootStyle.width).toBe('100%')
     expect(rootStyle.maxWidth).toBe('760px')
+    expect(rootStyle.minWidth).toBe('0px')
+
+    const panels = Array.from(document.querySelectorAll<HTMLElement>('[role="tabpanel"]'))
+    expect(panels.length).toBe(5)
+    for (const panel of panels) {
+      const ps = window.getComputedStyle(panel)
+      expect(ps.width).toBe('100%')
+      expect(ps.minWidth).toBe('0px')
+    }
 
     const tabsShell = document.querySelector<HTMLElement>('[data-settings-tabs-shell="1"]')
     expect(tabsShell).not.toBeNull()

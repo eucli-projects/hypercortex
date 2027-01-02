@@ -26,6 +26,7 @@ export function PageOverlayHost(props: { open: boolean; onClose: () => void; pap
             bgcolor: 'var(--hc-surface)',
             backgroundImage: 'none',
             overflow: 'auto',
+            scrollbarGutter: 'stable both-edges',
             boxShadow: '0 24px 64px rgba(15,23,42,.28)',
           },
         },

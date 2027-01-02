@@ -29,6 +29,7 @@ export function RepoWorkspacePageContent(props: { orchestration: RepoWorkspaceOr
         position: 'absolute',
         inset: 0,
         overflow: fillPage ? 'hidden' : 'auto',
+        scrollbarGutter: fillPage ? undefined : 'stable both-edges',
         display: 'flex',
         flexDirection: 'column',
       }}
