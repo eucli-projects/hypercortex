@@ -43,6 +43,7 @@ export {
 export type {
   FaceContentPreviewProps,
   FaceContentStore,
+  FaceDiffViewProps,
   FaceEditViewProps,
   FaceNoteChrome,
   FaceReadViewProps,

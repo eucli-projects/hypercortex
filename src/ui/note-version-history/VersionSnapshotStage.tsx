@@ -12,7 +12,6 @@ import {
   resolveFaceTitle,
   resolveOrderedFaceIds,
 } from './versionHistoryModel'
-import { VersionTextDiffView } from './VersionTextDiffView'
 
 export type VersionSnapshotViewMode = 'preview' | 'diff'
 
@@ -50,11 +49,13 @@ export function VersionSnapshotStage({
   const selectedFace = selectedFaceId ? snapshot?.faces?.[selectedFaceId] : null
   const facePlugin = selectedFace ? getFaceViewPlugin(selectedFace.manifest.kind) : null
   const FaceContentPreview = facePlugin?.ContentPreview
-  const supportsTextDiff = Boolean(facePlugin?.supportsTextDiff)
-  const effectiveViewMode: VersionSnapshotViewMode = supportsTextDiff ? viewMode : 'preview'
+  const FaceDiffView = facePlugin?.DiffView
+  const supportsDiff = Boolean(FaceDiffView)
+  const effectiveViewMode: VersionSnapshotViewMode = supportsDiff ? viewMode : 'preview'
   const isCanvasPreview = Boolean(
     effectiveViewMode === 'preview' && selectedFace && FaceContentPreview && selectedFace.manifest.kind !== 'markdown',
   )
+  const isCanvasDiff = Boolean(effectiveViewMode === 'diff' && facePlugin?.diffLayout === 'canvas')
   const singleFaceTitle = snapshot && faceIds.length === 1 ? resolveFaceTitle(snapshot, faceIds[0]) : ''
   const diffBaseline = React.useMemo(
     () => resolveDiffBaseline(previousVersion, previousSnapshot, selectedFaceId),
@@ -166,7 +167,7 @@ export function VersionSnapshotStage({
               </Box>
 
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flex: '0 0 auto' }}>
-                {supportsTextDiff ? (
+                {supportsDiff ? (
                   <Box
                     data-version-view-mode-switch="1"
                     role="tablist"
@@ -341,7 +342,7 @@ export function VersionSnapshotStage({
               minHeight: 0,
               display: 'flex',
               flexDirection: 'column',
-              overflowY: isCanvasPreview ? 'hidden' : 'auto',
+              overflowY: isCanvasPreview || isCanvasDiff ? 'hidden' : 'auto',
               overscrollBehavior: 'contain',
               px: 3.25,
               pb: 3,
@@ -349,12 +350,42 @@ export function VersionSnapshotStage({
             }}
           >
             {selectedFace ? (
-              effectiveViewMode === 'diff' ? (
-                <VersionTextDiffView
-                  baseline={diffBaseline}
-                  afterContent={selectedFace.content}
-                  loadingBaseline={loadingPrevious}
-                />
+              effectiveViewMode === 'diff' && FaceDiffView ? (
+                loadingPrevious ? (
+                  <Box
+                    data-version-diff-loading="1"
+                    sx={{ p: 2.5, borderRadius: '16px', bgcolor: 'var(--hc-surface-soft)', display: 'flex', flexDirection: 'column', gap: 1.25 }}
+                  >
+                    <Box sx={{ width: '36%', height: 16, borderRadius: 2, bgcolor: 'var(--hc-surface)' }} />
+                    <Box sx={{ width: '100%', height: 22, borderRadius: 2, bgcolor: 'var(--hc-surface)' }} />
+                    <Box sx={{ width: '88%', height: 22, borderRadius: 2, bgcolor: 'var(--hc-surface)' }} />
+                    <Box sx={{ width: '94%', height: 22, borderRadius: 2, bgcolor: 'var(--hc-surface)' }} />
+                  </Box>
+                ) : isCanvasDiff ? (
+                  <Box
+                    sx={{
+                      flex: 1,
+                      minHeight: 420,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      '& > *': { flex: 1, minHeight: 0 },
+                    }}
+                  >
+                    <FaceDiffView
+                      beforeContent={diffBaseline.beforeContent}
+                      afterContent={selectedFace.content}
+                      caption={diffBaseline.caption}
+                      unchangedLabel="较上一版本无改动"
+                    />
+                  </Box>
+                ) : (
+                  <FaceDiffView
+                    beforeContent={diffBaseline.beforeContent}
+                    afterContent={selectedFace.content}
+                    caption={diffBaseline.caption}
+                    unchangedLabel="较上一版本无改动"
+                  />
+                )
               ) : FaceContentPreview ? (
                 isCanvasPreview ? (
                   <Box

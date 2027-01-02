@@ -78,6 +78,10 @@ export type MindmapCanvasProps = {
   onSelectLayout?: (layout: string) => void
   onSelectTheme?: (theme: string) => void
   onToggleRainbowLines?: (next: boolean) => void
+  /** 自定义最小画布高度（Diff/小窗嵌套场景可低于默认 520px）。 */
+  minHeight?: number
+  /** 隐藏悬浮工具条上的导出按钮（用于只读差异对照视图）。 */
+  hideExport?: boolean
 }
 
 type MindmapContextMenuState =
@@ -880,7 +884,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
       data-readonly={props.readonly ? '1' : '0'}
       data-skin={surfacePalette.skinId}
       data-color-preset={surfacePalette.presetId}
-      style={{ position: 'relative', width: '100%', height: '100%', minHeight: CANVAS_MIN_HEIGHT, backgroundColor: surfacePalette.canvasBg }}
+      style={{ position: 'relative', width: '100%', height: '100%', minHeight: props.minHeight ?? CANVAS_MIN_HEIGHT, backgroundColor: surfacePalette.canvasBg }}
     >
       <div
         ref={containerRef}
@@ -907,7 +911,7 @@ export function MindmapCanvas(props: MindmapCanvasProps): React.ReactNode {
           onSelectLayout={props.onSelectLayout}
           onSelectTheme={props.onSelectTheme}
           onToggleRainbowLines={props.onToggleRainbowLines}
-          onExport={handleExport}
+          onExport={props.hideExport ? undefined : handleExport}
         />
       </div>
       {!props.readonly ? (

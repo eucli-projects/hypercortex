@@ -52,7 +52,6 @@ export const USE_EFFECT_HISTORY_FILES = [
   'src/ui/index-page/useIndexPageActions.tsx',
   'src/ui/index.tsx',
   'src/ui/menuSubmenu.tsx',
-  'src/ui/note-detail/NoteConflictDialog.tsx',
   'src/ui/note-version-history/NoteVersionHistoryDialog.tsx',
   'src/ui/NoteDetailSession.tsx',
   'src/ui/NoteLocalRelationGraphDialog.tsx',
